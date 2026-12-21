@@ -6,7 +6,7 @@
   import SelectionMenu from './lib/ui/SelectionMenu.svelte'
   import Settings from './lib/ui/Settings.svelte'
   import Switcher from './lib/ui/Switcher.svelte'
-  import Page from './designs/Page.svelte'
+  import Page from './Page.svelte'
 
   const url = new URLSearchParams(location.search)
   const asked = url.get('layout')

@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { store } from '../lib/store.svelte'
-  import Badges from '../lib/ui/Badges.svelte'
-  import Icon from '../lib/ui/Icon.svelte'
-  import LayoutPicker from '../lib/ui/LayoutPicker.svelte'
-  import Log from '../lib/ui/Log.svelte'
-  import Grid from '../lib/ui/Grid.svelte'
-  import Peek from '../lib/ui/Peek.svelte'
-  import SessionMenu from '../lib/ui/SessionMenu.svelte'
-  import Toasts from '../lib/ui/Toasts.svelte'
-  import Verify from '../lib/ui/Verify.svelte'
-  import WindowButtons from '../lib/ui/WindowButtons.svelte'
+  import { store } from './lib/store.svelte'
+  import Badges from './lib/ui/Badges.svelte'
+  import Icon from './lib/ui/Icon.svelte'
+  import LayoutPicker from './lib/ui/LayoutPicker.svelte'
+  import Log from './lib/ui/Log.svelte'
+  import Grid from './lib/ui/Grid.svelte'
+  import Peek from './lib/ui/Peek.svelte'
+  import SessionMenu from './lib/ui/SessionMenu.svelte'
+  import Toasts from './lib/ui/Toasts.svelte'
+  import Verify from './lib/ui/Verify.svelte'
+  import WindowButtons from './lib/ui/WindowButtons.svelte'
   /** The limit you would reach first. */
   const tight = $derived((store.usage.week ?? 0) > (store.usage.fiveHour ?? 0) ? { name: 'Weekly', used: store.usage.week! } : { name: '5-hour', used: store.usage.fiveHour })
   let closedAt = $state<{ x: number; y: number } | null>(null)

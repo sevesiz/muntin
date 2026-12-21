@@ -1,0 +1,51 @@
+name: Release
+on:
+  push: { tags: ['v*'] }
+  # Builds and tests the installer without publishing it.
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  installer:
+    runs-on: windows-latest
+    permissions: { contents: write, id-token: write, attestations: write }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        run: |
+          $v = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match version $v" }
+      - run: npm ci
+      - run: npm test
+      - run: npm run tauri build -- --bundles nsis -- --locked
+      - name: Install, start and uninstall
+        run: |
+          $setup = (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\mtn.exe'
+          Start-Process $setup /S -Wait
+          $exe = (Get-Item $key).GetValue('')
+          if (-not (Test-Path $exe)) { throw "mtn was registered as '$exe', which does not exist" }
+          # Started by name, the way Explorer's address bar does it.
+          $app = Start-Process mtn -WorkingDirectory $env:RUNNER_TEMP -PassThru
+          Start-Sleep 8
+          $app.Refresh()
+          if ($app.HasExited -or $app.MainWindowTitle -ne 'Muntin') { throw "Muntin did not open: exited=$($app.HasExited) title='$($app.MainWindowTitle)'" }
+          taskkill /PID $app.Id /T /F
+          Start-Sleep 2
+          $dir = Split-Path $exe
+          Start-Process "$dir\uninstall.exe" /S -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path $exe); $i++) { Start-Sleep 1 }
+          if ((Test-Path $exe) -or (Test-Path $key)) { throw 'Uninstalling left files or the command behind' }
+          "Installed, opened and uninstalled $exe"
+          exit 0
+      - uses: actions/upload-artifact@v7
+        with: { name: setup, path: src-tauri/target/release/bundle/nsis/*-setup.exe }
+      - uses: actions/attest-build-provenance@v4
+        if: github.ref_type == 'tag'
+        with: { subject-path: src-tauri/target/release/bundle/nsis/*-setup.exe }
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe).FullName --verify-tag --prerelease --generate-notes --title "Muntin $env:GITHUB_REF_NAME"

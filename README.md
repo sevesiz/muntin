@@ -27,14 +27,12 @@ A muntin is one of the bars that divide a window into panes.
 
 ## Install
 
-There is no installer yet. You need Windows 10 or 11, [Claude Code](https://code.claude.com/docs) as `claude.exe`, Node 24, Rust (tested with 1.94), and the Visual Studio C++ build tools.
+You need Windows 10 or 11 and [Claude Code](https://code.claude.com/docs) as `claude.exe`.
 
-    npm ci
-    npm run tauri build -- --no-bundle
+1. Download the setup file from [Releases](https://github.com/sevesiz/muntin/releases) and run it. It installs for your account only, without administrator rights.
+2. Type `mtn` in Explorer's address bar to start a session in the folder you're viewing, or open Muntin from the Start menu.
 
-The app is `src-tauri/target/release/mtn.exe`. Add that folder to your `PATH`, and typing `mtn` in Explorer's address bar starts a session in the folder you're viewing. `mtn <folder>` works too.
-
-If Rust can't find `link.exe`, put `scripts\msvc.cmd` in front of the command.
+The setup file isn't code-signed, so Windows SmartScreen may warn you. To check that GitHub built it from this repository, run `gh attestation verify <file> --repo sevesiz/muntin`.
 
 ## Privacy
 
@@ -44,11 +42,17 @@ Command monitors run the commands you type, on a timer, with your permissions.
 
 ## Develop
 
+You need Node 24, Rust (tested with 1.94), and the Visual Studio C++ build tools.
+
+    npm ci
     npm run dev                      # the interface with sample data, at http://127.0.0.1:5199
     npm run tauri dev                # the app
+    npm run tauri build -- --no-bundle   # src-tauri/target/release/mtn.exe
     npm run check; npm test
     cargo test --manifest-path src-tauri/Cargo.toml
     node tests/local-transcripts.ts  # can Muntin read every session on this computer? Prints counts, not text
+
+If Rust can't find `link.exe`, put `scripts\msvc.cmd` in front of the command.
 
 | Screen | Source in Claude Code |
 |---|---|
@@ -63,11 +67,13 @@ Command monitors run the commands you type, on a timer, with your permissions.
 - `src/lib/themes.ts` holds the themes. A test checks that their text is readable.
 - `src-tauri/src/`: `pty.rs` runs `claude.exe`, `hook.rs` receives its hooks, `transcripts.rs` reads sessions, `files.rs` serves the editor, Git and command monitors.
 
-After a Claude Code update, run the last command above, try the app, then update `TESTED` in `src-tauri/src/main.rs`.
+To release, set the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, then push a matching tag such as `v0.1.0`.
+
+After a Claude Code update, run `tests/local-transcripts.ts`, try the app, then update `TESTED` in `src-tauri/src/main.rs`.
 
 ## Not done
 
-- An installer and automatic updates
+- Automatic updates and a code-signed installer
 - Changing Claude Code's own settings from the settings window. Type `/config` or `/model` in a message instead
 - macOS and Linux
 
