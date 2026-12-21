@@ -185,7 +185,10 @@ mod tests {
     #[test]
     fn commands_report_output_and_errors() {
         let d = temp(); let f = d.to_string_lossy().into_owned();
-        assert_eq!(run_command(f.clone(), "echo \"a b\"& echo 한글".into()).unwrap().replace("\r\n", "\n"), "\"a b\"\n한글\n");
+        std::fs::write(d.join("utf8.txt"), "한글\n").unwrap();
+        assert_eq!(run_command(f.clone(), "echo \"a b\"& type utf8.txt".into()).unwrap().replace("\r\n", "\n"), "\"a b\"\n한글\n");
+        // cmd itself writes ?? when Windows' code page has no Korean, as on an English system.
+        assert!(["한글", "??"].contains(&run_command(f.clone(), "echo 한글".into()).unwrap().trim()));
         assert!(!run_command(f, "no-such-program-here".into()).unwrap().is_empty());
         std::fs::remove_dir_all(d).unwrap();
     }
