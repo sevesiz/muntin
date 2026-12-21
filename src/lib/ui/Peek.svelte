@@ -19,7 +19,7 @@
   let entered = false
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  function close(e: PointerEvent | MouseEvent) { clearTimeout(timer); store.peek = null; store.verify = null; onclosed({ x: e.clientX, y: e.clientY }) }
+  function close(e: PointerEvent | MouseEvent) { clearTimeout(timer); store.closePeek(); onclosed({ x: e.clientX, y: e.clientY }) }
   function margin(e: PointerEvent) {
     if (e.target !== e.currentTarget || !entered || timer) return
     timer = setTimeout(() => {
@@ -43,7 +43,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="back" onpointermove={margin} onclick={(e) => e.target === e.currentTarget && close(e)}>
   {#key cellKey(peek.cell)}
-    <div class="panel" role="dialog" aria-label={title} tabindex="-1" onpointerenter={inside} {@attach rise}>
+    <div class="panel" role="dialog" oncontextmenu={(e) => { if (s && !s.parent) store.openPanel(e, s.id) }} aria-label={title} tabindex="-1" onpointerenter={inside} {@attach rise}>
       <div class="bar"><b>{title}</b>{#if s}<span>{s.folder}</span><Status {s} /><SessionMenu {s} />{/if}<button class="icon" aria-label="Close" onclick={close}><Icon name="close" /></button></div>
       <div class="in">
         <div class="view">{#if s}<SessionView {s} autofocus />{:else if peek.cell.kind === 'monitor'}<Monitor cell={peek.cell} />{:else if peek.cell.kind === 'file'}<Editor cell={peek.cell} />{:else if peek.cell.kind === 'changes'}<Changes cell={peek.cell} />{/if}</div>

@@ -1,7 +1,7 @@
 import { grid, insertSlot, mainAndSide, moveSlot, place, removeSlot, shape, SLOTS, slotsOf, type Side, type Tree } from './layout'
-import { sample } from './sample'
+import { sample, sampleAgents } from './sample'
 import { prefs, savePrefs } from './settings.svelte'
-import { base, cellKey, monitorLabel, type Block, type Cell, type Driver, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Session, type VerifyDraft } from './types'
+import { base, cellKey, monitorLabel, type Block, type Cell, type Driver, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Options, type Session, type Todo, type VerifyDraft } from './types'
 
 const uid = () => crypto.randomUUID()
 const ago = (min: number) => new Date(Date.now() - min * 60_000)
@@ -23,6 +23,7 @@ const session = (id: string): Cell => ({ kind: 'session', id })
 /** All UI state. In the desktop app a driver runs Claude Code; in a browser, timers here play sample replies. */
 class Store {
   sessions = $state<Session[]>(sample())
+  agents = $state<Session[]>(sampleAgents())
   /** What each slot holds. The layout says which slots are on screen, and where. */
   cells = $state<(Cell | null)[]>([
     session('auth'), session('docs'), { kind: 'monitor', view: 'usage' }, session('retry'),
@@ -35,7 +36,12 @@ class Store {
   /** Size of the area that holds the panes. */
   area = $state({ w: 1280, h: 760 })
   at = $state(0)
-  peek = $state<null | { cell: Cell; pinned: boolean; from?: DOMRect }>(null)
+  /** The focused slot once the mouse button is up, so a layout change can't move a button away mid-click. */
+  front = $state(0)
+  peek = $state<null | { cell: Cell; pinned: boolean; from?: DOMRect; back?: Cell }>(null)
+  /** The session whose settings are open, and where. */
+  panel = $state<null | { id: string; x: number; y: number }>(null)
+  compare = $state<null | { folder: string; text: string }>(null)
   switcher = $state<null | 'replace' | 'split'>(null)
   settings = $state<null | string>(null)
   log = $state(false)
@@ -60,7 +66,7 @@ class Store {
   current = $derived.by((): Session | undefined => {
     const c = this.peek?.cell ?? this.cells[this.at]
     const id = c?.kind === 'session' ? c.id : this.shown.find((x) => x?.kind === 'session')
-    return this.sessions.find((s) => s.id === (typeof id === 'string' ? id : id?.kind === 'session' ? id.id : '')) 
+    return this.get(typeof id === 'string' ? id : id?.kind === 'session' ? id.id : '')
   })
   unread = $derived(this.notices.filter((n) => !n.read).length)
 
@@ -69,12 +75,50 @@ class Store {
     this.driver = driver
     this.ready = false
     this.sessions = []
+    this.agents = []
     this.cells = Array(SLOTS).fill(null)
     this.notices = []
     this.usage = { fiveHour: null, fiveHourReset: '', week: null, weekReset: '' }
   }
 
-  get = (id: string) => this.sessions.find((s) => s.id === id)
+  get = (id: string) => this.sessions.find((s) => s.id === id) ?? this.agents.find((s) => s.id === id)
+  /** Agents worth showing next to their session, working ones first. */
+  agentsOf = (id: string) => this.agents.filter((a) => a.parent === id && (a.status === 'running' || a.recent)).sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running'))
+  busy = (s: Session) => s.status === 'running' || this.agents.some((a) => a.parent === s.id && a.status === 'running') || (s.run === 'elsewhere' && Date.now() - (s.modified ?? 0) < 30_000)
+  /** Raises an agent over its session. Closing it goes back to what was raised before. */
+  openAgent(id: string, from?: DOMRect) { this.peek = { cell: session(id), pinned: true, from, back: this.peek?.cell } }
+  closePeek() { const back = this.peek?.back; this.verify = null; this.peek = back ? { cell: back, pinned: true } : null }
+  /** Right-clicking selected text or a text box keeps its usual meaning. */
+  openPanel(e: MouseEvent, id: string) {
+    if (getSelection()?.toString() || (e.target as Element).closest('textarea, input, .cm-editor, .xterm')) return
+    e.preventDefault()
+    e.stopPropagation()
+    this.panel = { id, x: e.clientX, y: e.clientY }
+  }
+  setOptions(id: string, change: Options) {
+    prefs.options[id] = { ...prefs.options[id], ...change }
+    savePrefs()
+    this.driver?.setOptions(id, prefs.options[id])
+  }
+  /** Gives one prompt to several new sessions, each with its own model. */
+  runCompare(folder: string, text: string, models: string[], shared: Options) {
+    const ids = models.map((model) => {
+      const id = this.driver?.create(folder, true, { ...shared, model }) ?? uid()
+      if (!this.driver) this.sessions.unshift({ id, title: '', folder, when: 'now', status: 'idle', turns: [], context: 0, awake: false, mb: 0, files: [] })
+      this.get(id)!.title = `${model[0]!.toUpperCase()}${model.slice(1)}: ${text.split('\n')[0]!.slice(0, 60)}`
+      return id
+    })
+    this.compare = null
+    this.openMany(ids, false)
+    for (const id of ids) this.send(id, text, [])
+  }
+  startTodo(t: Todo) {
+    if (!this.driver) return
+    this.peek = null
+    t.session = this.driver.create(t.folder, true)
+    savePrefs()
+    this.send(t.session, t.text, [])
+  }
   noticesFor = (id: string) => this.notices.filter((n) => !n.read && n.session === id)
 
   // Layout

@@ -1,13 +1,23 @@
 <script lang="ts">
   import { about, store } from '../store.svelte'
+  import { activity } from '../activity'
+  import { prefs } from '../settings.svelte'
   import { stick } from '../stick.svelte'
   import { turnText, type Session } from '../types'
+  import AgentTile from './AgentTile.svelte'
   import Blocks from './Blocks.svelte'
   import Composer from './Composer.svelte'
+  import Doing from './Doing.svelte'
   import Raw from './Raw.svelte'
   import Status from './Status.svelte'
   import TurnActions from './TurnActions.svelte'
-  let { s, dense = false, autofocus = false }: { s: Session; dense?: boolean; autofocus?: boolean } = $props()
+  /** `front`: this is the pane in use. The others show what is going on in them instead of a message box. */
+  let { s, dense = false, autofocus = false, front = true }: { s: Session; dense?: boolean; autofocus?: boolean; front?: boolean } = $props()
+  let w = $state(0)
+  const agents = $derived(store.agentsOf(s.id))
+  const rail = $derived(front && agents.length > 0 && prefs.agentSide !== 'off' && w >= 760)
+  /** Without work or agents there is nothing here that the conversation doesn't already show. */
+  const below = $derived(!front && (agents.length > 0 || (store.busy(s) && activity(s).log.length > 0)))
   const last = $derived(s.turns.findLast((t) => t.role === 'user'))
   /** Pasted images reach Claude as files. Show that there was an image, not where it was saved. */
   const images = /^.*[\\/]muntin-images[\\/][\w-]+\.\w+$/gm
@@ -21,7 +31,10 @@
 {/snippet}
 
 {#if store.raw[s.id]}<Raw {s} />{:else}
-  <div class="scroll talk" data-session={s.id} {@attach stick(() => [s.turns, s.queued?.length, s.ask])}>
+<div class={['split', prefs.agentSide]} bind:clientWidth={w}>
+{#if rail}<aside class="scroll" aria-label="Agents">{#each agents as a (a.id)}<AgentTile {a} />{/each}</aside>{/if}
+<div class="col">
+  <div class="scroll talk" data-session={s.id} {@attach stick(() => [s.turns, s.queued?.length, s.ask, below])}>
     <article class={{ dense }}>
       {#if s.more}<button class="btn more" onclick={() => store.driver?.earlier(s.id)}>Show earlier messages</button>{/if}
       {#if s.fresh && !s.turns.length && !s.queued?.length}<p class="note">New session in {s.folder}. Claude Code starts when you send a message.</p>{/if}
@@ -40,19 +53,39 @@
         {/if}
       {/each}
       {#each s.queued ?? [] as q}<div class="you sent">{@render said(q)}</div>{/each}
+      {#if s.asks?.length}<p class="note">{s.asks.length} more {s.asks.length === 1 ? 'request' : 'requests'} after this one</p>{/if}
       {#if s.ask}<Blocks blocks={s.ask.blocks} session={s.id} />{/if}
       {#if s.status === 'running'}<p class="busy"><Status {s} /></p>{/if}
     </article>
   </div>
+  {#if below}
+    <div class="now scroll" aria-label="Current work">
+      {#if s.status === 'running' || s.run === 'elsewhere'}<Doing {s} />{/if}
+      {#if agents.length}<div class="tiles">{#each agents as a (a.id)}<AgentTile {a} lines={1} />{/each}</div>{/if}
+    </div>
+  {:else if front && agents.length && !rail}
+    <div class="chips scroll" aria-label="Agents">{#each agents as a (a.id)}<button class={{ on: a.status === 'running' }} onclick={(e) => store.openAgent(a.id, e.currentTarget.getBoundingClientRect())}>{a.title}</button>{/each}</div>
+  {/if}
   <div class={['foot', { dense }]}>
-    {#if s.run === 'elsewhere'}<div class="other"><span>This session is open in another terminal. New messages appear here as they’re saved.</span><button class="btn" onclick={() => store.driver?.copy(s.id)}>Continue in a copy</button></div>
+    {#if s.parent}<div class="other"><span>This agent works for “{store.get(s.parent)?.title}” and reports there. Write to that session to steer it.</span><button class="btn" onclick={() => { store.peek = null; store.show(s.parent!, 'replace') }}>Go to session</button></div>
+    {:else if s.run === 'elsewhere'}<div class="other"><span>This session is open in another terminal. New messages appear here as they’re saved.</span><button class="btn" onclick={() => store.driver?.copy(s.id)}>Continue in a copy</button></div>
     {:else}
       {#if s.signedOut}<div class="other out"><span>{about.signedOut ? 'Claude Code is signed out, so your message wasn’t answered.' : 'You’re signed in again.'}</span><span class="acts">{#if about.signedOut}<button class="btn go" onclick={() => store.driver?.signIn(s.id)}>Sign in</button>{/if}{#if last}<button class="btn" onclick={() => store.driver?.send(s.id, turnText(last), [])}>Send again</button>{/if}</span></div>{/if}
       <Composer session={s.id} {autofocus} />{/if}
   </div>
+</div>
+</div>
 {/if}
 
 <style>
+  .split { flex: 1; min-height: 0; display: flex; } .split.right { flex-direction: row-reverse; }
+  .col { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  aside { flex: 0 0 clamp(230px, 27%, 320px); display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+  .now { flex: none; max-height: 52%; display: grid; gap: 9px; margin: 0 10px 8px; padding: 10px 12px; border-radius: var(--r); background: var(--soft); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 7px; }
+  .chips { flex: none; display: flex; gap: 6px; padding: 0 12px 8px; }
+  .chips button { flex: none; max-width: 210px; padding: 3px 10px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 1px solid var(--line); border-radius: 6px; color: var(--dim); }
+  .chips .on { color: var(--ink); border-color: var(--accent); }
   .talk { flex: 1; min-height: 0; }
   article { max-width: 740px; margin: 0 auto; padding: 24px 28px 32px; font-size: var(--text, 16px); }
   .you { margin: 0 0 18px; font-size: 1.44em; line-height: 1.32; font-weight: 680; letter-spacing: -.012em; text-wrap: pretty; }

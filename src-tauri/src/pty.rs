@@ -31,6 +31,27 @@ pub struct Start {
     session_id: Option<String>,
     prompt: Option<String>,
     verify: Option<Verify>,
+    #[serde(default)]
+    options: Options,
+}
+/// Choices for one session. Passing them at each start leaves the user's defaults alone.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct Options { model: Option<String>, effort: Option<String>, mode: Option<String>, worktree: bool }
+impl Options {
+    fn args(&self) -> Result<Vec<String>, String> {
+        let mut args = vec![];
+        if let Some(m) = &self.model {
+            if m.starts_with('-') || !m.chars().all(|c| c.is_ascii_alphanumeric() || "-.[]".contains(c)) { return Err("That model name isn’t valid.".into()) }
+            args.extend(["--model".into(), m.clone()]);
+        }
+        for (flag, value, known) in [("--effort", &self.effort, &["low", "medium", "high", "xhigh", "max"][..]), ("--permission-mode", &self.mode, &["manual", "acceptEdits", "plan", "auto"][..])] {
+            let Some(v) = value else { continue };
+            if !known.contains(&v.as_str()) { return Err(format!("{v} isn’t a valid choice for {flag}.")) }
+            args.extend([flag.into(), v.clone()]);
+        }
+        Ok(args)
+    }
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -75,6 +96,8 @@ pub fn open_tab(app: AppHandle, tabs: State<'_, Tabs>, server: State<'_, hook::S
     if start.fork { cmd.arg("--fork-session"); }
     if let Some(id) = &start.session_id { cmd.args(["--session-id", id]); }
     cmd.args(["--settings", &settings(start.verify.as_ref()).to_string()]);
+    cmd.args(start.options.args()?);
+    if start.options.worktree && start.session_id.is_some() { cmd.arg("--worktree"); }
     // A check should report, not edit.
     if start.verify.is_some() { cmd.arg("--disallowedTools=Edit,Write,NotebookEdit"); }
     if let Some(p) = &start.prompt { cmd.args(["--", p]); }

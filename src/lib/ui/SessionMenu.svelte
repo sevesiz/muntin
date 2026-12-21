@@ -5,14 +5,17 @@
   import Menu from './Menu.svelte'
   let { s }: { s: Session } = $props()
   const copy = () => navigator.clipboard.writeText(s.turns.filter((t) => t.role !== 'note').map((t) => (t.role === 'user' ? `## ${turnText(t)}` : turnText(t))).filter(Boolean).join('\n\n'))
-  const items = $derived([
+  const items = $derived(s.parent ? [{ label: 'Copy conversation', run: () => void copy() }] : [
+    { label: 'Session settings', keys: 'Right-click', run: () => { const r = document.activeElement?.getBoundingClientRect(); store.panel = { id: s.id, x: r?.right ?? 0, y: r?.bottom ?? 0 } } },
+    { label: 'Ask several models', run: () => { store.compare = { folder: s.folder, text: store.drafts[s.id] ?? '' } } },
+    null,
     { label: 'Edit a file', keys: 'Ctrl E', run: () => store.openFile(s.folder) },
     { label: 'Git changes', keys: 'Ctrl Shift D', run: () => store.openChanges(s.folder) },
     { label: store.raw[s.id] ? 'Conversation' : 'Terminal', keys: 'Ctrl `', run: () => store.toggleTerminal(s.id) },
     null,
     { label: prefs.pinned.includes(s.id) ? 'Unpin from the top of the list' : 'Pin to the top of the list', run: () => store.togglePin(s.id) },
     { label: s.more ? 'Copy loaded messages' : 'Copy conversation', run: () => void copy() },
-    ...(store.driver ? [{ label: 'New session in this folder', run: () => store.driver?.create(s.folder, true) }] : []),
+    ...(store.driver ? [{ label: 'New session in this folder', run: () => void store.driver?.create(s.folder, true) }, { label: 'New session in its own worktree', run: () => void store.driver?.create(s.folder, true, { worktree: true }) }] : []),
     ...(s.awake && s.status === 'idle' && s.run !== 'elsewhere' ? [{ label: 'Put to sleep', run: () => store.sleep(s.id) }] : []),
   ])
 </script>

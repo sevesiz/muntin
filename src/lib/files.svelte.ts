@@ -9,7 +9,9 @@ type Commands = {
   git_changes: { repo: boolean; branch: string; diff: string; untracked: string[]; cut: boolean }
   run_command: string
   search_sessions: { id: string; text: string }[]
+  usage_history: Used[]
 }
+export type Used = { day: string; folder: string; model: string; replies: number; output: number; input: number; cached: number }
 const live = '__TAURI_INTERNALS__' in window
 
 export async function call<K extends keyof Commands>(name: K, args: Record<string, unknown>): Promise<Commands[K]> {
@@ -92,6 +94,7 @@ const sample = {
   file_modified: ({ path }: any) => stamps[path] ?? '1',
   git_changes: () => ({ repo: true, branch: 'fix/token-refresh', untracked: ['src/auth/refresh.test.ts'], cut: false, diff: 'diff --git a/src/auth/refresh.ts b/src/auth/refresh.ts\n--- a/src/auth/refresh.ts\n+++ b/src/auth/refresh.ts\n@@ -3,6 +3,10 @@\n-export async function refresh() {\n-  return request()\n+let pending: Promise<Token> | null = null\n+\n+/** Only one refresh runs at a time. */\n+export function refresh(): Promise<Token> {\n+  pending ??= request().finally(() => {\n+    pending = null\n+  })\n+  return pending\n }\ndiff --git a/package.json b/package.json\n--- a/package.json\n+++ b/package.json\n@@ -1,4 +1,4 @@\n {\n   "name": "web",\n-  "scripts": { "dev": "vite" }\n+  "scripts": { "dev": "vite", "test": "vitest" }\n }' }),
   run_command: ({ command }: any) => `$ ${command}\nSample output`,
+  usage_history: () => Array.from({ length: 26 }, (_, i) => { const d = new Date(Date.now() - i * 86_400_000); return { day: d.toLocaleDateString('sv'), folder: ['~/dev/atlas-api', '~/dev/handbook', '~/dev/ledger'][i % 3]!, model: i % 4 ? 'claude-opus-5-6' : 'claude-haiku-5-5', replies: 40 + ((i * 37) % 90), output: d.getDay() % 6 ? 60_000 + ((i * 7919) % 11) * 21_000 : 14_000, input: 0, cached: 0 } }),
   search_sessions: ({ query }: any) => store.sessions.flatMap((s) => {
     const said = s.turns.flatMap((t) => t.blocks.flatMap((b) => (b.t === 'p' && b.text.toLowerCase().includes(query.toLowerCase()) ? [b.text] : []))).at(-1)
     return said ? [{ id: s.id, text: said.slice(0, 170) }] : []

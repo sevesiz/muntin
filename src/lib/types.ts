@@ -10,6 +10,7 @@ export type Block =
 
 export type Turn = { id: string; role: 'user' | 'claude' | 'note'; blocks: Block[]; images?: string[] }
 export type Status = 'running' | 'waiting' | 'idle'
+export type Ask = { request: string; blocks: Block[]; rules?: unknown }
 export type Session = {
   id: string; title: string; folder: string; when: string; status: Status; turns: Turn[]
   /** Set on verification sessions: the session the excerpt came from. */
@@ -20,17 +21,31 @@ export type Session = {
   awake: boolean
   mb: number
   files: string[]
+  /** Set on agents: the session that started this one. Agents can be read, not written to. */
+  parent?: string
+  /** An agent's type, such as Explore. */
+  kind?: string
+  /** An agent that works now or finished minutes ago. */
+  recent?: boolean
+  model?: string
+  effort?: string
   // The rest is only set when connected to Claude Code.
   path?: string
   modified?: number
   /** `elsewhere`: another terminal has this session open, so Muntin only reads it. */
   run?: 'off' | 'starting' | 'ready' | 'elsewhere'
+  /** New options wait for the current work to finish. */
+  restart?: boolean
   /** Not on disk yet. */
   fresh?: boolean
   /** Sent, but not in the transcript yet. */
   queued?: string[]
   /** A permission request that Claude Code is holding open for Muntin's answer. */
-  ask?: { request: string; blocks: Block[]; rules?: unknown }
+  ask?: Ask
+  /** More requests: agents can ask at the same time. */
+  asks?: Ask[]
+  /** What the session itself is doing while a request is on show. */
+  under?: Status
   /** Why messages can't be sent: the terminal is waiting for a choice. */
   blocked?: string
   /** The last message failed because Claude Code is signed out. */
@@ -41,6 +56,10 @@ export type Session = {
   /** Earlier messages exist that aren't loaded. */
   more?: boolean
 }
+/** Choices for one session. An empty one leaves it to Claude Code's own settings. */
+export type Options = { model?: string; effort?: string; mode?: string; worktree?: boolean }
+export type Todo = { id: string; folder: string; text: string; done: boolean; session?: string }
+
 /** What the window asks of Claude Code. Without one, the store plays back sample data. */
 export type Driver = {
   send(id: string, text: string, images: string[]): void
@@ -54,7 +73,10 @@ export type Driver = {
   copy(id: string): void
   earlier(id: string): void
   /** `beside` keeps what is open and splits. */
-  create(folder: string, beside?: boolean): void
+  create(folder: string, beside?: boolean, options?: Options): string
+  /** Runs one of Claude Code's slash commands in the session. */
+  command(id: string, text: string): void
+  setOptions(id: string, options: Options): void
   /** Flashes the taskbar button. */
   attention(urgent: boolean): void
   chooseFolder(): void
@@ -83,7 +105,7 @@ export const turnText = (t: Turn) => t.blocks.filter((b) => t.role === 'user' ||
 /** A small editor for files in one folder. */
 export type FileCell = { kind: 'file'; folder: string; path: string; pick?: boolean }
 export type ChangesCell = { kind: 'changes'; folder: string }
-export type MonitorKind = 'usage' | 'activity' | 'files' | 'processes' | 'command'
+export type MonitorKind = 'overview' | 'agents' | 'todo' | 'history' | 'usage' | 'activity' | 'files' | 'processes' | 'command'
 export type Cell =
   | { kind: 'session'; id: string }
   | { kind: 'monitor'; view: Exclude<MonitorKind, 'command'> }
@@ -98,6 +120,7 @@ export const noticeLabel: Record<NoticeKind, string> = {
   failed: 'Something failed', conflict: 'Two sessions edit one file', limit: 'Usage limit is close',
 }
 export const monitorLabel: Record<MonitorKind, string> = {
+  overview: 'All sessions', agents: 'Agents', todo: 'To-do', history: 'Token history',
   usage: 'Usage', activity: 'Activity log', files: 'Changed files', processes: 'Processes', command: 'Custom command',
 }
 export function cellKey(c: Cell): string {

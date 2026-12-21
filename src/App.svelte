@@ -3,6 +3,8 @@
   import { prefs } from './lib/settings.svelte'
   import { layouts, store, type LayoutName } from './lib/store.svelte'
   import { fonts, themeStyle } from './lib/themes'
+  import Compare from './lib/ui/Compare.svelte'
+  import SessionPanel from './lib/ui/SessionPanel.svelte'
   import SelectionMenu from './lib/ui/SelectionMenu.svelte'
   import Settings from './lib/ui/Settings.svelte'
   import Switcher from './lib/ui/Switcher.svelte'
@@ -19,10 +21,12 @@
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented) {
       // One layer at a time, topmost first.
-      if (store.switcher) store.switcher = null
+      if (store.panel) store.panel = null
+      else if (store.compare) store.compare = null
+      else if (store.switcher) store.switcher = null
       else if (store.settings !== null) store.settings = null
       else if (store.verify) store.verify = null
-      else if (store.peek) store.peek = null
+      else if (store.peek) store.closePeek()
       else store.log = false
     }
     if (!e.ctrlKey || e.altKey) return
@@ -47,6 +51,8 @@
     <SelectionMenu />
     {#if store.switcher}<Switcher />{/if}
     {#if store.settings !== null}<Settings />{/if}
+    {#if store.compare}<Compare />{/if}
+    {#if store.panel}{#key store.panel}<SessionPanel at={store.panel} />{/key}{/if}
   </div></div>
 </div>
 

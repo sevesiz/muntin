@@ -94,6 +94,114 @@ pub fn live_sessions(tabs: State<'_, Tabs>) -> Vec<Live> {
     }).collect()
 }
 
+fn millis(m: &std::fs::Metadata) -> u64 { m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64) }
+
+#[derive(Serialize)]
+pub struct Agent { id: String, path: String, name: String, kind: String, model: Option<String>, finished: bool, age: u64 }
+
+/// The agents that a session started, newest first.
+#[tauri::command(async)]
+pub fn list_agents(path: String) -> Vec<Agent> {
+    let (Ok(root), Ok(file)) = (std::fs::canonicalize(config_dir().join("projects")), std::fs::canonicalize(&path)) else { return vec![] };
+    if !file.starts_with(root) { return vec![] }
+    let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let mut files: Vec<_> = std::fs::read_dir(Path::new(&path).with_extension("").join("subagents")).into_iter().flatten().flatten()
+        .filter(|f| f.path().extension().is_some_and(|e| e == "jsonl")).filter_map(|f| Some((millis(&f.metadata().ok()?), f.path()))).collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
+    files.truncate(60);
+    files.into_iter().filter_map(|(at, path)| {
+        let about: Value = std::fs::read(path.with_extension("meta.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let s = |k: &str| about[k].as_str().map(str::to_owned);
+        let kind = s("agentType").unwrap_or_else(|| "agent".into());
+        Some(Agent {
+            id: path.file_stem()?.to_string_lossy().into_owned(), path: path.to_string_lossy().into_owned(),
+            name: s("description").unwrap_or_else(|| kind.clone()), kind, model: s("model"), finished: about["finished"] == true, age: now.saturating_sub(at),
+        })
+    }).collect()
+}
+
+#[derive(Clone, Default, Serialize)]
+pub struct Used { day: String, folder: String, model: String, replies: u32, output: u64, input: u64, cached: u64 }
+#[derive(Default)]
+pub struct History(Mutex<HashMap<PathBuf, (u64, Vec<Used>)>>);
+
+/// What one transcript used, per local day, folder and model.
+fn used(path: &Path, shift: i64) -> Vec<Used> {
+    use std::io::BufRead;
+    #[derive(serde::Deserialize)]
+    struct Line { timestamp: String, #[serde(default)] cwd: String, message: Message }
+    #[derive(serde::Deserialize)]
+    struct Message { id: String, #[serde(default)] model: String, usage: Usage }
+    #[derive(serde::Deserialize)]
+    struct Usage { #[serde(default)] input_tokens: u64, #[serde(default)] output_tokens: u64, #[serde(default)] cache_creation_input_tokens: u64, #[serde(default)] cache_read_input_tokens: u64 }
+    let Ok(f) = File::open(path) else { return vec![] };
+    let mut file = std::io::BufReader::with_capacity(1 << 20, f);
+    let find = regex::bytes::Regex::new(r#""type":"assistant""#).unwrap();
+    // A reply is saved in several lines that repeat its totals. The last one is complete.
+    let (mut line, mut replies) = (Vec::new(), HashMap::<String, Line>::new());
+    while file.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
+        if find.is_match(&line) {
+            if let Some(l) = serde_json::from_slice::<Line>(&line).ok().filter(|l| !l.message.model.starts_with('<')) { replies.insert(l.message.id.clone(), l); }
+        }
+        line.clear();
+    }
+    let mut sum = HashMap::<(String, String, String), Used>::new();
+    for l in replies.into_values() {
+        let Some(day) = local_day(&l.timestamp, shift) else { continue };
+        let u = sum.entry((day.clone(), l.cwd.clone(), l.message.model.clone())).or_insert_with(|| Used { day, folder: l.cwd, model: l.message.model, ..Default::default() });
+        u.replies += 1;
+        u.output += l.message.usage.output_tokens;
+        u.input += l.message.usage.input_tokens + l.message.usage.cache_creation_input_tokens;
+        u.cached += l.message.usage.cache_read_input_tokens;
+    }
+    sum.into_values().collect()
+}
+
+/// The date of a UTC time such as 2026-12-22T06:48:00.000Z, `shift` minutes east of UTC.
+fn local_day(utc: &str, shift: i64) -> Option<String> {
+    let n = |r: std::ops::Range<usize>| utc.get(r)?.parse::<i64>().ok();
+    let (y, m, d) = (n(0..4)?, n(5..7)?, n(8..10)?);
+    // Days since 1970, after Howard Hinnant's civil calendar algorithms.
+    let (yy, mm) = if m > 2 { (y, m - 3) } else { (y - 1, m + 9) };
+    let era = yy.div_euclid(400);
+    let yoe = yy - era * 400;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + (153 * mm + 2) / 5 + d - 1 - 719_468;
+    let z = (days * 1440 + n(11..13)? * 60 + n(14..16)? + shift).div_euclid(1440) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    Some(format!("{:04}-{:02}-{:02}", yoe + era * 400 + i64::from(m <= 2), m, doy - (153 * mp + 2) / 5 + 1))
+}
+
+/// Tokens used in the last `days` days, from the transcripts on this computer. Deleted transcripts are not counted.
+#[tauri::command(async)]
+pub fn usage_history(history: State<'_, History>, days: u64, shift: i64) -> Vec<Used> {
+    let since = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64).saturating_sub(days * 86_400_000);
+    let projects = std::fs::read_dir(config_dir().join("projects")).into_iter().flatten().flatten();
+    let inside = |d: PathBuf| std::fs::read_dir(d).into_iter().flatten().flatten().map(|f| f.path());
+    let files: Vec<(PathBuf, u64)> = projects.flat_map(|d| inside(d.path())).flat_map(|p| if p.is_dir() { inside(p.join("subagents")).collect() } else { vec![p] })
+        .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
+        .filter_map(|p| { let m = std::fs::metadata(&p).ok()?; (millis(&m) >= since).then(|| (p, m.len())) }).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| for _ in 0..4 {
+        s.spawn(|| while let Some((p, size)) = files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            if history.0.lock().unwrap().get(p).is_some_and(|h| h.0 == *size) { continue }
+            let u = used(p, shift);
+            history.0.lock().unwrap().insert(p.clone(), (*size, u));
+        });
+    });
+    let done = history.0.lock().unwrap();
+    let mut sum = HashMap::<(&str, &str, &str), Used>::new();
+    for u in files.iter().filter_map(|f| done.get(&f.0)).flat_map(|h| &h.1) {
+        let t = sum.entry((&u.day, &u.folder, &u.model)).or_insert_with(|| Used { day: u.day.clone(), folder: u.folder.clone(), model: u.model.clone(), ..Default::default() });
+        t.replies += u.replies; t.output += u.output; t.input += u.input; t.cached += u.cached;
+    }
+    sum.into_values().collect()
+}
+
 #[tauri::command(async)]
 pub fn find_transcript(id: String) -> Option<String> {
     uuid::Uuid::parse_str(&id).ok()?;
@@ -160,6 +268,8 @@ pub fn read_transcript(path: String, from: Option<u64>, tail: u64) -> Result<Chu
     if !Path::new(&path).exists() { return Ok(Chunk { rows: vec![], start: 0, end: 0, bad: 0 }) }
     let path = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
     if !path.starts_with(root) { return Err("That file isn’t a Claude Code transcript.".into()) }
+    // An agent's own transcript is all side chain. In a session's, side chains are noise.
+    let agent = path.components().any(|c| c.as_os_str() == "subagents");
     let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
     let mut start = from.filter(|f| *f <= size).unwrap_or(size.saturating_sub(tail));
     let bytes = read_range(&path, start, size - start).map_err(|e| e.to_string())?;
@@ -173,15 +283,15 @@ pub fn read_transcript(path: String, from: Option<u64>, tail: u64) -> Result<Chu
     body = &body[..body.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1)];
     let (mut out, mut bad) = (Vec::new(), 0);
     for line in body.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
-        match serde_json::from_slice::<Value>(line) { Ok(v) => out.extend(slim(v)), Err(_) => bad += 1 }
+        match serde_json::from_slice::<Value>(line) { Ok(v) => out.extend(slim(v, agent)), Err(_) => bad += 1 }
     }
     Ok(Chunk { rows: out, start, end: start + body.len() as u64, bad })
 }
 
 /// Drops the bulk the window never shows, and keeps the links between rows.
-fn slim(mut v: Value) -> Option<Value> {
+fn slim(mut v: Value, agent: bool) -> Option<Value> {
     let kind = v["type"].as_str()?.to_owned();
-    if v["isSidechain"] == true { return None }
+    if v["isSidechain"] == true && !agent { return None }
     let queued = kind == "attachment" && v["attachment"]["type"] == "queued_command";
     let wanted = matches!(kind.as_str(), "user" | "assistant" | "ai-title" | "custom-title") || queued || v["subtype"] == "compact_boundary";
     if !wanted { return v.get("uuid").is_some().then(|| json!({ "type": "link", "uuid": v["uuid"], "parentUuid": v["parentUuid"] })) }
@@ -213,6 +323,23 @@ fn result_text(c: &Value) -> String {
 mod tests {
     use super::*;
     #[test]
+    fn days_follow_the_local_clock() {
+        assert_eq!(local_day("2026-12-31T20:00:00.000Z", 540).unwrap(), "2027-01-01");
+        assert_eq!(local_day("2028-03-01T02:00:00Z", -300).unwrap(), "2028-02-29");
+        assert_eq!(local_day("bad", 0), None);
+    }
+
+    #[test]
+    fn a_reply_saved_in_parts_is_counted_once() {
+        let f = std::env::temp_dir().join(format!("muntin-{}.jsonl", uuid::Uuid::new_v4()));
+        let row = |out: u32| format!(r#"{{"type":"assistant","timestamp":"2026-12-22T01:00:00Z","cwd":"C:\\a","message":{{"id":"m1","model":"x","usage":{{"input_tokens":2,"output_tokens":{out},"cache_read_input_tokens":7}}}}}}"#);
+        std::fs::write(&f, format!("{}\n{}\n{{broken\n", row(1), row(30))).unwrap();
+        let u = used(&f, 0);
+        std::fs::remove_file(&f).unwrap();
+        assert_eq!((u.len(), u[0].replies, u[0].output, u[0].input, u[0].cached), (1, 1, 30, 2, 7));
+    }
+
+    #[test]
     fn search_finds_what_was_said_and_not_tool_output() {
         let f = std::env::temp_dir().join(format!("muntin-{}.jsonl", uuid::Uuid::new_v4()));
         std::fs::write(&f, concat!(r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"hidden Needle"}]}}"#, "\n", r#"{"type":"assistant","message":{"content":[{"type":"text","text":"한글 the \"needle\" here"}]}}"#, "\n")).unwrap();
@@ -224,17 +351,18 @@ mod tests {
     }
     #[test]
     fn slim_keeps_links_and_drops_bulk() {
-        let link = slim(json!({ "type": "attachment", "uuid": "a", "parentUuid": "b", "attachment": { "type": "environment", "x": 1 } })).unwrap();
+        let link = slim(json!({ "type": "attachment", "uuid": "a", "parentUuid": "b", "attachment": { "type": "environment", "x": 1 } }), false).unwrap();
         assert_eq!(link, json!({ "type": "link", "uuid": "a", "parentUuid": "b" }));
-        assert!(slim(json!({ "type": "api-request-blob", "message": {} })).is_none());
-        assert!(slim(json!({ "type": "user", "isSidechain": true, "message": {} })).is_none());
-        let u = slim(json!({ "type": "user", "toolUseResult": "big", "message": { "content": [{ "type": "tool_result", "tool_use_id": "t", "content": [{ "type": "text", "text": "ok" }, { "type": "image" }] }] } })).unwrap();
+        assert!(slim(json!({ "type": "api-request-blob", "message": {} }), false).is_none());
+        assert!(slim(json!({ "type": "user", "isSidechain": true, "message": {} }), false).is_none());
+        assert!(slim(json!({ "type": "user", "isSidechain": true, "message": {} }), true).is_some());
+        let u = slim(json!({ "type": "user", "toolUseResult": "big", "message": { "content": [{ "type": "tool_result", "tool_use_id": "t", "content": [{ "type": "text", "text": "ok" }, { "type": "image" }] }] } }), false).unwrap();
         assert!(u.get("toolUseResult").is_none());
         assert_eq!(u["message"]["content"][0]["content"], "ok\n[image]");
     }
     #[test]
     fn unknown_blocks_survive() {
-        let a = slim(json!({ "type": "assistant", "message": { "content": [{ "type": "hologram", "data": 7 }] } })).unwrap();
+        let a = slim(json!({ "type": "assistant", "message": { "content": [{ "type": "hologram", "data": 7 }] } }), false).unwrap();
         assert_eq!(a["message"]["content"][0], json!({ "type": "hologram", "data": 7 }));
     }
 }

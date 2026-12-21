@@ -3,7 +3,11 @@
   import { prefs } from '../settings.svelte'
   import type { Cell } from '../types'
   import { call } from '../files.svelte'
+  import AgentList from './AgentList.svelte'
+  import History from './History.svelte'
   import Log from './Log.svelte'
+  import Overview from './Overview.svelte'
+  import Todo from './Todo.svelte'
   let { cell }: { cell: Extract<Cell, { kind: 'monitor' }> } = $props()
 
   let output = $state('')
@@ -43,7 +47,11 @@
   <Log />
 {:else}
   <div class="scroll body">
-    {#if cell.view === 'usage'}
+    {#if cell.view === 'overview'}<Overview />
+    {:else if cell.view === 'agents'}<AgentList />
+    {:else if cell.view === 'todo'}<Todo />
+    {:else if cell.view === 'history'}<History />
+    {:else if cell.view === 'usage'}
       {#if store.usage.fiveHour !== null}{@render bar('5-hour limit', store.usage.fiveHour, `Resets ${store.usage.fiveHourReset}`)}{:else}<p class="off first">Limits appear after the first reply from a session that Muntin runs.</p>{/if}
       {#if store.usage.week !== null}{@render bar('Weekly limit', store.usage.week, `Resets ${store.usage.weekReset}`)}{/if}
       {#if using.length}<h3>Context used by session</h3>{/if}

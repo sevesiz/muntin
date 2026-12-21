@@ -1,12 +1,14 @@
 <script lang="ts">
   import { store } from '../store.svelte'
-  import { prefs } from '../settings.svelte'
+  import { prefs, sessionChoices } from '../settings.svelte'
   import type { Side } from '../layout'
   import { cellKey, monitorLabel, turnText, type Cell, type MonitorKind } from '../types'
   import Badges from './Badges.svelte'
   import Changes from './Changes.svelte'
+  import Doing from './Doing.svelte'
   import Editor from './Editor.svelte'
   import Icon from './Icon.svelte'
+  import Mark from './Mark.svelte'
   import Monitor from './Monitor.svelte'
   import SessionMenu from './SessionMenu.svelte'
   import SessionView from './SessionView.svelte'
@@ -22,6 +24,8 @@
   const small = $derived(!alone && w > 0 && (w < 430 || h < 340))
   const s = $derived(cell?.kind === 'session' ? store.get(cell.id) : undefined)
   const title = $derived(store.title(cell))
+  /** Shown when this session has a model of its own, so sessions being compared can be told apart. */
+  const model = $derived.by(() => { const own = s && prefs.options[s.id]?.model; return own ? s.model || sessionChoices.model.find(([v]) => v === own)?.[1] || own : '' })
   const lifted = $derived(!!cell && !!store.peek && cellKey(store.peek.cell) === cellKey(cell))
   const last = $derived(s?.turns.findLast((t) => t.role === 'claude' && t.blocks.some((b) => b.t === 'p')))
   /** The line worth showing in a small pane: a bold conclusion if there is one, else the last paragraph. */
@@ -73,12 +77,13 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section class={['pane', { alone, on: store.at === i && !alone }]} aria-label={title || 'Empty pane'} bind:this={el} bind:clientWidth={w} bind:clientHeight={h}
   onpointerdown={() => { store.at = i; if (s && !small) store.markRead(s.id) }} onfocusin={() => (store.at = i)}
+  oncontextmenu={(e) => { if (s && !s.parent) store.openPanel(e, s.id) }}
   onpointermove={move} onpointerleave={() => clearTimeout(timer)}
   ondragover={(e) => { if (dragged(e)) { e.preventDefault(); zone = aim(e) } }} ondragleave={(e) => { if (!el?.contains(e.relatedTarget as Node)) zone = null }} ondrop={drop}>
   {#if cell}
     {#if !alone}
       <div class="bar" role="group" aria-label="{title} controls" draggable="true" ondragstart={(e) => { clearTimeout(timer); e.dataTransfer?.setData('application/x-pane', String(i)) }}>
-        <b>{title}</b>
+        <b>{title}{#if model}<small>{model}</small>{/if}</b>
         {#if s}<Badges session={s.id} />{#if !small}<Status {s} />{/if}<SessionMenu {s} />{/if}
         <button class="icon" aria-label="Enlarge {title}" onclick={() => lift(true)}><Icon name="expand" /></button>
         <button class="icon" aria-label="Close {title}" title="Close" onclick={() => store.put(i, null)}><Icon name="close" /></button>
@@ -88,10 +93,11 @@
     {:else if s && small}
       <button class="mini" onclick={() => lift(true)}>
         <span class="q">{asked ? turnText(asked).split('\n')[0] : ''}</span>
-        <span class="a">{s.blocked ?? (gist || (s.unreadable ? 'Muntin can’t read this conversation. The terminal still works.' : store.driver && s.path && !s.loaded ? 'Reading the conversation' : s.turns.length ? '' : 'No messages yet'))}</span>
+        {#if s.status === 'running' && !s.blocked}<Doing {s} lines={h > 210 ? 4 : 2} clamp={2} />{#if store.agentsOf(s.id).length}<span class="q">{store.agentsOf(s.id).filter((a) => a.status === 'running').length} agents working</span>{/if}
+        {:else}<span class="a">{s.blocked ?? (gist || (s.unreadable ? 'Muntin can’t read this conversation. The terminal still works.' : store.driver && s.path && !s.loaded ? 'Reading the conversation' : s.turns.length ? '' : 'No messages yet'))}</span>{/if}
         <Status {s} />
       </button>
-    {:else if s}<SessionView {s} dense={!alone} />
+    {:else if s}<SessionView {s} dense={!alone} front={alone || store.front === i} />
     {:else if cell.kind === 'monitor'}<Monitor {cell} />
     {:else if cell.kind === 'file'}<Editor {cell} />
     {:else if cell.kind === 'changes'}<Changes {cell} />{/if}
@@ -103,8 +109,9 @@
     </form>
   {:else}
     <div class="add scroll">
+      {#if h > 260}<Mark size={44} />{/if}
       {#if store.ready}<button class="btn go" onclick={() => { store.at = i; store.switcher = 'replace' }}>Open a session</button>{:else}<span>Finding your sessions</span>{/if}
-      <div class="kinds">{#each ['usage', 'activity', 'files', 'processes'] as const as v}<button onclick={() => add(v)}>{monitorLabel[v]}</button>{/each}<button onclick={() => (form = true)}>Custom command</button></div>
+      <div class="kinds">{#each ['overview', 'agents', 'todo', 'history', 'usage', 'activity', 'files', 'processes'] as const as v}<button onclick={() => add(v)}>{monitorLabel[v]}</button>{/each}<button onclick={() => (form = true)}>Custom command</button></div>
       {#if store.current}{const folder = $derived(store.current.folder)}<div class="kinds"><button onclick={() => { store.at = i; store.openFile(folder) }}>Edit a file</button><button onclick={() => { store.at = i; store.openChanges(folder) }}>Git changes</button></div>{/if}
       {#if !alone}<button class="icon shut" aria-label="Remove this empty pane" title="Remove this pane" onclick={() => store.closeSlot(i)}><Icon name="close" /></button>{/if}
     </div>
@@ -121,6 +128,7 @@
   .shut { position: absolute; top: 6px; right: 6px; }
   .bar { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 14px; font-size: 14px; flex: none; cursor: grab; min-height: 38px; }
   .bar b { flex: 1; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar small { font-size: 13px; font-weight: 400; color: var(--dim); margin-left: 8px; }
   .bar :global(.icon) { opacity: 0; width: 26px; height: 26px; margin-left: -4px; }
   .pane:hover .bar :global(.icon), .bar :global(.icon:focus-visible), .bar :global(.icon[aria-expanded='true']) { opacity: 1; }
   .mini { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 5px; padding: 0 14px 12px; text-align: left; font-size: 14px; line-height: 1.45; overflow: hidden; }

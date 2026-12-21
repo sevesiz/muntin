@@ -5,6 +5,7 @@
   import LayoutPicker from './lib/ui/LayoutPicker.svelte'
   import Log from './lib/ui/Log.svelte'
   import Grid from './lib/ui/Grid.svelte'
+  import Mark from './lib/ui/Mark.svelte'
   import Peek from './lib/ui/Peek.svelte'
   import Setup from './lib/ui/Setup.svelte'
   import SessionMenu from './lib/ui/SessionMenu.svelte'
@@ -17,12 +18,13 @@
 </script>
 
 <header data-tauri-drag-region>
-  <button class="where" onclick={() => (store.switcher = 'replace')}><b>{store.current?.title ?? 'Open a session'}</b><span>{store.current?.folder ?? ''}</span><kbd>Ctrl K</kbd></button>
+  <button class="where" onclick={() => (store.switcher = 'replace')} oncontextmenu={(e) => { if (store.current && !store.current.parent) store.openPanel(e, store.current.id) }}><Mark size={20} /><b>{store.current?.title ?? 'Open a session'}</b><span>{store.current?.folder ?? ''}</span><kbd>Ctrl K</kbd></button>
   {#if store.slots.length === 1 && store.current}<Badges session={store.current.id} />{/if}
   <div class="grip" data-tauri-drag-region></div>
   {#if tight.used !== null}<button class={['use', { high: tight.used >= 80 }]} title="Usage limits" onclick={() => store.openMonitor('usage')}>{tight.name} {tight.used}%</button>{/if}
   <button class="icon" aria-label="Terminal" title="Terminal (Ctrl `)" aria-pressed={!!store.raw[store.current?.id ?? '']} disabled={!store.current} onclick={() => store.toggleTerminal()}><Icon name="terminal" /></button>
   {#if store.current}<SessionMenu s={store.current} />{/if}
+  <button class="icon" aria-label="All sessions" title="All sessions" onclick={() => store.openMonitor('overview')}><Icon name="overview" /></button>
   <LayoutPicker />
   <button class="icon bell" aria-label="Activity log, {store.unread} unread" title="Activity log" aria-expanded={store.log} onclick={() => (store.log = !store.log)}><Icon name="bell" />{#if store.unread}<i>{store.unread}</i>{/if}</button>
   <button class="icon" aria-label="Settings" title="Settings" onclick={() => (store.settings = '')}><Icon name="gear" /></button>

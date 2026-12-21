@@ -7,6 +7,7 @@
     terminal: 'M2 3h12v10H2zM4.5 6l2 2-2 2M8.5 10.2h3',
     more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
     pin: 'M5.5 2h5l-.7 5 2.2 2.2H4L6.2 7zM8 9.2V14',
+    overview: 'M2 3.5h2M6.5 3.5H14M2 8h2M6.5 8H14M2 12.5h2M6.5 12.5H14',
     plus: 'M8 3v10M3 8h10',
   }
   export type IconName = keyof typeof icons

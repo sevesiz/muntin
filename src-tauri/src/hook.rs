@@ -69,12 +69,17 @@ fn serve(app: AppHandle, token: &str, waiting: Waiting, stream: TcpStream) -> Op
     if answerable { waiting.lock().unwrap().insert(id.clone(), stream.try_clone().ok()?); }
     app.emit("hook", json!({ "tab": msg["tab"], "event": event, "request": answerable.then_some(&id) })).ok()?;
     if answerable {
-        stream.set_read_timeout(None).ok()?;
-        let _ = reader.read(&mut [0u8; 1]); // Returns when either side closes the connection.
+        until_closed(&mut reader);
         waiting.lock().unwrap().remove(&id);
         app.emit("hook-closed", json!({ "tab": msg["tab"], "request": id })).ok()?;
     }
     Some(())
+}
+
+/// Waits, for as long as it takes, until either side closes the connection.
+/// The time limit must be lifted on the reader itself: on Windows a cloned socket keeps its own.
+fn until_closed(reader: &mut BufReader<TcpStream>) {
+    if reader.get_ref().set_read_timeout(None).is_ok() { let _ = reader.read(&mut [0u8; 1]); }
 }
 
 /// `rules` are the suggestions Claude Code sent with the request, returned unchanged for “Always allow”.
@@ -87,4 +92,23 @@ pub fn answer_permission(server: State<'_, Server>, request: String, allow: bool
     let sent = writeln!(stream, "{out}").is_ok();
     let _ = stream.shutdown(Shutdown::Both);
     sent
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_waits_longer_than_the_read_limit() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let hook = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let waiting = std::thread::spawn(move || until_closed(&mut reader));
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!waiting.is_finished());
+        drop(hook);
+        waiting.join().unwrap();
+    }
 }

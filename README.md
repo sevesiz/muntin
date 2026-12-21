@@ -1,10 +1,13 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="src-tauri/icons/mark-dark.svg"><img src="src-tauri/icons/mark-light.svg" width="72" alt=""></picture>
+
 # Muntin
 
-A Windows window for the Claude Code CLI. See every session in one list, put up to 16 on screen, and stay in the terminal's workflow.
+A Windows window for the Claude Code CLI. See every session in one list, put up to 16 on screen, and watch what each one and its agents are doing.
 
-![Nine panes with sessions and monitors](docs/layout.png)
+![Five overlapping terminal windows, next to the same work arranged in one Muntin window](docs/before-after.png)
+*An illustration with sample data.*
 
-Muntin runs the `claude.exe` you already installed, unmodified. It never sees or stores your login. It isn't made by or affiliated with Anthropic.
+Muntin runs the `claude.exe` you already installed, unmodified. It never handles your login. It isn't made by or affiliated with Anthropic.
 
 A muntin is one of the bars that divide a window into panes.
 
@@ -12,17 +15,31 @@ A muntin is one of the bars that divide a window into panes.
 
 ## What it does
 
+**Keep track of the work**
+
 - **All sessions in one list** (`Ctrl+K`), from every folder. Tick several to open them together, pin the ones you return to, or search inside conversations.
-- **Layouts you shape yourself.** Drag borders to resize, drag a pane onto another's edge to split it or onto its middle to swap. Save an arrangement as a workspace.
+- **Agents beside their session**, as small live chats. Click one to read its whole conversation.
+- **Current work at a glance.** Panes you aren't using show the last thing Claude said it was doing, with its latest steps below.
+- **Dashboards as panes:** all sessions sorted by who needs you, agents, to-dos you can hand to a new session, token history, limits, changed files, memory use, and your own commands.
 - **Permission requests as buttons**, with a log, pop-ups and a badge on each pane.
-- **Clean copying**, without the terminal's line breaks, and pasted images.
+
+**Steer it without typing commands**
+
+- **Right-click a session** to choose its model, effort and permission mode. The choice is for that session only and leaves your defaults alone. Compact, rewind, branch, review and other commands are there too.
+- **Ask several models** the same thing and read the answers side by side.
+- **Start a session in its own Git worktree**, so sessions don't edit the same files.
 - **Verify in a new session.** Send part of a reply to a fresh session that has none of the context, then send its finding back.
-- **A small editor** (`Ctrl+E`) that follows Claude's edits and never overwrites a file that changed on disk.
-- **Git changes** (`Ctrl+Shift+D`), usage limits, memory use, and monitors for your own commands.
-- **Saved prompts**, found by typing `/`. Eleven themes, each light and dark.
+
+**Make the window yours**
+
+- **Layouts you shape yourself.** Drag borders to resize, drag a pane onto another's edge to split it or onto its middle to swap. Save an arrangement as a workspace.
+- **A small editor** (`Ctrl+E`) that follows Claude's edits and never overwrites a file that changed on disk, and **Git changes** (`Ctrl+Shift+D`).
+- **Clean copying**, without the terminal's line breaks, pasted images, and saved prompts, found by typing `/`.
+- Eleven themes, each light and dark.
 
 | | |
 |---|---|
+| ![A session with two agents beside it](docs/agents.png) | ![Dashboards for sessions, agents, tokens and to-dos](docs/dashboards.png) |
 | ![Opening several sessions](docs/sessions.png) | ![The editor](docs/editor.png) |
 
 ## Install
@@ -76,7 +93,7 @@ After a Claude Code update, run `tests/local-transcripts.ts`, try the app, then 
 ## Not done
 
 - Automatic updates and a code-signed installer
-- Changing Claude Code's own settings from the settings window. Type `/config` or `/model` in a message instead
+- Changing Claude Code's defaults from the settings window. Type `/config` in a message instead
 - macOS and Linux
 
 ## Credits

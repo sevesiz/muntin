@@ -7,6 +7,8 @@
   let el = $state<HTMLElement>()
   let held = $state<string[]>([])
   const p = $derived(place(store.tree))
+  let pressed = $state(false)
+  $effect(() => { if (!pressed) store.front = store.at })
   /** A very narrow window shows panes in a scrolling list. */
   const stack = $derived(store.area.w < 560 && p.panes.length > 1)
   const key = (l: Line) => [...l.path, l.i].join('.')
@@ -41,6 +43,8 @@
     store.tree = moveLines(store.tree, e.altKey ? [l] : same(l), l.at + by * 0.02, min(l))
   }
 </script>
+
+<svelte:window onpointerdowncapture={() => (pressed = true)} onpointerupcapture={() => setTimeout(() => (pressed = false))} onpointercancelcapture={() => (pressed = false)} ondragendcapture={() => (pressed = false)} />
 
 <div class={['grid scroll', { stack, many: p.panes.length > 1, drag: held.length }]} bind:this={el} bind:clientWidth={store.area.w} bind:clientHeight={store.area.h} {inert}>
   {#each p.panes as r (r.slot)}

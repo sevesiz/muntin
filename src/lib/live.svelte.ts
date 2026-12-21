@@ -4,13 +4,13 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow, UserAttentionType } from '@tauri-apps/api/window'
 import { ask, open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { prefs } from './settings.svelte'
+import { prefs, savePrefs } from './settings.svelte'
 import { unsaved } from './files.svelte'
 import { grid, SLOTS, validTree } from './layout'
 import { about, layouts, store, type LayoutName } from './store.svelte'
 import { createTerminal, dropTerminal } from './terminals'
 import { terminalTools, toolBlock, Transcript } from './transcript'
-import type { Block, Cell, Driver, Session, VerifyDraft } from './types'
+import type { Ask, Block, Cell, Driver, Options, Session, VerifyDraft } from './types'
 
 type Meta = { id: string; path: string; title: string; cwd: string; modified: number; size: number }
 type Hook = Record<string, any>
@@ -51,12 +51,37 @@ async function refreshList() {
 async function refreshLive() {
   const live = new Map((await invoke<{ id: string; mb: number; ours: boolean }[]>('live_sessions')).map((l) => [l.id, l]))
   for (const s of store.sessions) {
+    if (closing.has(s.id)) continue
     const l = live.get(s.id), mine = !!tabs[s.id]
     s.awake = !!l || mine
     s.mb = l?.mb ?? 0
     if (!mine) s.run = l && !l.ours ? 'elsewhere' : 'off'
   }
   return live
+}
+
+type AgentMeta = { id: string; path: string; name: string; kind: string; model?: string; finished: boolean; age: number }
+/** Sessions whose agents and current work are on screen, or that Muntin runs. */
+function watched(): Session[] {
+  const all = [...store.shown, store.peek?.cell].some((c) => c?.kind === 'monitor' && (c.view === 'overview' || c.view === 'agents'))
+  const seen = visible().flatMap((s) => (s.parent ? store.get(s.parent) ?? [] : s))
+  return [...new Set([...seen, ...store.sessions.filter((s) => tabs[s.id] || (all && s.awake))])]
+}
+async function refreshAgents() {
+  await Promise.all(watched().filter((s) => s.path).map(async (s) => {
+    for (const a of await invoke<AgentMeta[]>('list_agents', { path: s.path })) {
+      let x = store.agents.find((y) => y.id === a.id)
+      if (!x) { store.agents.push({ ...blank(a.id, s.folder, a.name), parent: s.id, kind: a.kind, path: a.path }); x = store.agents.at(-1)! }
+      // An agent that was cut off never says that it finished.
+      const running = !a.finished && s.awake && a.age < 30 * 60_000
+      x.model = a.model
+      x.awake = running
+      x.status = running ? 'running' : 'idle'
+      x.recent = running || a.age < 10 * 60_000
+      x.modified = Date.now() - a.age
+    }
+  }))
+  for (const s of store.sessions) if (s.restart) restart(s)
 }
 
 const created = new Set<string>()
@@ -132,6 +157,7 @@ const checkSignIn = async () => { if (!about.missing) about.signedOut = (await i
 
 async function start(s: Session, o: { prompt?: string; copyOf?: string } = {}) {
   if (tabs[s.id]) return
+  await closing.get(s.id)
   if (about.missing) { s.queued = []; if (o.prompt && !s.source) store.drafts[s.id] = o.prompt; return fail(s.id, 'Install Claude Code first. Your message is still in the box.') }
   const live = await refreshLive()
   if (!o.copyOf && live.has(s.id)) return fail(s.id, 'This session is open in another terminal. Continue in a copy, or close it there first.')
@@ -149,12 +175,30 @@ async function start(s: Session, o: { prompt?: string; copyOf?: string } = {}) {
   const v = checks.get(s.id)
   try {
     await invoke('open_tab', { tab, cols: term.cols, rows: term.rows, onData, start: {
-      cwd: s.folder, prompt: o.prompt, fork: !!o.copyOf, resume: o.copyOf ?? (s.fresh ? undefined : s.id), sessionId: s.fresh ? s.id : undefined, verify: v && { claudeMd: v.claudeMd, memory: v.memory },
+      cwd: s.folder, prompt: o.prompt, fork: !!o.copyOf, resume: o.copyOf ?? (s.fresh ? undefined : s.id), sessionId: s.fresh ? s.id : undefined, verify: v && { claudeMd: v.claudeMd, memory: v.memory }, options: optionsFor(s.id),
     } })
   } catch (e) { delete tabs[s.id]; dropTerminal(tab); s.run = 'off'; s.awake = false; s.status = 'idle'; s.queued = []; return fail(s.id, e) }
   if (about.signedOut) return needTerminal(s, 'Sign in to Claude Code here to start')
   // No SessionStart hook means that Claude Code is asking something first, such as whether to trust the folder.
   setTimeout(() => { const now = sessionOf(tab); if (now?.run === 'starting') needTerminal(now, 'Claude Code is asking something before it starts') }, 9000)
+}
+
+/** Without the choices left at their default. */
+const optionsFor = (id: string) => Object.fromEntries(Object.entries($state.snapshot(prefs.options[id]) ?? {}).filter(([, v]) => v))
+const closing = new Map<string, Promise<void>>()
+/** Ends an idle session's process, so its next message starts one with the new options. The conversation is kept. */
+function restart(s: Session) {
+  const tab = tabs[s.id]
+  const free = s.run === 'ready' && s.status === 'idle' && !s.ask && !s.blocked && !store.raw[s.id] && !store.agents.some((a) => a.parent === s.id && a.status === 'running')
+  s.restart = !!tab && !free
+  if (!tab || !free) return
+  delete tabs[s.id]
+  dropTerminal(tab)
+  Object.assign(s, { run: 'off', awake: false, mb: 0 })
+  closing.set(s.id, (async () => {
+    await invoke('close_tab', { tab })
+    for (let i = 0; i < 20 && (await refreshLive()).has(s.id); i++) await new Promise((r) => setTimeout(r, 150))
+  })().catch(console.error).finally(() => closing.delete(s.id)))
 }
 
 /** Rests the session idle longest when too many are running. */
@@ -174,7 +218,7 @@ async function type(s: Session, text: string) {
   await new Promise((r) => setTimeout(r, 180))
   await invoke('write_tab', { tab, data: '\r' })
   // Most commands open a menu, which only the terminal can show.
-  if (slash) { if (!/^\/(compact|clear)\b/.test(clean)) store.raw[s.id] = true; return }
+  if (slash) { if (!/^\/(compact|clear|rename|goal)\b/.test(clean)) store.raw[s.id] = true; return }
   if (s.status === 'idle') {
     s.status = 'running'
     setTimeout(() => { if (s.queued?.includes(text) && !s.ask && tabs[s.id] === tab) { store.raw[s.id] = true; store.notify('needs', 'Your message may not have been sent. Check the terminal.', s.id); s.queued = [] } }, 15_000)
@@ -194,7 +238,7 @@ const driver: Driver = {
     try {
       const paths = await Promise.all(images.map(async (src) => invoke<string>('save_image', await (await fetch(src)).arrayBuffer())))
       const full = [text, ...paths].filter(Boolean).join('\n')
-      if (!/^\/\S/.test(full)) (s.queued ??= []).push(full)
+      if (!/^\/\S/.test(full)) s.queued = [...(s.queued ?? []), full]
       if (!tabs[id]) {
         // The command line has a length limit, so a very long message waits until the session is ready.
         if (full.length < 8000) await start(s, { prompt: full })
@@ -207,9 +251,8 @@ const driver: Driver = {
     const s = store.get(id)
     const a = s?.ask
     if (!s || !a) return
-    s.ask = undefined
-    s.status = 'running'
-    store.markRead(id)
+    settle(s, a.request)
+    if (!s.ask) store.markRead(id)
     const ok = await invoke<boolean>('answer_permission', { request: a.request, allow: answer !== 'denied', rules: answer === 'always' ? a.rules : null })
     if (!ok) store.notify('failed', 'That request was already answered or withdrawn.', id)
   },
@@ -224,11 +267,15 @@ const driver: Driver = {
   sleep(id) { const tab = tabs[id]; if (tab) void invoke('close_tab', { tab }) },
   stop(id) { const tab = tabs[id]; if (tab) void invoke('write_tab', { tab, data: '\x1b' }) },
   signIn(id) {
-    const s = store.get(id)
-    if (!s) return
-    if (tabs[id] && s.run === 'ready') void type(s, '/login').catch((e) => fail(id, e))
-    else { waiting.set(id, '/login'); store.raw[id] = true; void start(s) }
+    driver.command(id, '/login')
   },
+  command(id, text) {
+    const s = store.get(id)
+    if (!s || s.ask || s.blocked || s.run === 'elsewhere') return
+    if (tabs[id] && s.run === 'ready') void type(s, text).catch((e) => fail(id, e))
+    else { waiting.set(id, text); void start(s) }
+  },
+  setOptions(id) { const s = store.get(id); if (s) restart(s) },
   install() { void invoke('install_claude').catch((e) => fail(undefined, e)) },
   terminal(id) {
     const s = store.get(id)
@@ -248,7 +295,12 @@ const driver: Driver = {
     void start(store.get(c.id)!, { copyOf: id })
   },
   earlier(id) { const s = store.get(id); if (s) void earlier(s).catch((e) => fail(id, e)) },
-  create(folder, beside) { store.show(blankIn(folder), beside ? 'split' : (store.switcher ?? 'replace')) },
+  create(folder, beside, options?: Options) {
+    const id = blankIn(folder)
+    if (options) { prefs.options[id] = options; savePrefs() }
+    store.show(id, beside ? 'split' : (store.switcher ?? 'replace'))
+    return id
+  },
   attention(urgent) { void getCurrentWindow().requestUserAttention(urgent ? UserAttentionType.Critical : UserAttentionType.Informational) },
   async chooseFolder() {
     const folder = await open({ directory: true, title: 'Start a session in' })
@@ -281,6 +333,22 @@ function describe(e: Hook, s: Session): { blocks: Block[]; line: string } {
   return { line: name, blocks: [{ t: 'ask', command: `${name}\n${JSON.stringify(input, null, 2)}`, reason: `In ${s.folder}`, noAlways: rule }] }
 }
 
+const doing = (s: Session, status: Session['status']) => { if (s.ask) s.under = status; else s.status = status }
+/** Takes an answered or withdrawn request away and shows the next one. */
+function settle(s: Session, request: string) {
+  if (s.ask?.request !== request) { s.asks = s.asks?.filter((a) => a.request !== request); return }
+  s.ask = s.asks?.shift()
+  if (!s.ask) s.status = s.under ?? 'running'
+}
+
+/** Says which agent asks. Its request can arrive before the list of agents has it. */
+async function nameAgent(s: Session, request: string, agent: string, kind: string) {
+  const known = () => store.get(`agent-${agent}`)?.title
+  for (let i = 0; i < 10 && !known(); i++) await new Promise((r) => setTimeout(r, 300))
+  const a = [s.ask, ...(s.asks ?? [])].find((x) => x?.request === request)
+  for (const b of a?.blocks ?? []) if (b.t === 'ask') b.reason = `Asked by the agent “${known() ?? kind}”. ${b.reason}`
+}
+
 function onHook(tab: string, e: Hook, request?: string) {
   let s = sessionOf(tab)
   if (!s) return
@@ -298,6 +366,8 @@ function onHook(tab: string, e: Hook, request?: string) {
       if (forks.delete(old.id)) store.sessions = store.sessions.filter((x) => x.id !== old.id)
     }
     s.path = typeof e.transcript_path === 'string' ? e.transcript_path : s.path
+    // A session in its own worktree runs in that folder.
+    if (s.fresh && typeof e.cwd === 'string') s.folder = e.cwd
     s.run = 'ready'
     s.awake = true
     if (s.blocked) { s.blocked = undefined; store.raw[s.id] = false; if (s.queued?.length) s.status = 'running'; else s.status = 'idle' }
@@ -307,25 +377,27 @@ function onHook(tab: string, e: Hook, request?: string) {
   }
   if (!e.hook_event_name && e.version) return onStatus(s, e)
   switch (e.hook_event_name) {
-    case 'UserPromptSubmit': s.signedOut = false; s.status = 'running'; s.modified = Date.now(); break
+    case 'UserPromptSubmit': s.signedOut = false; doing(s, 'running'); s.modified = Date.now(); break
     case 'PermissionRequest':
       if (terminalTools.includes(e.tool_name) || !request) { needTerminal(s, e.tool_name === 'ExitPlanMode' ? 'Claude’s plan is ready for you to approve' : 'Claude has a question for you'); break }
       {
         const d = describe(e, s)
-        s.ask = { request, blocks: d.blocks, rules: e.permission_suggestions }
-        s.status = 'waiting'
+        const a: Ask = { request, blocks: d.blocks, rules: e.permission_suggestions }
+        if (s.ask) s.asks = [...(s.asks ?? []), a]
+        else { s.under = s.status; s.ask = a; s.status = 'waiting' }
+        if (e.agent_id) void nameAgent(s, request, String(e.agent_id), String(e.agent_type ?? 'agent'))
         store.notify('needs', d.line.split('\n')[0]!, s.id)
       }
       break
-    case 'Interrupt': s.status = 'idle'; s.ask = undefined; void unsend(s); break
+    // Requests that this ends close themselves. An agent's request stays open.
+    case 'Interrupt': doing(s, 'idle'); void unsend(s); break
     case 'Stop':
       about.signedOut = false
-      s.status = 'idle'
-      s.ask = undefined
+      doing(s, 'idle')
       store.notify('reply', String(e.last_assistant_message ?? '').replaceAll(/[*`#]/g, '').trim().slice(0, 240), s.id)
       break
     case 'StopFailure':
-      s.status = 'idle'
+      doing(s, 'idle')
       if (e.error === 'authentication_failed') s.signedOut = about.signedOut = true
       store.notify(e.error === 'rate_limit' ? 'limit' : 'failed', String(e.last_assistant_message ?? e.error ?? 'The reply stopped with an error.').slice(0, 240), s.id)
       break
@@ -350,6 +422,8 @@ async function unsend(s: Session) {
 }
 
 function onStatus(s: Session, e: Hook) {
+  s.model = e.model?.display_name ?? s.model
+  s.effort = e.effort?.level ?? s.effort
   s.context = Math.round(e.context_window?.used_percentage ?? s.context)
   const five = e.rate_limits?.five_hour, week = e.rate_limits?.seven_day
   const at = (sec: unknown) => (typeof sec === 'number' ? new Date(sec * 1000).toLocaleString('en', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) : '')
@@ -384,7 +458,7 @@ export async function connect() {
     listen<{ tab: string; event: Hook; request?: string }>('hook', ({ payload: p }) => onHook(p.tab, p.event, p.request ?? undefined)),
     listen<{ tab: string; request: string }>('hook-closed', ({ payload: p }) => {
       const s = sessionOf(p.tab)
-      if (s?.ask?.request === p.request) { s.ask = undefined; s.status = 'running'; store.markRead(s.id) }
+      if (s) { settle(s, p.request); if (!s.ask) store.markRead(s.id) }
     }),
     listen<{ tab: string; code: number }>('tab-exit', ({ payload: p }) => {
       const s = sessionOf(p.tab)
@@ -393,7 +467,7 @@ export async function connect() {
       if (early && p.code) { fail(s.id, 'Claude Code closed before the session started. The terminal shows why.'); s.blocked = undefined; s.queued = []; s.run = 'off'; s.awake = false; s.status = 'idle'; store.raw[s.id] = true; ended[s.id] = p.tab; delete tabs[s.id]; return }
       delete tabs[s.id]
       dropTerminal(p.tab)
-      Object.assign(s, { run: 'off', awake: false, mb: 0, status: 'idle', ask: undefined, blocked: undefined, queued: [] })
+      Object.assign(s, { run: 'off', awake: false, mb: 0, status: 'idle', ask: undefined, asks: [], blocked: undefined, queued: [] })
       store.raw[s.id] = false
     }),
   ])
@@ -428,7 +502,8 @@ export async function connect() {
   })
   const every = (ms: number, job: () => Promise<unknown>) => { const run = () => void job().catch(console.error).finally(() => setTimeout(run, ms)); run() }
   // Sessions that Muntin runs are read even when hidden, so questions in them are noticed.
-  every(500, () => Promise.all([...new Set([...visible(), ...store.sessions.filter((s) => tabs[s.id])])].map(read)))
+  every(500, () => Promise.all([...new Set([...visible(), ...watched(), ...store.agents.filter((a) => a.recent && watched().some((s) => s.id === a.parent))])].map(read)))
+  every(1500, refreshAgents)
   every(4000, refreshLive)
   every(10_000, refreshList)
 

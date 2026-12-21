@@ -60,8 +60,18 @@ export const sample = (): Session[] => [
     { id: 'g2', role: 'claude', blocks: [{ t: 'p', text: 'The cache key included the commit hash, so it never matched. It now uses the lockfile hash.' }] } ] },
   { id: 'retry', context: 37, awake: true, mb: 273, files: ['src/http/client.ts', 'src/http/backoff.ts'], title: 'Add request retries', folder: '~/dev/atlas-api', when: '4 min', status: 'running', turns: [
     { id: 'h1', role: 'user', blocks: [{ t: 'p', text: 'Retry failed GET requests with backoff.' }] },
-    { id: 'h2', role: 'claude', blocks: [{ t: 'tool', name: 'Edit', arg: 'src/http/client.ts', result: '+24 −3' }, { t: 'p', text: 'Retries work for GET. I’m adding a cap so a slow server isn’t flooded.' }] } ] },
+    { id: 'h2', role: 'claude', blocks: [{ t: 'tool', name: 'Edit', arg: 'src/http/client.ts', result: '+24 −3' }, { t: 'p', text: 'Retries work for GET. I’m adding a cap so a slow server isn’t flooded.' }, { t: 'tool', name: 'Edit', arg: 'src/http/backoff.ts', result: '+9 −2' }, { t: 'tool', name: 'Bash', arg: 'npm run typecheck', result: 'Running' }] } ] },
   { id: 'search', context: 64, awake: false, mb: 0, files: [], title: 'Compare search libraries', folder: '~/dev/handbook', when: 'Dec 17', status: 'idle', turns: [
     { id: 'i1', role: 'user', blocks: [{ t: 'p', text: 'Which client-side search library fits a 400-page site?' }] },
     { id: 'i2', role: 'claude', blocks: [{ t: 'p', text: 'Use one that loads its index in pieces. A single index for 400 pages makes the first search slow.' }] } ] },
+]
+
+/** Agents that the “Add request retries” session started. */
+export const sampleAgents = (): Session[] => [
+  { id: 'agent-1', parent: 'retry', kind: 'Explore', model: 'claude-haiku-5-5', recent: true, context: 0, awake: true, mb: 0, files: [], title: 'Find every caller of get()', folder: '~/dev/atlas-api', when: 'now', status: 'running', turns: [
+    { id: 'j1', role: 'user', blocks: [{ t: 'p', text: 'List every place that calls get() and say whether it can be retried safely.' }] },
+    { id: 'j2', role: 'claude', blocks: [{ t: 'p', text: '14 callers so far. I’m checking which ones change data.' }, { t: 'tool', name: 'Grep', arg: 'client\\.get\\(', result: '14 lines' }, { t: 'tool', name: 'Read', arg: 'src/orders/list.ts', result: 'Running' }] }] },
+  { id: 'agent-2', parent: 'retry', kind: 'general-purpose', model: 'claude-opus-5-6', recent: true, context: 0, awake: true, mb: 0, files: [], title: 'Write backoff tests', folder: '~/dev/atlas-api', when: 'now', status: 'running', turns: [
+    { id: 'k1', role: 'user', blocks: [{ t: 'p', text: 'Write tests for src/http/backoff.ts.' }] },
+    { id: 'k2', role: 'claude', blocks: [{ t: 'p', text: 'Next I’ll test that the delay never passes the cap.' }, { t: 'tool', name: 'Write', arg: 'src/http/backoff.test.ts', result: '61 lines' }, { t: 'tool', name: 'Bash', arg: 'npm test -- backoff', result: 'Running' }] }] },
 ]

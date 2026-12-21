@@ -1,0 +1,68 @@
+<!-- Right-click on a session: its settings and Claude Code's slash commands, without typing them. -->
+<script lang="ts">
+  import type { Attachment } from 'svelte/attachments'
+  import { haikuPlans, sessionChoices, prefs } from '../settings.svelte'
+  import { store } from '../store.svelte'
+  let { at }: { at: { id: string; x: number; y: number } } = $props()
+  const s = $derived(store.get(at.id))
+  const own = $derived(prefs.options[at.id] ?? {})
+  let ask = $state<null | { command: string; label: string; optional?: boolean }>(null)
+  let text = $state('')
+  /** Commands go into Claude Code's own input, so they wait until it is free. */
+  const why = $derived(!store.driver ? 'Commands need the desktop app.' : s?.run === 'elsewhere' ? 'This session is open in another terminal.' : s?.status === 'running' ? 'Commands are available when the reply finishes.' : s?.status === 'waiting' ? 'Answer Claude first.' : '')
+  const rows = [['model', 'Model'], ['effort', 'Effort'], ['mode', 'Permissions']] as const
+  const run = (command: string) => { store.driver?.command(at.id, command); store.panel = null }
+  const commands: [string, string, string?][] = [
+    ['/goal', 'Set a goal', 'Keep working until this is true'], ['/btw', 'Side question', 'Your question. It isn’t added to the conversation'],
+    ['/code-review', 'Review changes'], ['/rewind', 'Rewind'], ['/branch', 'Branch'], ['/export', 'Export'],
+    ['/context', 'Context details'], ['/permissions', 'Permission rules'], ['/memory', 'Memory'], ['/mcp', 'MCP servers'], ['/skills', 'Skills'], ['/hooks', 'Hooks'],
+  ]
+  function submit(e: SubmitEvent) { e.preventDefault(); if (ask && text.trim()) run(`${ask.command} ${text.trim().replaceAll('\n', ' ')}`) }
+  const place: Attachment<HTMLElement> = (el) => {
+    const fit = () => {
+      el.style.left = `${Math.max(8, Math.min(at.x, innerWidth - el.offsetWidth - 8))}px`
+      el.style.top = `${Math.max(8, Math.min(at.y, innerHeight - el.offsetHeight - 8))}px`
+    }
+    const o = new ResizeObserver(fit)
+    o.observe(el)
+    el.focus()
+    return () => o.disconnect()
+  }
+  const focus = (el: HTMLInputElement) => { el.focus(); el.select() }
+</script>
+
+{#if s}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="back" onpointerdown={(e) => { if (e.target === e.currentTarget) store.panel = null }} oncontextmenu={(e) => { e.preventDefault(); if (e.target === e.currentTarget) store.panel = null }}>
+    <div class="box scroll" role="dialog" aria-label="Settings for {s.title}" tabindex="-1" {@attach place}>
+      <div class="head"><b>{s.title}</b><button class="link" disabled={!!why} onclick={() => { ask = { command: '/rename', label: 'New name' }; text = s.title }}>Rename</button></div>
+      {#if ask}
+        <form onsubmit={submit}><input class="field" id="panel-text" aria-label={ask.label} placeholder={ask.label} bind:value={text} {@attach focus} /><button class="btn go" disabled={!text.trim()}>{ask.command === '/rename' ? 'Rename' : 'Send'}</button></form>
+      {/if}
+      {#each rows as [key, label] (key)}
+        <div class="row" role="group" aria-label={label}><span>{label}</span><div class="seg">{#each sessionChoices[key] as [value, name] (value)}<button aria-pressed={(own[key] ?? '') === value} onclick={() => store.setOptions(at.id, { [key]: value })}>{name}</button>{/each}</div></div>
+      {/each}
+      <small>{s.restart ? 'Applies when the current work finishes.' : 'Only for this session, from your next message.'}{#if s.model} Now using {s.model}{s.effort ? `, ${s.effort} effort` : ''}.{/if}{#if own.model === 'haiku' && own.mode === 'plan'} {haikuPlans}{/if}</small>
+      <div class="row ctx"><span>Context</span><div class="track" role="meter" aria-label="Context used" aria-valuenow={s.context} aria-valuemin="0" aria-valuemax="100"><i class={{ high: s.context >= 80 }} style:width="{s.context}%"></i></div><em>{s.context}%</em>
+        <button class="btn" disabled={!!why} title="Summarize the conversation to free up context" onclick={() => run('/compact')}>Compact</button><button class="btn" disabled={!!why} title="Start with an empty context. This conversation stays in the list." onclick={() => run('/clear')}>Clear</button></div>
+      <div class="cmds">{#each commands as [command, label, needs] (command)}<button disabled={!!why} title={command} onclick={() => { if (needs) { ask = { command, label: needs }; text = '' } else run(command) }}>{label}</button>{/each}</div>
+      {#if why}<small>{why}</small>{/if}
+    </div>
+  </div>
+{/if}
+
+<style>
+  .back { position: fixed; inset: 0; z-index: 30; }
+  .box { position: fixed; width: min(510px, calc(100vw - 16px)); max-height: calc(100vh - 16px); padding: 14px 16px; display: grid; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 50px rgb(0 0 0 / .28); font-size: 14px; outline: 0; }
+  .head { display: flex; gap: 12px; align-items: baseline; } .head b { flex: 1; font-size: 15px; font-weight: 680; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .link { color: var(--dim); font-size: 13.5px; } .link:hover { color: var(--ink); text-decoration: underline; }
+  form { display: flex; gap: 8px; } form .field { flex: 1; }
+  .row { display: flex; align-items: center; gap: 10px; } .row > span { flex: 0 0 84px; color: var(--dim); }
+  .seg { flex: 1; display: flex; flex-wrap: wrap; gap: 2px; }
+  .seg button { padding: 3px 9px; border-radius: 6px; font-size: 13.5px; } .seg button:hover { background: var(--soft); } .seg [aria-pressed='true'], .seg [aria-pressed='true']:hover { background: var(--accent); color: var(--accent-ink); }
+  small { font-size: 13px; color: var(--dim); }
+  .ctx { padding-top: 10px; border-top: 1px solid var(--line); } em { font-style: normal; font-variant-numeric: tabular-nums; } .ctx .btn { min-height: 28px; padding: 0 9px; font-size: 13px; }
+  .track { flex: 1; height: 7px; border-radius: 4px; background: var(--soft); overflow: hidden; } .track i { display: block; height: 100%; border-radius: 4px; background: var(--accent); } .track .high { background: var(--wait); }
+  .cmds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; margin: 0 -8px; } .cmds button { padding: 5px 8px; border-radius: 6px; text-align: left; } .cmds button:hover { background: var(--soft); }
+  button:disabled { opacity: .45; cursor: default; }
+</style>

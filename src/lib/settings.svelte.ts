@@ -1,6 +1,6 @@
 import type { Tree } from './layout'
 import type { FontName, ThemeName } from './themes'
-import type { Cell, NoticeKind } from './types'
+import type { Cell, NoticeKind, Options, Todo } from './types'
 
 /** Muntin's own settings, kept on this computer. */
 const defaults = {
@@ -11,6 +11,9 @@ const defaults = {
   pinned: [] as string[],
   prompts: [] as { name: string; text: string }[],
   workspaces: [] as { name: string; tree: Tree; cells: (Cell | null)[] }[],
+  agentSide: 'right' as 'right' | 'left' | 'off',
+  options: {} as Record<string, Options>,
+  todos: [] as Todo[],
   hover: 'small' as 'small' | 'always' | 'off',
   hoverDelay: 450,
   maxAwake: 6,
@@ -25,6 +28,16 @@ function load(): typeof defaults {
 }
 export const prefs = $state(load())
 export const savePrefs = () => localStorage.setItem(KEY, JSON.stringify(prefs))
+
+/** Choices for a single session, passed when it starts. */
+export const sessionChoices = {
+  model: [['', 'Default'], ['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']],
+  effort: [['', 'Default'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max']],
+  mode: [['', 'Default'], ['manual', 'Ask first'], ['acceptEdits', 'Accept edits'], ['plan', 'Plan only'], ['auto', 'Auto']],
+} as const
+
+/** Checked with Claude Code 2.1.354. */
+export const haikuPlans = 'Claude Code plans with Sonnet when Haiku is chosen.'
 
 /** Claude Code settings with a control here. `key` is the name in settings.json. */
 export const claudeSettings = [
@@ -41,7 +54,7 @@ class ClaudeConfig {
   own = (folder: string | null, key: string) => (folder ? this.folders[folder]?.[key] : this.user[key])
   value = (folder: string | null, key: string) => this.own(folder, key) ?? this.user[key]!
   set(folder: string | null, key: string, value: string) {
-    if (folder) (this.folders[folder] ??= {})[key] = value
+    if (folder) this.folders[folder] = { ...this.folders[folder], [key]: value }
     else this.user[key] = value
   }
   reset(folder: string, key: string) { delete this.folders[folder]?.[key] }
