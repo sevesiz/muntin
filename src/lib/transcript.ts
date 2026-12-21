@@ -43,7 +43,7 @@ export function toolBlock(name: string, input: Json, folder: string): Block {
   if (name === 'Edit' && file && typeof input.old_string === 'string' && typeof input.new_string === 'string')
     return { t: 'diff', file, lines: diffLines(input.old_string, input.new_string) }
   if (name === 'Write' && file) return { t: 'tool', name, arg: file, result: `${lines(String(input.content ?? '')).length} lines`, output: clip(String(input.content ?? ''), 12_000) }
-  const main = file || [input?.command, input?.pattern, input?.query, input?.url, input?.description, ...Object.values(input ?? {})].find((v) => typeof v === 'string' && v.trim()) || ''
+  const main = file || [input?.command, name.startsWith('mcp__') && input?.path, input?.pattern, input?.query, input?.url, input?.description, ...Object.values(input ?? {})].find((v) => typeof v === 'string' && v.trim()) || ''
   const label = name.startsWith('mcp__') ? name.split('__').slice(1).join(' ').replaceAll('_', ' ') : name
   return { t: 'tool', name: label, arg: clip(firstLine(main), 160), result: 'Running' }
 }
@@ -68,6 +68,7 @@ export function readPrompt(raw: string): { text: string } | { note: string } | n
 export class Transcript {
   turns: LiveTurn[] = []
   title = ''
+  private named = false
   files = new Set<string>()
   /** Counts messages typed by the user, so a sent message can be matched to its line here. */
   prompts = 0
@@ -118,7 +119,12 @@ export class Transcript {
 
   private row(r: Json) {
     if (r.uuid && r.parentUuid) this.parent.set(r.uuid, r.parentUuid)
-    if (r.type === 'custom-title' || r.type === 'ai-title') { this.title = r.customTitle ?? r.aiTitle ?? this.title; return }
+    if (r.type === 'custom-title' || r.type === 'ai-title') {
+      // A name that someone chose stays when Claude thinks of another.
+      if (r.customTitle) this.named = true
+      if (r.customTitle || !this.named) this.title = r.customTitle ?? r.aiTitle ?? this.title
+      return
+    }
     if (r.type === 'attachment') {
       const a = r.attachment
       if (a?.type !== 'queued_command' || a.isMeta) return

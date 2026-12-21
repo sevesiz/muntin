@@ -1,5 +1,8 @@
 /** Connects the window to Claude Code through the Rust side. */
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { Image as Picture } from '@tauri-apps/api/image'
+import darkMark from '../../src-tauri/icons/mark-dark.svg?raw'
+import lightMark from '../../src-tauri/icons/mark-light.svg?raw'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow, UserAttentionType } from '@tauri-apps/api/window'
 import { ask, open } from '@tauri-apps/plugin-dialog'
@@ -9,6 +12,7 @@ import { unsaved } from './files.svelte'
 import { grid, SLOTS, validTree } from './layout'
 import { about, layouts, store, type LayoutName } from './store.svelte'
 import { createTerminal, dropTerminal } from './terminals'
+import { runTool } from './tools'
 import { terminalTools, toolBlock, Transcript } from './transcript'
 import type { Ask, Block, Cell, Driver, Options, Session, VerifyDraft } from './types'
 
@@ -175,7 +179,7 @@ async function start(s: Session, o: { prompt?: string; copyOf?: string } = {}) {
   const v = checks.get(s.id)
   try {
     await invoke('open_tab', { tab, cols: term.cols, rows: term.rows, onData, start: {
-      cwd: s.folder, prompt: o.prompt, fork: !!o.copyOf, resume: o.copyOf ?? (s.fresh ? undefined : s.id), sessionId: s.fresh ? s.id : undefined, verify: v && { claudeMd: v.claudeMd, memory: v.memory }, options: optionsFor(s.id),
+      cwd: s.folder, prompt: o.prompt, fork: !!o.copyOf, resume: o.copyOf ?? (s.fresh ? undefined : s.id), sessionId: s.fresh ? s.id : undefined, verify: v && { claudeMd: v.claudeMd, memory: v.memory }, options: optionsFor(s.id), tools: prefs.tools,
     } })
   } catch (e) { delete tabs[s.id]; dropTerminal(tab); s.run = 'off'; s.awake = false; s.status = 'idle'; s.queued = []; return fail(s.id, e) }
   if (about.signedOut) return needTerminal(s, 'Sign in to Claude Code here to start')
@@ -218,7 +222,7 @@ async function type(s: Session, text: string) {
   await new Promise((r) => setTimeout(r, 180))
   await invoke('write_tab', { tab, data: '\r' })
   // Most commands open a menu, which only the terminal can show.
-  if (slash) { if (!/^\/(compact|clear|rename|goal)\b/.test(clean)) store.raw[s.id] = true; return }
+  if (slash) { if (!/^\/(compact|clear|rename|goal|muntin:\w+)\b/.test(clean)) store.raw[s.id] = true; return }
   if (s.status === 'idle') {
     s.status = 'running'
     setTimeout(() => { if (s.queued?.includes(text) && !s.ask && tabs[s.id] === tab) { store.raw[s.id] = true; store.notify('needs', 'Your message may not have been sent. Check the terminal.', s.id); s.queued = [] } }, 15_000)
@@ -338,6 +342,7 @@ const doing = (s: Session, status: Session['status']) => { if (s.ask) s.under = 
 function settle(s: Session, request: string) {
   if (s.ask?.request !== request) { s.asks = s.asks?.filter((a) => a.request !== request); return }
   s.ask = s.asks?.shift()
+  s.askedAt = Date.now()
   if (!s.ask) s.status = s.under ?? 'running'
 }
 
@@ -384,7 +389,7 @@ function onHook(tab: string, e: Hook, request?: string) {
         const d = describe(e, s)
         const a: Ask = { request, blocks: d.blocks, rules: e.permission_suggestions }
         if (s.ask) s.asks = [...(s.asks ?? []), a]
-        else { s.under = s.status; s.ask = a; s.status = 'waiting' }
+        else { s.under = s.status; s.ask = a; s.askedAt = Date.now(); s.status = 'waiting' }
         if (e.agent_id) void nameAgent(s, request, String(e.agent_id), String(e.agent_type ?? 'agent'))
         store.notify('needs', d.line.split('\n')[0]!, s.id)
       }
@@ -452,10 +457,30 @@ function restore() {
   } catch { /* Start empty. */ }
 }
 
+/** The taskbar button follows Windows' light or dark mode. */
+async function paintIcon(dark: boolean) {
+  const n = 64, img = new Image(n, n)
+  img.src = `data:image/svg+xml,${encodeURIComponent((dark ? darkMark : lightMark).replace('<svg ', `<svg width="${n}" height="${n}" `))}`
+  await img.decode()
+  const c = new OffscreenCanvas(n, n).getContext('2d')!
+  c.drawImage(img, 0, 0)
+  await getCurrentWindow().setIcon(await Picture.new(new Uint8Array(c.getImageData(0, 0, n, n).data), n, n))
+}
+
 export async function connect() {
   store.goLive(driver)
+  const dark = matchMedia('(prefers-color-scheme: dark)')
+  const paint = () => void paintIcon(dark.matches).catch(console.error)
+  dark.addEventListener('change', paint)
+  paint()
   await Promise.all([
     listen<{ tab: string; event: Hook; request?: string }>('hook', ({ payload: p }) => onHook(p.tab, p.event, p.request ?? undefined)),
+    listen<{ tab: string; call: { name?: string; arguments?: Record<string, unknown> }; request: string }>('call', ({ payload: p }) => {
+      const s = sessionOf(p.tab)
+      let ok = false, text = 'This session is no longer open in Muntin.'
+      if (s) try { text = runTool(store, s, String(p.call.name), p.call.arguments ?? {}); ok = true } catch (e) { text = String(e) }
+      void invoke('answer_call', { request: p.request, ok, text })
+    }),
     listen<{ tab: string; request: string }>('hook-closed', ({ payload: p }) => {
       const s = sessionOf(p.tab)
       if (s) { settle(s, p.request); if (!s.ask) store.markRead(s.id) }

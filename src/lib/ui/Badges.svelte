@@ -15,7 +15,7 @@
 {/each}
 
 <style>
-  span { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 4px; border-radius: 5px; font-size: 12.5px; font-weight: 650; background: var(--accent); color: var(--accent-ink); }
+  span { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 4px; border-radius: 5px; font-size: 12.5px; font-weight: 650; background: var(--accent); color: var(--accent-ink); transition: opacity .2s, scale .25s cubic-bezier(.3,1.6,.5,1); @starting-style { opacity: 0; scale: .5; } }
   .needs, .conflict, .limit { background: var(--wait); color: light-dark(#fff, #2b1700); }
   .done { background: var(--add); color: light-dark(#fff, #06210f); }
   .failed { background: var(--del); color: light-dark(#fff, #350705); }

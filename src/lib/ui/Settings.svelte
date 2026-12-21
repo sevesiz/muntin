@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { crossfade, fade, pop } from '../motion'
   import { fonts, themes, type ThemeName } from '../themes'
   import { claude, claudeSettings, prefs, savePrefs } from '../settings.svelte'
   import { about, store } from '../store.svelte'
@@ -24,9 +25,9 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="back" onclick={(e) => e.target === e.currentTarget && (store.settings = null)}>
-  <div class="box" role="dialog" aria-modal="true" aria-label="Settings">
-    <nav>
+<div class="back" transition:fade|global onclick={(e) => e.target === e.currentTarget && (store.settings = null)}>
+  <div class="box" transition:pop|global role="dialog" aria-modal="true" aria-label="Settings">
+    <nav class="slide">
       <h2>Settings</h2>
       {#each pages as [k, l]}<button class={{ on: page === k }} aria-current={page === k} onclick={() => (page = k)}>{l}</button>{/each}
     </nav>
@@ -50,16 +51,18 @@
       {:else if page === 'look'}
         <div class="themes" role="radiogroup" aria-label="Theme">
           {#each Object.entries(themes) as [k, t]}
-            <button role="radio" aria-checked={prefs.palette === k} class={{ on: prefs.palette === k }} onclick={() => (prefs.palette = k as ThemeName)}>
+            <button role="radio" aria-checked={prefs.palette === k} class={{ on: prefs.palette === k }} onclick={() => crossfade(() => (prefs.palette = k as ThemeName))}>
               <span class="pair">{#each [t.light, t.dark] as c}<span style:background={c[0]} style:color={c[3]}><b>Aa</b><i style:background={c[6]}></i><i style:background={c[2]}></i></span>{/each}</span>{t.name}
             </button>
           {/each}
         </div>
-        <div class="row"><label for="set-theme">Light or dark</label><select id="set-theme" bind:value={prefs.theme}><option value="system">Match Windows</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+        <div class="row"><label for="set-theme">Light or dark</label><select id="set-theme" value={prefs.theme} onchange={(e) => { const v = e.currentTarget.value as typeof prefs.theme; crossfade(() => (prefs.theme = v)) }}><option value="system">Match Windows</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
         <div class="row"><label for="set-text">Text size</label><select id="set-text" bind:value={prefs.textSize}>{#each [14, 15, 16, 17, 18, 20] as n}<option value={n}>{n} px</option>{/each}</select></div>
         <div class="row"><label for="set-font">Font<small>For everything except code.</small></label><select id="set-font" bind:value={prefs.font}>{#each Object.entries(fonts) as [k, f]}<option value={k}>{f.name}</option>{/each}</select></div>
+        <div class="row"><label for="set-motion">Motion<small>Windows’ own setting for animations also applies.</small></label><select id="set-motion" bind:value={prefs.motion}><option value="on">On</option><option value="off">Off</option></select></div>
       {:else if page === 'muntin'}
         <div class="row"><label for="set-agents">Agents beside their session<small>In the pane you’re using, when it’s wide enough.</small></label><select id="set-agents" bind:value={prefs.agentSide}><option value="right">On the right</option><option value="left">On the left</option><option value="off">Compact row</option></select></div>
+        <label class="row chk"><span><span>Let Claude use this window<small>Claude can open files, suggest sessions and add to-dos. Adds /muntin:split, /muntin:handoff and /muntin:tour to sessions you start here. Your Claude Code settings aren’t changed.</small></span></span><input id="set-tools" type="checkbox" bind:checked={prefs.tools} /></label>
         <div class="row"><label for="set-hover">Enlarge a pane on hover<small>Clicking the enlarge button always works.</small></label><select id="set-hover" bind:value={prefs.hover}><option value="small">Small panes only</option><option value="always">All panes</option><option value="off">Off</option></select></div>
         <div class="row"><label for="set-delay">Hover delay</label><select id="set-delay" bind:value={prefs.hoverDelay}><option value={250}>Short</option><option value={450}>Medium</option><option value={800}>Long</option></select></div>
         <div class="row"><label for="set-awake">Sessions running at once<small>Each one uses about 250 MB. Past this number, the session idle longest goes to sleep and resumes when you message it.</small></label><select id="set-awake" bind:value={prefs.maxAwake}>{#each [2, 4, 6, 8, 12, 16] as n}<option value={n}>{n}</option>{/each}</select></div>
@@ -92,12 +95,12 @@
   .box { width: min(800px, 100%); height: min(580px, 100%); display: flex; background: var(--panel); border-radius: 12px; box-shadow: 0 18px 50px rgb(0 0 0 / .3); overflow: hidden; }
   nav { width: 180px; flex: none; padding: 18px 10px; background: var(--soft); display: flex; flex-direction: column; gap: 2px; }
   h2 { font-size: 18px; margin: 0 10px 10px; }
-  nav button { text-align: left; padding: 7px 10px; border-radius: var(--r); font-size: 14.5px; } nav button:hover, nav .on { background: var(--panel); } nav .on { font-weight: 650; }
+  nav button { text-align: left; padding: 7px 10px; border-radius: var(--r); font-size: 14.5px; } nav button:hover { background: color-mix(in srgb, var(--panel) 60%, transparent); } nav .on { font-weight: 650; }
   .body { flex: 1; padding: 18px 24px 24px; position: relative; }
   .x { position: absolute; right: 12px; top: 12px; }
   .scope { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; margin: 0 40px 8px 0; } .scope button { padding: 5px 13px; font-size: 14px; } .scope .on { background: var(--ink); color: var(--panel); }
   .row { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--line); }
-  .row:first-of-type, .x + .row { margin-top: 26px; } .scope + .row { margin-top: 0; }
+  .row:first-of-type, .x + .row { margin-top: 26px; } .scope + .row, .row + .row { margin-top: 0; }
   label { font-weight: 600; } small { display: block; font-weight: 420; font-size: 13.5px; line-height: 1.45; color: var(--dim); max-width: 44ch; }
   .row > span { display: flex; align-items: center; gap: 10px; flex: none; }
   .reset { font-size: 13px; color: var(--dim); } .reset:hover { color: var(--ink); text-decoration: underline; }

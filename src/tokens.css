@@ -35,6 +35,14 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 kbd { margin-left: 6px; font: 12px/1 var(--mono); color: inherit; opacity: .75; }
 .scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.still, .still * { animation: none !important; transition: none !important; }
+.btn, .icon { transition: background .12s, border-color .12s, color .12s, opacity .15s, scale .12s; }
+.btn:active:enabled, .icon:active:enabled { scale: .95; }
+/* A row of choices whose highlight slides to the chosen one. */
+.slide { position: relative; isolation: isolate; anchor-scope: --on; }
+.slide > :is([aria-pressed='true'], [aria-current='true']) { anchor-name: --on; }
+.slide::before { content: ''; position: absolute; z-index: -1; inset: anchor(--on top) anchor(--on right) anchor(--on bottom) anchor(--on left); border-radius: var(--slide-r, var(--r)); background: var(--slide, var(--panel)); transition: inset .22s cubic-bezier(.2,.8,.2,1); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .22s; }
 /* Show => and != exactly as typed. */
 .app.app :is(pre, code, .arg, .cmd) { font-variant-ligatures: none; }
 .icon { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 6px; color: var(--dim); flex: none; }

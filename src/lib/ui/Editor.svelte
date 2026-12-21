@@ -1,5 +1,7 @@
 <script lang="ts">
   import { buffer, call } from '../files.svelte'
+  import { pop } from '../motion'
+  import Icon from './Icon.svelte'
   import { store } from '../store.svelte'
   import type { FileCell } from '../types'
   let { cell }: { cell: FileCell } = $props()
@@ -27,7 +29,7 @@
   const mount = (el: HTMLElement) => {
     const now = b!
     let off = () => {}, gone = false
-    void import('../codemirror').then((m) => { if (!gone) off = m.edit(el, now) })
+    void import('../codemirror').then((m) => { if (!gone) off = m.edit(el, now, cell.at?.line) })
     return () => { gone = true; off() }
   }
 </script>
@@ -49,10 +51,11 @@
     {/if}
   </div>
 {:else if b}
+  {#if cell.at?.note}{#key cell.at?.n}<div class="told" in:pop={{ y: -6 }}><Icon name="note" /><span>{cell.at?.note}</span><button class="icon" aria-label="Hide note" onclick={() => store.hideNote(cell)}><Icon name="close" /></button></div>{/key}{/if}
   {#if b.conflict}<div class="warn"><span>This file changed on disk while you were editing.</span><button class="btn" onclick={() => b.load()}>Discard my edits</button><button class="btn" onclick={() => b.save(true)}>Keep mine</button></div>{/if}
   {#if b.eol === 'mixed'}<div class="warn"><span>This file mixes two kinds of line endings. Saving makes them all LF.</span></div>{/if}
   {#if b.error}<p class="err">{b.error}</p>
-  {:else if b.loaded}{#key `${b.path}:${b.loaded}`}<div class="code" {@attach mount}></div>{/key}{/if}
+  {:else if b.loaded}{#key `${b.path}:${b.loaded}:${cell.at?.n}`}<div class="code" {@attach mount}></div>{/key}{/if}
 {/if}
 
 <style>
@@ -62,5 +65,8 @@
   .list button { display: block; width: 100%; text-align: left; padding: 5px 8px; border-radius: 6px; font: 13px/1.5 var(--mono); overflow-wrap: anywhere; } .list button:hover, .on { background: var(--soft); }
   p { margin: 4px 8px; font-size: 14px; color: var(--dim); } .err { margin: 12px 16px; }
   .code { flex: 1; min-height: 0; overflow: hidden; isolation: isolate; }
+  .told { display: flex; align-items: flex-start; gap: 10px; padding: 8px 6px 8px 14px; background: color-mix(in srgb, var(--accent) 12%, var(--bg)); font-size: 14px; line-height: 1.5; flex: none; } .told span { flex: 1; padding-top: 3px; } .told > :global(svg) { margin-top: 7px; color: var(--accent); }
+  .code:global(.found .cm-activeLine) { animation: found 1.6s ease-out; }
+  @keyframes -global-found { from { background-color: color-mix(in srgb, var(--accent) 45%, transparent); } }
   .warn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 14px; font-size: 13.5px; background: var(--soft); flex: none; } .warn span { flex: 1 1 200px; }
 </style>

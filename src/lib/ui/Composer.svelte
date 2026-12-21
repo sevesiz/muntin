@@ -1,5 +1,6 @@
 <script lang="ts">
   import { prefs, slashCommands, type SlashAction } from '../settings.svelte'
+  import { pop } from '../motion'
   import { store } from '../store.svelte'
   let { session, autofocus = false }: { session: string; autofocus?: boolean } = $props()
   let images = $state<string[]>([])
@@ -52,12 +53,12 @@
 
 <div class="composer">
   {#if hits.length}
-    <div class="slash scroll" role="listbox" aria-label="Commands">
+    <div class="slash scroll" transition:pop={{ y: 6, duration: 120 }} role="listbox" aria-label="Commands">
       {#each hits as c, i}<button role="option" aria-selected={i === pick} class={{ on: i === pick }} onpointermove={() => (pick = i)} onclick={() => run(c)}><b>{c.name}</b><span>{c.does}</span></button>{/each}
     </div>
   {/if}
   {#if images.length}
-    <div class="imgs">{#each images as src, i}<button aria-label="Remove image {i + 1}" onclick={() => images.splice(i, 1)}><img {src} alt="Pasted {i + 1}" /></button>{/each}</div>
+    <div class="imgs">{#each images as src, i}<button in:pop aria-label="Remove image {i + 1}" onclick={() => images.splice(i, 1)}><img {src} alt="Pasted {i + 1}" /></button>{/each}</div>
   {/if}
   <div class="row">
     <textarea id="in-{session}" rows="1" aria-label="Message" placeholder={held || 'Message, or / for commands'} value={text}
@@ -67,8 +68,8 @@
 </div>
 
 <style>
-  .composer { position: relative; border: 1px solid var(--line); border-radius: calc(var(--r) + 4px); background: var(--panel); padding: 7px; font-size: 15px; }
-  .composer:focus-within { border-color: var(--dim); }
+  .composer { position: relative; border: 1px solid var(--line); border-radius: calc(var(--r) + 4px); background: var(--panel); padding: 7px; font-size: 15px; transition: border-color .15s, box-shadow .15s; }
+  .composer:focus-within { border-color: var(--dim); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
   .row { display: flex; align-items: flex-end; gap: 8px; }
   textarea { flex: 1; resize: none; border: 0; outline: 0; background: none; padding: 5px 8px; line-height: 1.5; field-sizing: content; max-height: 200px; }
   textarea::placeholder { color: var(--dim); opacity: 1; }

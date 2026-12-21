@@ -44,6 +44,9 @@ export type Session = {
   ask?: Ask
   /** More requests: agents can ask at the same time. */
   asks?: Ask[]
+  /** When the request on show appeared. */
+  askedAt?: number
+  suggested?: Suggestion[]
   /** What the session itself is doing while a request is on show. */
   under?: Status
   /** Why messages can't be sent: the terminal is waiting for a choice. */
@@ -57,7 +60,9 @@ export type Session = {
   more?: boolean
 }
 /** Choices for one session. An empty one leaves it to Claude Code's own settings. */
-export type Options = { model?: string; effort?: string; mode?: string; worktree?: boolean }
+export type Options = { model?: string; effort?: string; mode?: string; worktree?: boolean; name?: string }
+/** A session that Claude offers to the user. */
+export type Suggestion = { id: string; title: string; prompt: string; model?: string; worktree: boolean; on: boolean }
 export type Todo = { id: string; folder: string; text: string; done: boolean; session?: string }
 
 /** What the window asks of Claude Code. Without one, the store plays back sample data. */
@@ -103,7 +108,7 @@ export function source(b: Block): string {
 export const turnText = (t: Turn) => t.blocks.filter((b) => t.role === 'user' || !isWork(b)).map(source).join('\n\n')
 
 /** A small editor for files in one folder. */
-export type FileCell = { kind: 'file'; folder: string; path: string; pick?: boolean }
+export type FileCell = { kind: 'file'; folder: string; path: string; pick?: boolean; at?: { line?: number; note?: string; n: number } }
 export type ChangesCell = { kind: 'changes'; folder: string }
 export type MonitorKind = 'overview' | 'agents' | 'todo' | 'history' | 'usage' | 'activity' | 'files' | 'processes' | 'command'
 export type Cell =
@@ -112,12 +117,12 @@ export type Cell =
   | { kind: 'monitor'; view: 'command'; name: string; command: string; every: number; folder?: string; output?: string }
   | FileCell | ChangesCell
 
-export type NoticeKind = 'needs' | 'reply' | 'done' | 'failed' | 'conflict' | 'limit'
+export type NoticeKind = 'needs' | 'reply' | 'done' | 'failed' | 'conflict' | 'limit' | 'note'
 export type Notice = { id: string; kind: NoticeKind; session?: string; text: string; at: Date; read: boolean }
 
 export const noticeLabel: Record<NoticeKind, string> = {
   needs: 'Needs your approval', reply: 'New reply', done: 'Task finished',
-  failed: 'Something failed', conflict: 'Two sessions edit one file', limit: 'Usage limit is close',
+  failed: 'Something failed', conflict: 'Two sessions edit one file', limit: 'Usage limit is close', note: 'Message from Claude',
 }
 export const monitorLabel: Record<MonitorKind, string> = {
   overview: 'All sessions', agents: 'Agents', todo: 'To-do', history: 'Token history',

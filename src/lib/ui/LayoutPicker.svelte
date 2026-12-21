@@ -2,6 +2,7 @@
   import { place, type Tree } from '../layout'
   import { prefs, savePrefs } from '../settings.svelte'
   import { layouts, store, type LayoutName } from '../store.svelte'
+  import { pop } from '../motion'
   import Icon from './Icon.svelte'
   let open = $state(false), name = $state('')
   let root = $state<HTMLElement>()
@@ -17,7 +18,7 @@
 <div class="wrap" bind:this={root}>
   <button class="icon" aria-label="Layout" title="Layout" aria-expanded={open} onclick={() => (open = !open)}><Icon name="grid" /></button>
   {#if open}
-    <div class="menu">
+    <div class="menu" transition:pop={{ y: -6, duration: 130 }}>
       <div class="presets">
         {#each Object.entries(layouts) as [k, l]}
           <button class={{ on: store.layout === k }} aria-pressed={store.layout === k} onclick={() => { store.setLayout(k as LayoutName); open = false }}>{@render pic(l.tree)}{l.label}</button>

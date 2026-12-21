@@ -58,3 +58,6 @@ test('a prompt stopped before any reply can be taken back', () => {
   const t = feed(user('1', null, 'a'), claude('2', '1', text('A')), user('3', '2', 'oops'), claude('4', '3', { type: 'thinking' }))
   assert.equal(t.takeBack(), 'oops'); assert.equal(t.turns.length, 2); assert.equal(t.takeBack(), undefined)
 })
+test('a chosen name stays when Claude suggests another', () => {
+  assert.equal(feed({ type: 'ai-title', aiTitle: 'A' }, { type: 'custom-title', customTitle: 'Mine' }, { type: 'ai-title', aiTitle: 'B' }).title, 'Mine')
+})

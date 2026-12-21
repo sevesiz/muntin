@@ -37,6 +37,7 @@
     else if (e.key === 'e' && store.current) { e.preventDefault(); store.openFile(store.current.folder) }
     else if (e.key === 'D' && store.current) { e.preventDefault(); store.openChanges(store.current.folder) }
   }
+  const settingsOpen = $derived(store.settings !== null)
 </script>
 
 <svelte:window onkeydown={key} />
@@ -46,12 +47,13 @@
   {#if !live && !url.has('bare')}
     <div class="review"><span>Preview with sample data</span><button onclick={() => store.simulate()}>Simulate an event</button></div>
   {/if}
-  <div class="stage"><div class="app" data-theme={theme} style="{themeStyle(prefs.palette, theme)};--font:{(fonts[prefs.font] ?? fonts.hanken).css};--text:{prefs.textSize}px">
+  <div class="stage"><div class={['app', { still: prefs.motion === 'off' }]} data-theme={theme} style="{themeStyle(prefs.palette, theme)};--font:{(fonts[prefs.font] ?? fonts.hanken).css};--text:{prefs.textSize}px">
     <Page />
     <SelectionMenu />
-    {#if store.switcher}<Switcher />{/if}
-    {#if store.settings !== null}<Settings />{/if}
-    {#if store.compare}<Compare />{/if}
+    <!-- Keyed, so that one opened again while it is still leaving starts afresh. -->
+    {#if store.switcher}{#key store.switcher && {}}<Switcher />{/key}{/if}
+    {#if settingsOpen}{#key settingsOpen && {}}<Settings />{/key}{/if}
+    {#if store.compare}{#key store.compare}<Compare />{/key}{/if}
     {#if store.panel}{#key store.panel}<SessionPanel at={store.panel} />{/key}{/if}
   </div></div>
 </div>

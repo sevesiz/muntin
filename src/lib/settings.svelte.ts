@@ -8,6 +8,9 @@ const defaults = {
   palette: 'muntin' as ThemeName,
   font: 'hanken' as FontName,
   textSize: 16,
+  motion: 'on' as 'on' | 'off',
+  /** Let Claude use the window: skills and tools for sessions that Muntin starts. */
+  tools: true,
   pinned: [] as string[],
   prompts: [] as { name: string; text: string }[],
   workspaces: [] as { name: string; tree: Tree; cells: (Cell | null)[] }[],
@@ -17,7 +20,7 @@ const defaults = {
   hover: 'small' as 'small' | 'always' | 'off',
   hoverDelay: 450,
   maxAwake: 6,
-  popups: { needs: true, reply: true, done: true, failed: true, conflict: true, limit: true } as Record<NoticeKind, boolean>,
+  popups: { needs: true, reply: true, done: true, failed: true, conflict: true, limit: true, note: true } as Record<NoticeKind, boolean>,
 }
 const KEY = 'muntin.settings'
 function load(): typeof defaults {
@@ -70,5 +73,8 @@ export const slashCommands: { name: string; does: string; run: SlashAction }[] =
   { name: '/compact', does: 'Summarize to free up context', run: { type: true } },
   { name: '/clear', does: 'Start with an empty context', run: { type: true } },
   { name: '/rewind', does: 'Go back to an earlier point', run: { type: true } },
+  { name: '/muntin:split', does: 'Divide a task into parallel sessions', run: { type: true } },
+  { name: '/muntin:handoff', does: 'Continue in a fresh session with a brief', run: { type: true } },
+  { name: '/muntin:tour', does: 'Walk through the changes step by step', run: { type: true } },
   { name: '/init', does: 'Create a CLAUDE.md', run: { type: true } },
 ]

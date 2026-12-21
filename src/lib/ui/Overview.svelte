@@ -3,6 +3,8 @@
   import { store } from '../store.svelte'
   import type { Session } from '../types'
   import Blocks from './Blocks.svelte'
+  import { flip } from 'svelte/animate'
+  import { glide, pop } from '../motion'
   import Doing from './Doing.svelte'
   const open = $derived(store.sessions.filter((s) => s.awake || s.status !== 'idle'))
   const groups = $derived([
@@ -20,7 +22,7 @@
     <div class="cards">
       {#each list as s (s.id)}
         {const agents = $derived(store.agentsOf(s.id).filter((a) => a.status === 'running'))}
-        <div class={['card', { wait: name === 'Needs you' }]} role="group" aria-label={s.title} oncontextmenu={(e) => store.openPanel(e, s.id)}>
+        <div class={['card', { wait: name === 'Needs you' }]} animate:flip={glide()} in:pop role="group" aria-label={s.title} oncontextmenu={(e) => store.openPanel(e, s.id)}>
           <button class="open" onclick={(e) => lift(s, e)}><b>{s.title}</b><small>{s.folder}</small></button>
           {#if name === 'Needs you'}{#if request(s).length}<Blocks blocks={request(s)} session={s.id} />{:else}<p>{s.blocked ?? 'Waiting for your choice'}</p>{/if}
           {:else}<Doing {s} lines={name === 'Working' ? 3 : 0} clamp={2} />{/if}

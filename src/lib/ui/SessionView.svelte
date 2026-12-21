@@ -4,11 +4,14 @@
   import { prefs } from '../settings.svelte'
   import { stick } from '../stick.svelte'
   import { turnText, type Session } from '../types'
+  import { flip } from 'svelte/animate'
+  import { glide, side } from '../motion'
   import AgentTile from './AgentTile.svelte'
   import Blocks from './Blocks.svelte'
   import Composer from './Composer.svelte'
   import Doing from './Doing.svelte'
   import Raw from './Raw.svelte'
+  import Suggest from './Suggest.svelte'
   import Status from './Status.svelte'
   import TurnActions from './TurnActions.svelte'
   /** `front`: this is the pane in use. The others show what is going on in them instead of a message box. */
@@ -18,6 +21,9 @@
   const rail = $derived(front && agents.length > 0 && prefs.agentSide !== 'off' && w >= 760)
   /** Without work or agents there is nothing here that the conversation doesn't already show. */
   const below = $derived(!front && (agents.length > 0 || (store.busy(s) && activity(s).log.length > 0)))
+  /** Messages that arrive later rise in. The ones that were there on opening don't. */
+  let settled = $state(false)
+  $effect(() => { if (s.loaded !== false && s.turns.length) { const t = setTimeout(() => (settled = true), 600); return () => clearTimeout(t) } })
   const last = $derived(s.turns.findLast((t) => t.role === 'user'))
   /** Pasted images reach Claude as files. Show that there was an image, not where it was saved. */
   const images = /^.*[\\/]muntin-images[\\/][\w-]+\.\w+$/gm
@@ -32,10 +38,10 @@
 
 {#if store.raw[s.id]}<Raw {s} />{:else}
 <div class={['split', prefs.agentSide]} bind:clientWidth={w}>
-{#if rail}<aside class="scroll" aria-label="Agents">{#each agents as a (a.id)}<AgentTile {a} />{/each}</aside>{/if}
+{#if rail}<aside class="scroll" aria-label="Agents">{#each agents as a (a.id)}<div animate:flip={glide()} transition:side={{ x: prefs.agentSide === 'left' ? -20 : 20 }}><AgentTile {a} /></div>{/each}</aside>{/if}
 <div class="col">
-  <div class="scroll talk" data-session={s.id} {@attach stick(() => [s.turns, s.queued?.length, s.ask, below])}>
-    <article class={{ dense }}>
+  <div class="scroll talk" data-session={s.id} {@attach stick(() => [s.turns, s.queued?.length, s.ask, s.suggested, below])}>
+    <article class={{ dense, settled }}>
       {#if s.more}<button class="btn more" onclick={() => store.driver?.earlier(s.id)}>Show earlier messages</button>{/if}
       {#if s.fresh && !s.turns.length && !s.queued?.length}<p class="note">New session in {s.folder}. Claude Code starts when you send a message.</p>{/if}
       {#if s.unreadable && !s.turns.length}<p class="note">Muntin can’t read this conversation. This version of Claude Code may store it differently. The terminal still works.</p>{/if}
@@ -54,7 +60,8 @@
       {/each}
       {#each s.queued ?? [] as q}<div class="you sent">{@render said(q)}</div>{/each}
       {#if s.asks?.length}<p class="note">{s.asks.length} more {s.asks.length === 1 ? 'request' : 'requests'} after this one</p>{/if}
-      {#if s.ask}<Blocks blocks={s.ask.blocks} session={s.id} />{/if}
+      {#if s.ask}{#key s.ask.request}<Blocks blocks={s.ask.blocks} session={s.id} />{/key}{/if}
+      {#if s.suggested?.length}<Suggest {s} />{/if}
       {#if s.status === 'running'}<p class="busy"><Status {s} /></p>{/if}
     </article>
   </div>
@@ -88,6 +95,8 @@
   .chips .on { color: var(--ink); border-color: var(--accent); }
   .talk { flex: 1; min-height: 0; }
   article { max-width: 740px; margin: 0 auto; padding: 24px 28px 32px; font-size: var(--text, 16px); }
+  article > :global(*) { transition: opacity .25s, translate .25s cubic-bezier(.2,.8,.2,1); }
+  .settled > :global(*) { @starting-style { opacity: 0; translate: 0 8px; } }
   .you { margin: 0 0 18px; font-size: 1.44em; line-height: 1.32; font-weight: 680; letter-spacing: -.012em; text-wrap: pretty; }
   .you:not(:first-child) { margin-top: 38px; padding-top: 30px; border-top: 1px solid var(--line); }
   .you p { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }

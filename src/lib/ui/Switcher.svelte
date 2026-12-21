@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fade, pop } from '../motion'
   import { call } from '../files.svelte'
   import { SLOTS } from '../layout'
   import { prefs } from '../settings.svelte'
@@ -55,8 +56,8 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="back" onclick={(e) => e.target === e.currentTarget && (store.switcher = null)}>
-  <div class="box" role="dialog" aria-modal="true" aria-label="Sessions">
+<div class="back" transition:fade|global onclick={(e) => e.target === e.currentTarget && (store.switcher = null)}>
+  <div class="box" transition:pop|global role="dialog" aria-modal="true" aria-label="Sessions">
     <input id="sw-q" {@attach focus} bind:value={q} oninput={() => { at = 0; inside = null }} onkeydown={key} aria-label="Search sessions"
       placeholder={store.switcher === 'split' ? 'Open beside this session' : 'Search sessions in every folder'} />
     {#if store.driver && !q}<div class="new">{#if folder}<button class="btn" onclick={() => store.driver?.create(folder)}>New session in {base(folder)}</button>{/if}<button class="btn" onclick={() => store.driver?.chooseFolder()}>New session in another folder</button></div>{/if}

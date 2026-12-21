@@ -30,12 +30,24 @@ A muntin is one of the bars that divide a window into panes.
 - **Start a session in its own Git worktree**, so sessions don't edit the same files.
 - **Verify in a new session.** Send part of a reply to a fresh session that has none of the context, then send its finding back.
 
+**Let Claude use the window**
+
+Sessions you start here get a few tools and skills. Claude can open a file beside the chat at the right line with a note, show the Git changes, see what your other sessions are doing, add to-dos, and suggest new sessions.
+
+- `/muntin:split` divides a task into sessions that don't edit the same files.
+- `/muntin:handoff` writes a brief so that a fresh session can carry on.
+- `/muntin:tour` walks you through a change, one place at a time.
+
+![Claude suggests two sessions, each in its own worktree](docs/suggest.png)
+
+The tools only change what is on screen, so they run without a permission prompt. Suggested sessions start only when you press Start. Nothing is added to your Claude Code settings, and you can turn this off in Settings > Muntin.
+
 **Make the window yours**
 
 - **Layouts you shape yourself.** Drag borders to resize, drag a pane onto another's edge to split it or onto its middle to swap. Save an arrangement as a workspace.
 - **A small editor** (`Ctrl+E`) that follows Claude's edits and never overwrites a file that changed on disk, and **Git changes** (`Ctrl+Shift+D`).
 - **Clean copying**, without the terminal's line breaks, pasted images, and saved prompts, found by typing `/`.
-- Eleven themes, each light and dark.
+- Eleven themes, each light and dark. Motion can be turned off, and follows Windows' setting for animations.
 
 | | |
 |---|---|
@@ -78,13 +90,15 @@ If Rust can't find `link.exe`, put `scripts\msvc.cmd` in front of the command.
 | Conversations and the session list | `~/.claude/projects/**/*.jsonl` |
 | Sessions open in other terminals | `~/.claude/sessions/*.json` |
 | Replies, finished work, approvals, interrupts | Hooks, passed with `--settings` for that run only |
+| Tools and skills for Claude | `--mcp-config` and `--plugin-dir`, for that run only. The skills are kept in Muntin's own data folder |
 | Usage and context | Status line JSON. Skipped if you have your own status line |
 
 - `src/lib/live.svelte.ts` runs sessions and turns their events into interface state.
 - `src/lib/transcript.ts` is the only place that interprets transcripts.
+- `src/lib/tools.ts` carries out what Claude asks of the window. The skills are in `src-tauri/plugin/`.
 - `src/lib/layout.ts` holds the layout as a tree of splits.
 - `src/lib/themes.ts` holds the themes. A test checks that their text is readable.
-- `src-tauri/src/`: `pty.rs` runs `claude.exe`, `hook.rs` receives its hooks, `transcripts.rs` reads sessions, `files.rs` serves the editor, Git and command monitors.
+- `src-tauri/src/`: `pty.rs` runs `claude.exe`, `hook.rs` receives its hooks, `tools.rs` offers the window's tools to Claude, `transcripts.rs` reads sessions, `files.rs` serves the editor, Git and command monitors.
 
 To release, set the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, then push a matching tag such as `v0.1.0`.
 

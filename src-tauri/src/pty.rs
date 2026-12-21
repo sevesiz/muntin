@@ -1,6 +1,6 @@
 //! Runs the unmodified `claude` program, one per tab, in a pseudo-terminal.
 
-use crate::{claude_exe, config_dir, hook, is_dir};
+use crate::{claude_exe, config_dir, hook, is_dir, tools};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -13,6 +13,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 struct Tab { master: Box<dyn MasterPty + Send>, writer: Box<dyn Write + Send>, killer: Box<dyn ChildKiller + Send + Sync>, pid: Option<u32> }
 #[derive(Default)]
 pub struct Tabs(Mutex<HashMap<String, Tab>>);
+
+/// Where the skills are, if they could be written.
+pub struct Plugin(pub Option<std::path::PathBuf>);
 
 impl Tabs {
     pub fn close_all(&self) { for (_, mut t) in self.0.lock().unwrap().drain() { let _ = t.killer.kill(); } }
@@ -33,11 +36,14 @@ pub struct Start {
     verify: Option<Verify>,
     #[serde(default)]
     options: Options,
+    /// Let Claude use this window.
+    #[serde(default)]
+    tools: bool,
 }
 /// Choices for one session. Passing them at each start leaves the user's defaults alone.
 #[derive(Deserialize, Default)]
 #[serde(default)]
-pub struct Options { model: Option<String>, effort: Option<String>, mode: Option<String>, worktree: bool }
+pub struct Options { model: Option<String>, effort: Option<String>, mode: Option<String>, worktree: bool, name: Option<String> }
 impl Options {
     fn args(&self) -> Result<Vec<String>, String> {
         let mut args = vec![];
@@ -57,8 +63,10 @@ impl Options {
 #[serde(rename_all = "camelCase")]
 pub struct Verify { claude_md: bool, memory: bool }
 
-fn settings(verify: Option<&Verify>) -> Value {
-    let exe = std::env::current_exe().unwrap_or_default().to_string_lossy().replace('\\', "/");
+fn own_exe() -> String { std::env::current_exe().unwrap_or_default().to_string_lossy().replace('\\', "/") }
+
+fn settings(verify: Option<&Verify>, tools: bool) -> Value {
+    let exe = own_exe();
     let hook = |timeout: u32| json!([{ "hooks": [{ "type": "command", "command": exe, "args": ["--hook"], "timeout": timeout }] }]);
     let mut s = json!({ "hooks": {
         "SessionStart": hook(10), "UserPromptSubmit": hook(10), "Stop": hook(10), "StopFailure": hook(10), "Interrupt": hook(10),
@@ -67,6 +75,7 @@ fn settings(verify: Option<&Verify>) -> Value {
     // Never replace a status line the user set up. Muntin then shows no usage figures.
     let user: Value = std::fs::read(config_dir().join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     if user.get("statusLine").is_none() { s["statusLine"] = json!({ "type": "command", "command": format!("'{}' --hook", exe.replace('\'', r"'\''")) }) }
+    if tools { s["permissions"] = json!({ "allow": tools::allowed() }) }
     if let Some(v) = verify {
         if !v.claude_md { s["claudeMdExcludes"] = json!(["**"]) }
         if !v.memory { s["autoMemoryEnabled"] = json!(false) }
@@ -75,7 +84,7 @@ fn settings(verify: Option<&Verify>) -> Value {
 }
 
 #[tauri::command(async)]
-pub fn open_tab(app: AppHandle, tabs: State<'_, Tabs>, server: State<'_, hook::Server>, tab: String, start: Start, cols: u16, rows: u16, on_data: Channel<InvokeResponseBody>) -> Result<(), String> {
+pub fn open_tab(app: AppHandle, tabs: State<'_, Tabs>, server: State<'_, hook::Server>, plugin: State<'_, Plugin>, tab: String, start: Start, cols: u16, rows: u16, on_data: Channel<InvokeResponseBody>) -> Result<(), String> {
     let exe = claude_exe().ok_or("Claude Code isn’t installed, or isn’t on PATH.")?;
     if !is_dir(&start.cwd) { return Err(format!("The folder {} no longer exists.", start.cwd)) }
     for id in [&start.resume, &start.session_id].into_iter().flatten() { uuid::Uuid::parse_str(id).map_err(|_| "That session id isn’t valid.")?; }
@@ -95,8 +104,16 @@ pub fn open_tab(app: AppHandle, tabs: State<'_, Tabs>, server: State<'_, hook::S
     if let Some(id) = &start.resume { cmd.args(["--resume", id]); }
     if start.fork { cmd.arg("--fork-session"); }
     if let Some(id) = &start.session_id { cmd.args(["--session-id", id]); }
-    cmd.args(["--settings", &settings(start.verify.as_ref()).to_string()]);
+    // A check stays independent, so it gets no tools of ours.
+    let plugin = plugin.0.as_ref().filter(|_| start.tools && start.verify.is_none());
+    cmd.args(["--settings", &settings(start.verify.as_ref(), plugin.is_some()).to_string()]);
+    if let Some(dir) = plugin {
+        cmd.arg("--plugin-dir");
+        cmd.arg(dir);
+        cmd.arg(format!("--mcp-config={}", tools::mcp_config(&own_exe())));
+    }
     cmd.args(start.options.args()?);
+    if let (Some(n), true) = (&start.options.name, start.session_id.is_some()) { cmd.arg(format!("--name={}", n.replace(char::is_control, " "))); }
     if start.options.worktree && start.session_id.is_some() { cmd.arg("--worktree"); }
     // A check should report, not edit.
     if start.verify.is_some() { cmd.arg("--disallowedTools=Edit,Write,NotebookEdit"); }

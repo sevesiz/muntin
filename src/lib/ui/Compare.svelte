@@ -1,22 +1,25 @@
 <!-- One prompt, several models, side by side. -->
 <script lang="ts">
+  import { untrack } from 'svelte'
+  import { fade, pop } from '../motion'
   import { haikuPlans, sessionChoices } from '../settings.svelte'
   import { store } from '../store.svelte'
   import { base } from '../types'
   let models = $state<string[]>(['opus', 'sonnet'])
   let how = $state<'plan' | 'ask' | 'worktree'>('plan')
-  const c = $derived(store.compare!)
+  // Kept from when it opened: the store lets go of it before the closing animation ends.
+  const c = untrack(() => store.compare!)
   const flip = (m: string) => (models = models.includes(m) ? models.filter((x) => x !== m) : [...models, m])
   const focus = (el: HTMLTextAreaElement) => el.focus()
   function start(e: SubmitEvent) { e.preventDefault(); store.runCompare(c.folder, c.text.trim(), models, how === 'plan' ? { mode: 'plan' } : how === 'ask' ? { mode: 'manual' } : { worktree: true }) }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="back" onclick={(e) => e.target === e.currentTarget && (store.compare = null)}>
-  <div class="box" role="dialog" aria-modal="true" aria-label="Ask several models"><form onsubmit={start}>
+<div class="back" transition:fade|global onclick={(e) => e.target === e.currentTarget && (store.compare = null)}>
+  <div class="box" transition:pop|global role="dialog" aria-modal="true" aria-label="Ask several models"><form onsubmit={start}>
     <h2>Ask several models</h2>
     <p>Each model answers in its own new session in {base(c.folder)}, side by side.</p>
-    <textarea id="cmp-text" rows="5" aria-label="Prompt" placeholder="Prompt" bind:value={store.compare!.text} {@attach focus}></textarea>
+    <textarea id="cmp-text" rows="5" aria-label="Prompt" placeholder="Prompt" bind:value={c.text} {@attach focus}></textarea>
     <div class="checks" role="group" aria-label="Models">{#each sessionChoices.model.slice(1) as [m, name] (m)}<label><input type="checkbox" checked={models.includes(m)} onchange={() => flip(m)} />{name}</label>{/each}</div>
     <div class="checks" role="group" aria-label="Edits">
       <label><input type="radio" name="how" value="plan" bind:group={how} />Plan only, no edits</label>

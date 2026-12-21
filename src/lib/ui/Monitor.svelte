@@ -84,7 +84,7 @@
   .v { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .track, .meter small { grid-column: 1 / -1; }
   .track { height: 7px; border-radius: 4px; background: var(--soft); overflow: hidden; }
-  .track i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+  .track i { display: block; height: 100%; background: var(--accent); border-radius: 4px; transition: width .5s cubic-bezier(.2,.8,.2,1), background .3s; @starting-style { width: 0 !important; } }
   .track .high { background: var(--wait); }
   .file button { text-align: left; } .file button:hover { text-decoration: underline; }
   .file { display: grid; padding: 7px 0; border-bottom: 1px solid var(--line); }

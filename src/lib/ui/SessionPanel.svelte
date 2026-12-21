@@ -1,9 +1,13 @@
 <!-- Right-click on a session: its settings and Claude Code's slash commands, without typing them. -->
 <script lang="ts">
+  import { untrack } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
+  import { pop } from '../motion'
   import { haikuPlans, sessionChoices, prefs } from '../settings.svelte'
   import { store } from '../store.svelte'
-  let { at }: { at: { id: string; x: number; y: number } } = $props()
+  let { at: opened }: { at: { id: string; x: number; y: number } } = $props()
+  // Kept from when it opened: the store lets go of it before the closing animation ends.
+  const at = untrack(() => opened)
   const s = $derived(store.get(at.id))
   const own = $derived(prefs.options[at.id] ?? {})
   let ask = $state<null | { command: string; label: string; optional?: boolean }>(null)
@@ -14,6 +18,7 @@
   const run = (command: string) => { store.driver?.command(at.id, command); store.panel = null }
   const commands: [string, string, string?][] = [
     ['/goal', 'Set a goal', 'Keep working until this is true'], ['/btw', 'Side question', 'Your question. It isn’t added to the conversation'],
+    ...(prefs.tools ? [['/muntin:split', 'Split into sessions', 'The task to divide'], ['/muntin:handoff', 'Hand off'], ['/muntin:tour', 'Tour the changes']] as [string, string, string?][] : []),
     ['/code-review', 'Review changes'], ['/rewind', 'Rewind'], ['/branch', 'Branch'], ['/export', 'Export'],
     ['/context', 'Context details'], ['/permissions', 'Permission rules'], ['/memory', 'Memory'], ['/mcp', 'MCP servers'], ['/skills', 'Skills'], ['/hooks', 'Hooks'],
   ]
@@ -34,13 +39,13 @@
 {#if s}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="back" onpointerdown={(e) => { if (e.target === e.currentTarget) store.panel = null }} oncontextmenu={(e) => { e.preventDefault(); if (e.target === e.currentTarget) store.panel = null }}>
-    <div class="box scroll" role="dialog" aria-label="Settings for {s.title}" tabindex="-1" {@attach place}>
+    <div class="box scroll" role="dialog" aria-label="Settings for {s.title}" tabindex="-1" transition:pop|global={{ y: -6, duration: 130 }} {@attach place}>
       <div class="head"><b>{s.title}</b><button class="link" disabled={!!why} onclick={() => { ask = { command: '/rename', label: 'New name' }; text = s.title }}>Rename</button></div>
       {#if ask}
         <form onsubmit={submit}><input class="field" id="panel-text" aria-label={ask.label} placeholder={ask.label} bind:value={text} {@attach focus} /><button class="btn go" disabled={!text.trim()}>{ask.command === '/rename' ? 'Rename' : 'Send'}</button></form>
       {/if}
       {#each rows as [key, label] (key)}
-        <div class="row" role="group" aria-label={label}><span>{label}</span><div class="seg">{#each sessionChoices[key] as [value, name] (value)}<button aria-pressed={(own[key] ?? '') === value} onclick={() => store.setOptions(at.id, { [key]: value })}>{name}</button>{/each}</div></div>
+        <div class="row" role="group" aria-label={label}><span>{label}</span><div class="seg slide">{#each sessionChoices[key] as [value, name] (value)}<button aria-pressed={(own[key] ?? '') === value} onclick={() => store.setOptions(at.id, { [key]: value })}>{name}</button>{/each}</div></div>
       {/each}
       <small>{s.restart ? 'Applies when the current work finishes.' : 'Only for this session, from your next message.'}{#if s.model} Now using {s.model}{s.effort ? `, ${s.effort} effort` : ''}.{/if}{#if own.model === 'haiku' && own.mode === 'plan'} {haikuPlans}{/if}</small>
       <div class="row ctx"><span>Context</span><div class="track" role="meter" aria-label="Context used" aria-valuenow={s.context} aria-valuemin="0" aria-valuemax="100"><i class={{ high: s.context >= 80 }} style:width="{s.context}%"></i></div><em>{s.context}%</em>
@@ -59,7 +64,7 @@
   form { display: flex; gap: 8px; } form .field { flex: 1; }
   .row { display: flex; align-items: center; gap: 10px; } .row > span { flex: 0 0 84px; color: var(--dim); }
   .seg { flex: 1; display: flex; flex-wrap: wrap; gap: 2px; }
-  .seg button { padding: 3px 9px; border-radius: 6px; font-size: 13.5px; } .seg button:hover { background: var(--soft); } .seg [aria-pressed='true'], .seg [aria-pressed='true']:hover { background: var(--accent); color: var(--accent-ink); }
+  .seg button { padding: 3px 9px; border-radius: 6px; font-size: 13.5px; } .seg button:hover { background: var(--soft); } .seg [aria-pressed='true'], .seg [aria-pressed='true']:hover { background: none; color: var(--accent-ink); } .seg { --slide: var(--accent); --slide-r: 6px; }
   small { font-size: 13px; color: var(--dim); }
   .ctx { padding-top: 10px; border-top: 1px solid var(--line); } em { font-style: normal; font-variant-numeric: tabular-nums; } .ctx .btn { min-height: 28px; padding: 0 9px; font-size: 13px; }
   .track { flex: 1; height: 7px; border-radius: 4px; background: var(--soft); overflow: hidden; } .track i { display: block; height: 100%; border-radius: 4px; background: var(--accent); } .track .high { background: var(--wait); }

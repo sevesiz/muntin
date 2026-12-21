@@ -33,7 +33,7 @@
   <p class="sum">{#if shown}<b>{short.format(shown.output)}</b> output tokens in {shown.replies} replies on {label(shown.day)}{:else}<b>{short.format(total.output)}</b> output tokens in {total.replies.toLocaleString('en')} replies, last {DAYS} days{/if}</p>
   <div class="plot" role="group" aria-label="Output tokens per day" onpointerleave={() => (pick = null)}>
     <span class="max">{short.format(top)}</span>
-    {#each days as d, i (d.day)}<button aria-label="{label(d.day)}: {d.output.toLocaleString('en')} output tokens, {d.replies} replies" onpointerenter={() => (pick = i)} onfocus={() => (pick = i)} onblur={() => (pick = null)}><i class={{ on: pick === i }} style:height="{(d.output / top) * 100}%"></i></button>{/each}
+    {#each days as d, i (d.day)}<button aria-label="{label(d.day)}: {d.output.toLocaleString('en')} output tokens, {d.replies} replies" onpointerenter={() => (pick = i)} onfocus={() => (pick = i)} onblur={() => (pick = null)}><i class={{ on: pick === i }} style:--i={i} style:height="{(d.output / top) * 100}%"></i></button>{/each}
   </div>
   <div class="axis"><span>{label(days[0]!.day)}</span><span>Today</span></div>
   {#each tables as [name, list] (name)}
@@ -46,7 +46,7 @@
   p { margin: 0 0 12px; color: var(--dim); } .sum b { font-size: 22px; font-weight: 680; color: var(--ink); margin-right: 3px; }
   .plot { position: relative; display: flex; height: 130px; border-bottom: 1px solid var(--line); border-top: 1px dashed var(--line); } .max { position: absolute; right: 0; top: -19px; font-size: 12px; color: var(--dim); }
   .plot button { flex: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; padding: 0 1px; cursor: default; outline-offset: -2px; }
-  i { width: 100%; max-width: 24px; background: var(--accent); border-radius: 4px 4px 0 0; } .plot:hover i:not(.on) { opacity: .5; }
+  i { width: 100%; max-width: 24px; background: var(--accent); border-radius: 4px 4px 0 0; transform-origin: bottom; transition: opacity .15s, scale .45s calc(var(--i) * 12ms) cubic-bezier(.2,.8,.2,1); @starting-style { scale: 1 0; } } .plot:hover i:not(.on) { opacity: .5; }
   .axis { display: flex; justify-content: space-between; margin: 4px 0 18px; font-size: 12.5px; color: var(--dim); }
   table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 14px; } th { font-weight: 600; text-align: left; color: var(--dim); font-size: 13px; } td, th { padding: 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } td:not(:first-child), th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; padding-left: 14px; white-space: nowrap; }
   small { color: var(--dim); font-size: 13px; }

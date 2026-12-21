@@ -65,9 +65,9 @@
   .tool pre { margin-top: 6px; background: var(--code); border-radius: var(--r); }
   .arg { font: 13px var(--mono); overflow-wrap: anywhere; }
   .res { margin-left: 6px; }
-  .ask { border: 1.5px solid var(--wait); border-radius: var(--r); padding: 14px; background: var(--panel); }
+  .ask { transition: box-shadow .9s; box-shadow: 0 0 0 0 transparent; @starting-style { box-shadow: 0 0 0 7px color-mix(in srgb, var(--wait) 45%, transparent); } border: 1.5px solid var(--wait); border-radius: var(--r); padding: 14px; background: var(--panel); }
   .ask.done { border: 1px solid var(--line); }
   .cmd { font: 14px/1.5 var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; max-height: 240px; overflow-y: auto; }
   .why { margin: 4px 0 0; font-size: 13.5px; color: var(--dim); }
-  .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .acts { transition: opacity .4s; @starting-style { opacity: .25; } display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 </style>

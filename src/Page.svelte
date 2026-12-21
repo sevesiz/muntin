@@ -1,5 +1,6 @@
 <script lang="ts">
   import { store } from './lib/store.svelte'
+  import { side } from './lib/motion'
   import Badges from './lib/ui/Badges.svelte'
   import Icon from './lib/ui/Icon.svelte'
   import LayoutPicker from './lib/ui/LayoutPicker.svelte'
@@ -18,7 +19,7 @@
 </script>
 
 <header data-tauri-drag-region>
-  <button class="where" onclick={() => (store.switcher = 'replace')} oncontextmenu={(e) => { if (store.current && !store.current.parent) store.openPanel(e, store.current.id) }}><Mark size={20} /><b>{store.current?.title ?? 'Open a session'}</b><span>{store.current?.folder ?? ''}</span><kbd>Ctrl K</kbd></button>
+  <button class="where" onclick={() => (store.switcher = 'replace')} oncontextmenu={(e) => { if (store.current && !store.current.parent) store.openPanel(e, store.current.id) }}><Mark size={20} busy={store.sessions.some((s) => s.status === 'running')} wait={store.sessions.some((s) => s.status === 'waiting')} /><b>{store.current?.title ?? 'Open a session'}</b><span>{store.current?.folder ?? ''}</span><kbd>Ctrl K</kbd></button>
   {#if store.slots.length === 1 && store.current}<Badges session={store.current.id} />{/if}
   <div class="grip" data-tauri-drag-region></div>
   {#if tight.used !== null}<button class={['use', { high: tight.used >= 80 }]} title="Usage limits" onclick={() => store.openMonitor('usage')}>{tight.name} {tight.used}%</button>{/if}
@@ -26,7 +27,7 @@
   {#if store.current}<SessionMenu s={store.current} />{/if}
   <button class="icon" aria-label="All sessions" title="All sessions" onclick={() => store.openMonitor('overview')}><Icon name="overview" /></button>
   <LayoutPicker />
-  <button class="icon bell" aria-label="Activity log, {store.unread} unread" title="Activity log" aria-expanded={store.log} onclick={() => (store.log = !store.log)}><Icon name="bell" />{#if store.unread}<i>{store.unread}</i>{/if}</button>
+  <button class="icon bell" aria-label="Activity log, {store.unread} unread" title="Activity log" aria-expanded={store.log} onclick={() => (store.log = !store.log)}>{#key store.unread}<span class={{ ring: store.unread }}><Icon name="bell" /></span>{#if store.unread}<i>{store.unread}</i>{/if}{/key}</button>
   <button class="icon" aria-label="Settings" title="Settings" onclick={() => (store.settings = '')}><Icon name="gear" /></button>
   <WindowButtons />
 </header>
@@ -34,9 +35,10 @@
 
 <main>
   <Grid hover={closedAt} inert={!!store.peek} />
-  {#if store.verify && !store.peek}<aside><Verify /></aside>{/if}
-  {#if store.log}<aside class="logs"><div class="lh"><b>Activity log</b><button class="icon" aria-label="Close activity log" onclick={() => (store.log = false)}><Icon name="close" /></button></div><Log /></aside>{/if}
-  {#if store.peek}<Peek peek={store.peek} onclosed={(p) => (closedAt = p)} />{/if}
+  {#if store.verify && !store.peek}<aside transition:side><Verify /></aside>{/if}
+  {#if store.log}<aside class="logs" transition:side><div class="lh"><b>Activity log</b><button class="icon" aria-label="Close activity log" onclick={() => (store.log = false)}><Icon name="close" /></button></div><Log /></aside>{/if}
+  <!-- Keyed, so that one opened while another is still leaving starts afresh and takes the focus. -->
+  {#if store.peek}{#key store.peek}<Peek peek={store.peek} onclosed={(p) => (closedAt = p)} />{/key}{/if}
   <Toasts />
 </main>
 
@@ -48,8 +50,9 @@
   .where:hover { background: var(--soft); }
   /* Empty space for moving the window. Long titles are cut before it disappears. */
   .grip { flex: 1 0 90px; align-self: stretch; }
-  .use { font-size: 13.5px; color: var(--dim); padding: 0 10px; height: 30px; border-radius: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; } .use:hover { background: var(--soft); color: var(--ink); } .high { color: var(--wait); font-weight: 650; }
-  .bell { position: relative; } .bell i { position: absolute; top: 0; right: -1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; font: 700 11px/16px var(--font); background: var(--accent); color: var(--accent-ink); text-align: center; }
+  .use { font-size: 13.5px; color: var(--dim); padding: 0 10px; height: 30px; border-radius: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; } .use:hover { background: var(--soft); color: var(--ink); } .use { transition: background .12s, color .3s; } .high { color: var(--wait); font-weight: 650; }
+  .bell { position: relative; } .bell i { position: absolute; top: 0; right: -1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; font: 700 11px/16px var(--font); background: var(--accent); color: var(--accent-ink); text-align: center; transition: scale .3s cubic-bezier(.3,1.8,.5,1); @starting-style { scale: .4; } }
+  .ring { transform-origin: 50% 10%; animation: ring .5s ease-out; } @keyframes ring { 20% { rotate: 14deg; } 45% { rotate: -11deg; } 70% { rotate: 6deg; } }
   main { flex: 1; min-height: 0; display: flex; position: relative; }
   aside { width: 370px; flex: none; border-left: 1px solid var(--line); background: var(--panel); }
   .logs { display: flex; flex-direction: column; border-top: 1px solid var(--line); } .lh { display: flex; justify-content: space-between; align-items: center; padding: 8px 8px 0 14px; }

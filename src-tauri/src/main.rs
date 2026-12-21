@@ -3,6 +3,7 @@
 mod files;
 mod hook;
 mod pty;
+mod tools;
 mod transcripts;
 
 use std::path::{Path, PathBuf};
@@ -104,6 +105,10 @@ fn main() {
         hook::client();
         return;
     }
+    if std::env::args().nth(1).as_deref() == Some("--tools") {
+        tools::serve();
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -113,13 +118,16 @@ fn main() {
         .setup(|app| {
             let server = hook::Server::start(app.handle().clone())?;
             app.manage(server);
+            // Without the skills, sessions still work.
+            let plugin = app.path().app_local_data_dir().map(|d| d.join("plugin")).ok().filter(|d| tools::write_plugin(d).inspect_err(|e| eprintln!("{e}")).is_ok());
+            app.manage(pty::Plugin(plugin));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             app_info, signed_in, install_claude, save_image,
             transcripts::list_sessions, transcripts::live_sessions, transcripts::read_transcript, transcripts::find_transcript, transcripts::search_sessions, transcripts::list_agents, transcripts::usage_history,
             files::list_files, files::read_file, files::write_file, files::file_modified, files::git_changes, files::run_command,
-            pty::open_tab, pty::write_tab, pty::resize_tab, pty::close_tab, hook::answer_permission
+            pty::open_tab, pty::write_tab, pty::resize_tab, pty::close_tab, hook::answer_permission, hook::answer_call
         ])
         .build(tauri::generate_context!())
         .expect("Muntin could not start")

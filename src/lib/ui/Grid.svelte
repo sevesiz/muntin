@@ -1,5 +1,7 @@
 <!-- Panes and the borders between them. Panes keep their state when the layout changes. -->
 <script lang="ts">
+  import { untrack } from 'svelte'
+  import { EASE, still } from '../motion'
   import { even, moveLines, place, type Line } from '../layout'
   import { store } from '../store.svelte'
   import Pane from './Pane.svelte'
@@ -7,6 +9,20 @@
   let el = $state<HTMLElement>()
   let held = $state<string[]>([])
   const p = $derived(place(store.tree))
+  /** Panes glide to their new place. Their contents are laid out once, at the new size. */
+  let was = new Map<number, { x: number; y: number }>()
+  $effect(() => {
+    const now = new Map(p.panes.map((r) => [r.slot, { x: r.x, y: r.y }]))
+    const old = was
+    was = now
+    if (!old.size || untrack(() => held.length) || still()) return
+    for (const [slot, r] of now) {
+      const o = old.get(slot), node = el?.querySelector(`[data-slot="${slot}"]`)
+      if (!node || (o && o.x === r.x && o.y === r.y)) continue
+      const from = o ? { transform: `translate(${(o.x - r.x) * el!.clientWidth}px, ${(o.y - r.y) * el!.clientHeight}px)` } : { opacity: 0, transform: 'scale(.97)' }
+      node.animate([from, { opacity: 1, transform: 'none' }], { duration: 220, easing: EASE })
+    }
+  })
   let pressed = $state(false)
   $effect(() => { if (!pressed) store.front = store.at })
   /** A very narrow window shows panes in a scrolling list. */
@@ -48,7 +64,7 @@
 
 <div class={['grid scroll', { stack, many: p.panes.length > 1, drag: held.length }]} bind:this={el} bind:clientWidth={store.area.w} bind:clientHeight={store.area.h} {inert}>
   {#each p.panes as r (r.slot)}
-    <div class="slot" style:left={pct(r.x)} style:top={pct(r.y)} style:width={pct(r.w)} style:height={pct(r.h)}><Pane cell={store.cells[r.slot] ?? null} i={r.slot} {hover} /></div>
+    <div class="slot" data-slot={r.slot} style:left={pct(r.x)} style:top={pct(r.y)} style:width={pct(r.w)} style:height={pct(r.h)}><Pane cell={store.cells[r.slot] ?? null} i={r.slot} {hover} /></div>
   {/each}
   {#if !stack}
     {#each p.lines as l (key(l))}

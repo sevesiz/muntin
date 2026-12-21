@@ -1,7 +1,7 @@
 import { grid, insertSlot, mainAndSide, moveSlot, place, removeSlot, shape, SLOTS, slotsOf, type Side, type Tree } from './layout'
 import { sample, sampleAgents } from './sample'
 import { prefs, savePrefs } from './settings.svelte'
-import { base, cellKey, monitorLabel, type Block, type Cell, type Driver, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Options, type Session, type Todo, type VerifyDraft } from './types'
+import { base, cellKey, monitorLabel, type Block, type Cell, type Driver, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Options, type Session, type Suggestion, type Todo, type VerifyDraft } from './types'
 
 const uid = () => crypto.randomUUID()
 const ago = (min: number) => new Date(Date.now() - min * 60_000)
@@ -112,6 +112,30 @@ class Store {
     this.openMany(ids, false)
     for (const id of ids) this.send(id, text, [])
   }
+  addTodos(items: Todo[]) { prefs.todos = [...prefs.todos, ...items]; savePrefs(); this.notify('note', items.length === 1 ? `Added to your to-dos: ${items[0]!.text}` : `Added ${items.length} to-dos.`) }
+  suggest(s: Session, list: Suggestion[]) { s.suggested = list; this.notify('note', list.length === 1 ? `Suggests a new session: ${list[0]!.title}` : `Suggests ${list.length} sessions.`, s.id) }
+  /** Starts the suggested sessions that are ticked, next to what is open. */
+  startSuggested(id: string) {
+    const s = this.get(id)
+    const list = $state.snapshot(s?.suggested ?? []).filter((x) => x.on && x.prompt.trim())
+    if (!s || !list.length) return
+    s.suggested = undefined
+    const ids = list.map((x) => {
+      const made = this.driver?.create(s.folder, true, { model: x.model, worktree: x.worktree, name: x.title }) ?? uid()
+      if (!this.driver) this.sessions.unshift({ id: made, title: '', folder: s.folder, when: 'now', status: 'idle', turns: [], context: 0, awake: false, mb: 0, files: [] })
+      this.get(made)!.title = x.title
+      return made
+    })
+    this.openMany(ids, true)
+    list.forEach((x, i) => this.send(ids[i]!, x.prompt, []))
+  }
+  showFile(folder: string, path: string, line?: number, note?: string) {
+    const focus = this.at
+    this.openFile(folder, path)
+    const c = this.cells[this.at]
+    if (c?.kind === 'file') c.at = { line, note, n: (c.at?.n ?? 0) + 1 }
+    this.at = focus // Claude opened it, so typing stays where it was.
+  }
   startTodo(t: Todo) {
     if (!this.driver) return
     this.peek = null
@@ -196,11 +220,12 @@ class Store {
   openFile(folder: string, path = '') {
     const cell: Cell = { kind: 'file', folder, path }
     const old = this.cells.find((c) => c?.kind === 'file' && c.folder === folder)
-    if (old?.kind === 'file') { if (path) old.path = path; old.pick = !path; this.peek = null; this.beside(old); return }
+    if (old?.kind === 'file') { old.at = undefined; if (path) old.path = path; old.pick = !path; this.peek = null; this.beside(old); return }
     this.peek = null
     this.beside(cell)
   }
-  setPath(cell: FileCell, path: string) { cell.path = path; cell.pick = false }
+  setPath(cell: FileCell, path: string) { cell.path = path; cell.pick = false; cell.at = undefined }
+  hideNote(cell: FileCell) { if (cell.at) cell.at.note = undefined }
   pickFile(cell: FileCell, on: boolean) { cell.pick = on }
   openChanges(folder: string) { this.peek = null; this.beside({ kind: 'changes', folder }) }
   togglePin(id: string) { prefs.pinned = prefs.pinned.includes(id) ? prefs.pinned.filter((p) => p !== id) : [...prefs.pinned, id]; savePrefs() }
@@ -310,6 +335,8 @@ class Store {
   }
   answer(id: string, ask: Block, answer: 'once' | 'always' | 'denied') {
     if (ask.t !== 'ask') return
+    // A second click must not answer the next request, which takes the place of this one.
+    if (Date.now() - (this.get(id)?.askedAt ?? 0) < 400) return
     if (this.driver) return this.driver.answer(id, answer)
     ask.answer = answer
     if (answer === 'denied') this.reply(id, [{ t: 'p', text: 'I didn’t run the tests. What should I do instead?' }], 'reply')
@@ -351,6 +378,7 @@ class Store {
   simulate() {
     const docs = this.get('docs')!, csv = this.get('csv')!
     const events = [
+      () => this.suggest(this.get('auth')!, [{ id: uid(), title: 'One refresh per session', prompt: 'Goal: keep one pending refresh per session instead of one for the whole process.', worktree: true, on: true }, { id: uid(), title: 'Tests for expired tokens', prompt: 'Goal: cover expired and rotated tokens.', model: 'haiku', worktree: true, on: true }]),
       () => { docs.status = 'idle'; docs.turns.push({ id: uid(), role: 'claude', blocks: [{ t: 'p', text: 'The guide is rewritten, and every link works.' }] }); this.notify('done', 'The guide is rewritten, and every link works.', 'docs') },
       () => { csv.turns.push({ id: uid(), role: 'claude', blocks: [{ t: 'p', text: 'The build failed because `worker.ts` isn’t in the bundle.' }] }); this.notify('failed', 'The build failed because worker.ts isn’t in the bundle.', 'csv') },
       () => { this.usage.fiveHour = 85; this.notify('limit', '85% of the 5-hour limit is used. It resets today at 14:20.') },

@@ -25,7 +25,7 @@ const look = EditorView.theme({
   '.tok-number, .tok-bool, .tok-atom': { color: 'var(--wait)' }, '.tok-typeName, .tok-className': { fontWeight: '600' }, '.tok-heading': { fontWeight: '700' }, '.tok-link': { textDecoration: 'underline' }, '.tok-invalid': { color: 'var(--del)' },
 })
 
-export function edit(into: HTMLElement, b: Buffer) {
+export function edit(into: HTMLElement, b: Buffer, line?: number) {
   const language = new Compartment()
   const tabs = /^\t/m.test(b.text), two = /^ {2}\S/m.test(b.text)
   const fresh = !b.state, version = b.version
@@ -39,8 +39,12 @@ export function edit(into: HTMLElement, b: Buffer) {
   const view = new EditorView({ state, parent: into })
   if (fresh) void LanguageDescription.matchFilename(languages, b.path)?.load().then((l) => view.dispatch({ effects: language.reconfigure(l) }), () => {})
   // A reload after Claude edits the file must not take the cursor out of a message.
-  if (document.activeElement === document.body) view.focus()
-  requestAnimationFrame(() => { view.scrollDOM.scrollTop = b.top })
+  if (document.activeElement === document.body && !line) view.focus()
+  if (line) {
+    const at = view.state.doc.line(Math.min(line, view.state.doc.lines)).from
+    view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'center' }) })
+    into.classList.add('found')
+  } else requestAnimationFrame(() => { view.scrollDOM.scrollTop = b.top })
   // After a reload, the text in this view is out of date.
   return () => { if (b.version === version) b.state = view.state; b.top = view.scrollDOM.scrollTop; view.destroy() }
 }

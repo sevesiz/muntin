@@ -3,6 +3,8 @@
   import { prefs, savePrefs } from '../settings.svelte'
   import { store } from '../store.svelte'
   import { base, type Todo } from '../types'
+  import { flip } from 'svelte/animate'
+  import { glide, pop } from '../motion'
   import Icon from './Icon.svelte'
   import Status from './Status.svelte'
   let text = $state('')
@@ -23,9 +25,9 @@
   <h3 title={f}>{base(f)}</h3>
   {#each prefs.todos.filter((t) => t.folder === f) as t (t.id)}
     {const s = $derived(t.session ? store.get(t.session) : undefined)}
-    <div class={['item', { done: t.done }]}>
+    <div class={['item', { done: t.done }]} animate:flip={glide()} transition:pop={{ y: 4 }}>
       <input type="checkbox" aria-label="Done: {t.text}" checked={t.done} onchange={() => { t.done = !t.done; savePrefs() }} />
-      <span>{t.text}</span>
+      <span><s>{t.text}</s></span>
       {#if s}<Status {s} /><button class="btn" onclick={() => store.openPeek({ kind: 'session', id: s.id }, true)}>Open</button>
       {:else if !t.done}<button class="btn" disabled={!store.driver} onclick={() => store.startTodo(t)}>Start</button>{/if}
       <button class="icon" aria-label="Delete {t.text}" onclick={() => drop(t)}><Icon name="close" /></button>
@@ -35,6 +37,7 @@
 
 <style>
   form { display: flex; gap: 8px; } .field { flex: 1; } h3 { margin: 18px 0 4px; font-size: 14px; } p { margin: 0; color: var(--dim); }
-  .item { display: flex; align-items: center; gap: 10px; min-height: 42px; border-bottom: 1px solid var(--line); } .item span { flex: 1; overflow-wrap: anywhere; } .done span { color: var(--dim); text-decoration: line-through; }
+  .item { display: flex; align-items: center; gap: 10px; min-height: 42px; border-bottom: 1px solid var(--line); } .item span { flex: 1; overflow-wrap: anywhere; } .done span { color: var(--dim); }
+  s { text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 55% / 0 1px no-repeat; transition: background-size .25s; } .done s { background-size: 100% 1px; }
   .item input { width: 17px; height: 17px; flex: none; accent-color: var(--accent); } .item .btn { min-height: 28px; font-size: 13px; } .item > :global(span:nth-of-type(2)) { flex: none; }
 </style>

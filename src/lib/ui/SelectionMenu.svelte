@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pop } from '../motion'
   import { store } from '../store.svelte'
   let menu = $state<null | { x: number; y: number; text: string; session: string }>(null)
 
@@ -18,7 +19,7 @@
 
 {#if menu}
   {const m = $derived(menu)}
-  <div style:left="{m.x}px" style:top="{m.y}px" role="toolbar" aria-label="Selection">
+  <div style:left="{m.x}px" style:top="{m.y}px" role="toolbar" in:pop={{ duration: 120 }} aria-label="Selection">
     <button onpointerup={(e) => e.stopPropagation()} onclick={() => { navigator.clipboard.writeText(m.text); done() }}>Copy</button>
     <button onpointerup={(e) => e.stopPropagation()} onclick={() => { store.draftVerify(m.session, m.text); done() }}>Verify in new session</button>
   </div>
