@@ -1,0 +1,104 @@
+export type Block =
+  | { t: 'p'; text: string }
+  | { t: 'list'; items: string[] }
+  | { t: 'table'; head: string[]; rows: string[][] }
+  | { t: 'code'; lang: string; text: string }
+  | { t: 'diff'; file: string; lines: [' ' | '+' | '-', string][]; failed?: string }
+  | { t: 'tool'; name: string; arg: string; result: string; output?: string }
+  | { t: 'ask'; command: string; reason: string; answer?: 'once' | 'always' | 'denied'; noAlways?: boolean }
+  | { t: 'unknown'; kind: string; text: string }
+
+export type Turn = { id: string; role: 'user' | 'claude' | 'note'; blocks: Block[]; images?: string[] }
+export type Status = 'running' | 'waiting' | 'idle'
+export type Session = {
+  id: string; title: string; folder: string; when: string; status: Status; turns: Turn[]
+  /** Set on verification sessions: the session the excerpt came from. */
+  source?: string
+  /** Percent of the context window in use. */
+  context: number
+  /** A sleeping session is only a transcript on disk: no process, no memory. */
+  awake: boolean
+  mb: number
+  files: string[]
+  // The rest is only set when connected to Claude Code.
+  path?: string
+  modified?: number
+  /** `elsewhere`: another terminal has this session open, so Muntin only reads it. */
+  run?: 'off' | 'starting' | 'ready' | 'elsewhere'
+  /** Not on disk yet. */
+  fresh?: boolean
+  /** Sent, but not in the transcript yet. */
+  queued?: string[]
+  /** A permission request that Claude Code is holding open for Muntin's answer. */
+  ask?: { request: string; blocks: Block[]; rules?: unknown }
+  /** Why messages can't be sent: the terminal is waiting for a choice. */
+  blocked?: string
+  unreadable?: boolean
+  /** The transcript has been read at least once. */
+  loaded?: boolean
+  /** Earlier messages exist that aren't loaded. */
+  more?: boolean
+}
+/** What the window asks of Claude Code. Without one, the store plays back sample data. */
+export type Driver = {
+  send(id: string, text: string, images: string[]): void
+  answer(id: string, answer: 'once' | 'always' | 'denied'): void
+  verify(id: string, draft: VerifyDraft): void
+  sleep(id: string): void
+  stop(id: string): void
+  terminal(id: string): void
+  copy(id: string): void
+  earlier(id: string): void
+  /** `beside` keeps what is open and splits. */
+  create(folder: string, beside?: boolean): void
+  /** Flashes the taskbar button. */
+  attention(urgent: boolean): void
+  chooseFolder(): void
+  link(url: string): void
+}
+export type VerifyDraft = { source: string; excerpt: string; instruction: string; claudeMd: boolean; memory: boolean }
+
+/** Work the agent did, as opposed to what it said. */
+export const isWork = (b: Block) => b.t === 'tool' || b.t === 'diff' || b.t === 'ask'
+
+/** The original text of a block, so copying never picks up screen wrapping. */
+export function source(b: Block): string {
+  switch (b.t) {
+    case 'p': return b.text
+    case 'list': return b.items.map((i) => `- ${i}`).join('\n')
+    case 'table': return [b.head, b.head.map(() => '---'), ...b.rows].map((r) => `| ${r.join(' | ')} |`).join('\n')
+    case 'code': return '```' + b.lang + '\n' + b.text + '\n```'
+    case 'diff': return '```diff\n' + b.lines.map(([k, l]) => k + l).join('\n') + '\n```'
+    case 'tool': return `${b.name}(${b.arg}): ${b.result}`
+    case 'ask': return b.command
+    case 'unknown': return b.text
+  }
+}
+export const turnText = (t: Turn) => t.blocks.filter((b) => t.role === 'user' || !isWork(b)).map(source).join('\n\n')
+
+/** A small editor for files in one folder. */
+export type FileCell = { kind: 'file'; folder: string; path: string; pick?: boolean }
+export type ChangesCell = { kind: 'changes'; folder: string }
+export type MonitorKind = 'usage' | 'activity' | 'files' | 'processes' | 'command'
+export type Cell =
+  | { kind: 'session'; id: string }
+  | { kind: 'monitor'; view: Exclude<MonitorKind, 'command'> }
+  | { kind: 'monitor'; view: 'command'; name: string; command: string; every: number; folder?: string; output?: string }
+  | FileCell | ChangesCell
+
+export type NoticeKind = 'needs' | 'reply' | 'done' | 'failed' | 'conflict' | 'limit'
+export type Notice = { id: string; kind: NoticeKind; session?: string; text: string; at: Date; read: boolean }
+
+export const noticeLabel: Record<NoticeKind, string> = {
+  needs: 'Needs your approval', reply: 'New reply', done: 'Task finished',
+  failed: 'Something failed', conflict: 'Two sessions edit one file', limit: 'Usage limit is close',
+}
+export const monitorLabel: Record<MonitorKind, string> = {
+  usage: 'Usage', activity: 'Activity log', files: 'Changed files', processes: 'Processes', command: 'Custom command',
+}
+export function cellKey(c: Cell): string {
+  if (c.kind === 'session') return c.id
+  if (c.kind === 'monitor') return c.view === 'command' ? `command:${c.name}` : c.view
+  return `${c.kind}:${c.folder}`
+}
+export const base = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path

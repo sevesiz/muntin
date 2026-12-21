@@ -1,0 +1,416 @@
+/** Connects the window to Claude Code through the Rust side. */
+import { Channel, invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import { getCurrentWindow, UserAttentionType } from '@tauri-apps/api/window'
+import { ask, open } from '@tauri-apps/plugin-dialog'
+import { openUrl } from '@tauri-apps/plugin-opener'
+import { prefs } from './settings.svelte'
+import { unsaved } from './files.svelte'
+import { grid, SLOTS, validTree } from './layout'
+import { about, layouts, store, type LayoutName } from './store.svelte'
+import { createTerminal, dropTerminal } from './terminals'
+import { terminalTools, toolBlock, Transcript } from './transcript'
+import type { Block, Cell, Driver, Session, VerifyDraft } from './types'
+
+type Meta = { id: string; path: string; title: string; cwd: string; modified: number; size: number }
+type Hook = Record<string, any>
+const FIRST = 1_500_000
+
+/** Reading position in each transcript. */
+const readers = new Map<string, { t: Transcript; end: number; tail: number; prompts: number }>()
+const checks = new Map<string, VerifyDraft>()
+const tabs = $state<Record<string, string>>({}) // session id -> tab
+/** Terminals of sessions that ended before they started, kept so their last output can be read. */
+const ended = $state<Record<string, string>>({})
+export const tabOf = (id: string): string | undefined => tabs[id] ?? ended[id]
+
+const sessionOf = (tab: string) => { const id = Object.keys(tabs).find((k) => tabs[k] === tab); return id ? store.get(id) : undefined }
+const fail = (id: string | undefined, e: unknown) => store.notify('failed', String(e instanceof Error ? e.message : e), id)
+
+function when(ms: number) {
+  const min = Math.floor((Date.now() - ms) / 60_000), d = new Date(ms)
+  if (min < 1) return 'now'
+  if (min < 60) return `${min} min`
+  if (d.toDateString() === new Date().toDateString()) return d.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: false })
+  return d.toLocaleDateString('en', { month: 'short', day: 'numeric' })
+}
+const blank = (id: string, folder: string, title: string): Session => ({ id, folder, title, when: 'now', modified: Date.now(), status: 'idle', turns: [], context: 0, awake: false, mb: 0, files: [], run: 'off', queued: [] })
+
+// Reading
+
+async function refreshList() {
+  const seen = new Map(store.sessions.map((s) => [s.id, s]))
+  for (const m of await invoke<Meta[]>('list_sessions')) {
+    const s = seen.get(m.id)
+    if (!s) store.sessions.push({ ...blank(m.id, m.cwd, m.title), path: m.path, modified: m.modified, when: when(m.modified) })
+    else { s.path = m.path; s.modified = m.modified; s.when = when(m.modified); s.fresh = false; if (!s.source) s.title = m.title }
+  }
+  store.sessions.sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0))
+}
+
+async function refreshLive() {
+  const live = new Map((await invoke<{ id: string; mb: number; ours: boolean }[]>('live_sessions')).map((l) => [l.id, l]))
+  for (const s of store.sessions) {
+    const l = live.get(s.id), mine = !!tabs[s.id]
+    s.awake = !!l || mine
+    s.mb = l?.mb ?? 0
+    if (!mine) s.run = l && !l.ours ? 'elsewhere' : 'off'
+  }
+  return live
+}
+
+const created = new Set<string>()
+const busy = new Set<string>()
+async function read(s: Session) {
+  if (!s.path || busy.has(s.id)) return
+  busy.add(s.id)
+  try {
+    let r = readers.get(s.id)
+    const c = await invoke<{ rows: Hook[]; start: number; end: number; bad: number }>('read_transcript', { path: s.path, from: r?.end ?? null, tail: r?.tail ?? FIRST })
+    if (r && c.start !== r.end) { readers.delete(s.id); return } // Replaced by a shorter file: start over.
+    const first = !r
+    if (!r) { r = { t: new Transcript(s.folder), end: 0, tail: FIRST, prompts: 0 }; readers.set(s.id, r); s.more = c.start > 0 }
+    r.end = c.end
+    if (!c.rows.length && !c.bad) return
+    r.t.feed(c.rows, c.bad)
+    s.turns = [...r.t.turns]
+    s.files = [...r.t.files].filter(Boolean)
+    s.unreadable = r.t.unreadable
+    if (r.t.title && !s.source) s.title = r.t.title
+    // Every prompt in a session that Muntin created was sent from here, even on the first read.
+    if ((!first || created.has(s.id)) && r.t.prompts > r.prompts) s.queued?.splice(0, r.t.prompts - r.prompts)
+    r.prompts = r.t.prompts
+    if (tabs[s.id]) {
+      if (r.t.stopped) s.status = 'idle'
+      if (r.t.question) needTerminal(s, r.t.question === 'ExitPlanMode' ? 'Claude’s plan is ready for you to approve' : 'Claude has a question for you')
+      else if (s.blocked && s.run === 'ready' && terminalReason === s.id) { s.blocked = undefined; terminalReason = '' }
+      if (s.unreadable) store.raw[s.id] = true
+    }
+  } catch (e) {
+    if (!readers.get(s.id)) s.unreadable = true
+    console.error(e)
+  } finally { busy.delete(s.id) }
+  // The end of a long session can be nothing but tool output. Go back until there is a message to show.
+  const r = readers.get(s.id)
+  if (r && s.more && r.tail < FIRST * 64 && !s.turns.some((t) => t.role === 'user')) await earlier(s)
+  else if (r) s.loaded = true
+}
+async function earlier(s: Session) {
+  const r = readers.get(s.id)
+  if (!r || busy.has(s.id)) return
+  busy.add(s.id)
+  try {
+    const tail = r.tail * 4
+    const c = await invoke<{ rows: Hook[]; start: number; end: number; bad: number }>('read_transcript', { path: s.path, from: null, tail })
+    const t = new Transcript(s.folder)
+    t.feed(c.rows, c.bad)
+    readers.set(s.id, { t, end: c.end, tail, prompts: t.prompts })
+    s.turns = [...t.turns]
+    s.files = [...t.files].filter(Boolean)
+    s.more = c.start > 0
+  } finally { busy.delete(s.id) }
+}
+let terminalReason = '' // The session whose block came from its transcript.
+
+function needTerminal(s: Session, why: string) {
+  if (s.blocked === why) return
+  s.blocked = why
+  terminalReason = s.id
+  s.status = 'waiting'
+  store.raw[s.id] = true
+  store.notify('needs', why, s.id)
+}
+
+function visible() {
+  const cells: (Cell | null | undefined)[] = [...store.shown, store.peek?.cell]
+  return [...new Set(cells.flatMap((c) => (c?.kind === 'session' ? [c.id] : [])))].flatMap((id) => store.get(id) ?? [])
+}
+
+// Running
+
+async function start(s: Session, o: { prompt?: string; copyOf?: string } = {}) {
+  if (tabs[s.id]) return
+  const live = await refreshLive()
+  if (!o.copyOf && live.has(s.id)) return fail(s.id, 'This session is open in another terminal. Continue in a copy, or close it there first.')
+  rest()
+  const tab = crypto.randomUUID()
+  const term = createTerminal(tab, about.build, (data) => void invoke('write_tab', { tab, data }).catch(() => {}), (cols, rows) => void invoke('resize_tab', { tab, cols, rows }))
+  const onData = new Channel<ArrayBuffer>()
+  onData.onmessage = (b) => term.write(new Uint8Array(b))
+  if (ended[s.id]) { dropTerminal(ended[s.id]!); delete ended[s.id] }
+  tabs[s.id] = tab
+  s.run = 'starting'
+  s.awake = true
+  if (o.prompt) s.status = 'running'
+  if (s.fresh) created.add(s.id)
+  const v = checks.get(s.id)
+  try {
+    await invoke('open_tab', { tab, cols: term.cols, rows: term.rows, onData, start: {
+      cwd: s.folder, prompt: o.prompt, fork: !!o.copyOf, resume: o.copyOf ?? (s.fresh ? undefined : s.id), sessionId: s.fresh ? s.id : undefined, verify: v && { claudeMd: v.claudeMd, memory: v.memory },
+    } })
+  } catch (e) { delete tabs[s.id]; dropTerminal(tab); s.run = 'off'; s.awake = false; s.status = 'idle'; s.queued = []; return fail(s.id, e) }
+  // No SessionStart hook means that Claude Code is asking something first, such as whether to trust the folder.
+  setTimeout(() => { const now = sessionOf(tab); if (now?.run === 'starting') needTerminal(now, 'Claude Code is asking something before it starts') }, 9000)
+}
+
+/** Rests the session idle longest when too many are running. */
+function rest() {
+  const mine = store.sessions.filter((s) => tabs[s.id])
+  if (mine.length < prefs.maxAwake) return
+  const idle = mine.filter((s) => s.run === 'ready' && s.status === 'idle' && !store.raw[s.id]).sort((a, b) => (a.modified ?? 0) - (b.modified ?? 0))[0]
+  if (idle) driver.sleep(idle.id)
+}
+
+/** Types a message into the running session as a paste, so line breaks don't send it early. */
+async function type(s: Session, text: string) {
+  const tab = tabs[s.id]!
+  const clean = text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
+  const slash = /^\/\S/.test(clean) && !clean.includes('\n')
+  await invoke('write_tab', { tab, data: slash ? clean : `\x1b[200~${clean.replaceAll('\n', '\r')}\x1b[201~` })
+  await new Promise((r) => setTimeout(r, 180))
+  await invoke('write_tab', { tab, data: '\r' })
+  // Most commands open a menu, which only the terminal can show.
+  if (slash) { if (!/^\/(compact|clear)\b/.test(clean)) store.raw[s.id] = true; return }
+  if (s.status === 'idle') {
+    s.status = 'running'
+    setTimeout(() => { if (s.queued?.includes(text) && !s.ask && tabs[s.id] === tab) { store.raw[s.id] = true; store.notify('needs', 'Your message may not have been sent. Check the terminal.', s.id); s.queued = [] } }, 15_000)
+  }
+}
+
+function blankIn(folder: string) {
+  const s = { ...blank(crypto.randomUUID(), folder, 'New session'), fresh: true }
+  store.sessions.unshift(s)
+  return s.id
+}
+
+const driver: Driver = {
+  async send(id, text, images) {
+    const s = store.get(id)
+    if (!s || s.ask || s.blocked || s.run === 'elsewhere') return
+    try {
+      const paths = await Promise.all(images.map(async (src) => invoke<string>('save_image', await (await fetch(src)).arrayBuffer())))
+      const full = [text, ...paths].filter(Boolean).join('\n')
+      if (!/^\/\S/.test(full)) (s.queued ??= []).push(full)
+      if (!tabs[id]) {
+        // The command line has a length limit, so a very long message waits until the session is ready.
+        if (full.length < 8000) await start(s, { prompt: full })
+        else { waiting.set(id, full); await start(s) }
+      } else if (s.run === 'starting') waiting.set(id, [waiting.get(id), full].filter(Boolean).join('\n\n'))
+      else await type(s, full)
+    } catch (e) { s.queued = []; fail(id, e) }
+  },
+  async answer(id, answer) {
+    const s = store.get(id)
+    const a = s?.ask
+    if (!s || !a) return
+    s.ask = undefined
+    s.status = 'running'
+    store.markRead(id)
+    const ok = await invoke<boolean>('answer_permission', { request: a.request, allow: answer !== 'denied', rules: answer === 'always' ? a.rules : null })
+    if (!ok) store.notify('failed', 'That request was already answered or withdrawn.', id)
+  },
+  verify(id, draft) {
+    const s = store.get(id)!
+    checks.set(id, draft)
+    const prompt = `${draft.instruction}\n\n${draft.excerpt}`
+    s.queued = [prompt]
+    if (prompt.length < 8000) void start(s, { prompt })
+    else { waiting.set(id, prompt); void start(s) }
+  },
+  sleep(id) { const tab = tabs[id]; if (tab) void invoke('close_tab', { tab }) },
+  stop(id) { const tab = tabs[id]; if (tab) void invoke('write_tab', { tab, data: '\x1b' }) },
+  terminal(id) {
+    const s = store.get(id)
+    if (!s) return
+    if (s.run === 'elsewhere') return fail(id, 'This session is open in another terminal.')
+    store.raw[id] = !store.raw[id]
+    if (store.raw[id] && !tabs[id]) void start(s)
+  },
+  copy(id) {
+    const s = store.get(id)
+    if (!s) return
+    // The copy gets its own id when it starts. Until then a placeholder holds its place.
+    const c = { ...blank(crypto.randomUUID(), s.folder, `Copy of ${s.title}`), turns: s.turns }
+    store.sessions.unshift(c)
+    replace(id, c.id)
+    forks.set(c.id, id)
+    void start(store.get(c.id)!, { copyOf: id })
+  },
+  earlier(id) { const s = store.get(id); if (s) void earlier(s).catch((e) => fail(id, e)) },
+  create(folder, beside) { store.show(blankIn(folder), beside ? 'split' : (store.switcher ?? 'replace')) },
+  attention(urgent) { void getCurrentWindow().requestUserAttention(urgent ? UserAttentionType.Critical : UserAttentionType.Informational) },
+  async chooseFolder() {
+    const folder = await open({ directory: true, title: 'Start a session in' })
+    if (folder) driver.create(folder)
+    else store.switcher = null
+  },
+  link: (url) => void openUrl(url),
+}
+const waiting = new Map<string, string>()
+const forks = new Map<string, string>()
+
+/** Puts one session where another was shown. */
+function replace(from: string, to: string) {
+  const swap = (c: Cell | null): Cell | null => (c?.kind === 'session' && c.id === from ? { kind: 'session', id: to } : c)
+  store.cells = store.cells.map(swap)
+  if (store.peek) store.peek = { ...store.peek, cell: swap(store.peek.cell)! }
+  store.raw[to] = store.raw[from] ?? false
+  store.raw[from] = false
+}
+
+// Events
+
+function describe(e: Hook, s: Session): { blocks: Block[]; line: string } {
+  const input = e.tool_input ?? {}, name = String(e.tool_name)
+  const shown = toolBlock(name, input, s.folder)
+  const rule = !Array.isArray(e.permission_suggestions) || !e.permission_suggestions.length
+  if (name === 'Bash' || name === 'PowerShell') return { line: String(input.command), blocks: [{ t: 'ask', command: String(input.command), reason: input.description ?? `Runs in ${s.folder}`, noAlways: rule }] }
+  if (shown.t === 'diff') return { line: `Edit ${shown.file}`, blocks: [shown, { t: 'ask', command: `Edit ${shown.file}`, reason: `In ${s.folder}`, noAlways: rule }] }
+  if (name === 'Write' && shown.t === 'tool') return { line: `Write ${shown.arg}`, blocks: [{ t: 'code', lang: shown.arg, text: String(input.content ?? '') }, { t: 'ask', command: `Write ${shown.arg}`, reason: `In ${s.folder}`, noAlways: rule }] }
+  return { line: name, blocks: [{ t: 'ask', command: `${name}\n${JSON.stringify(input, null, 2)}`, reason: `In ${s.folder}`, noAlways: rule }] }
+}
+
+function onHook(tab: string, e: Hook, request?: string) {
+  let s = sessionOf(tab)
+  if (!s) return
+  const id = String(e.session_id ?? s.id)
+  if (e.hook_event_name === 'SessionStart') {
+    if (id !== s.id) {
+      // /clear and copies continue under a new id.
+      const old = s
+      if (!store.get(id)) store.sessions.unshift({ ...blank(id, old.folder, forks.has(old.id) ? old.title : 'New session'), status: 'idle' })
+      s = store.get(id)!
+      delete tabs[old.id]
+      tabs[id] = tab
+      old.run = 'off'
+      replace(old.id, id)
+      if (forks.delete(old.id)) store.sessions = store.sessions.filter((x) => x.id !== old.id)
+    }
+    s.path = typeof e.transcript_path === 'string' ? e.transcript_path : s.path
+    s.run = 'ready'
+    s.awake = true
+    if (s.blocked) { s.blocked = undefined; store.raw[s.id] = false; if (s.queued?.length) s.status = 'running'; else s.status = 'idle' }
+    const held = waiting.get(s.id)
+    if (held) { waiting.delete(s.id); const to = s; setTimeout(() => void type(to, held).catch((x) => fail(to.id, x)), 700) }
+    return
+  }
+  if (!e.hook_event_name && e.version) return onStatus(s, e)
+  switch (e.hook_event_name) {
+    case 'UserPromptSubmit': s.status = 'running'; s.modified = Date.now(); break
+    case 'PermissionRequest':
+      if (terminalTools.includes(e.tool_name) || !request) { needTerminal(s, e.tool_name === 'ExitPlanMode' ? 'Claude’s plan is ready for you to approve' : 'Claude has a question for you'); break }
+      {
+        const d = describe(e, s)
+        s.ask = { request, blocks: d.blocks, rules: e.permission_suggestions }
+        s.status = 'waiting'
+        store.notify('needs', d.line.split('\n')[0]!, s.id)
+      }
+      break
+    case 'Interrupt': s.status = 'idle'; s.ask = undefined; void unsend(s); break
+    case 'Stop':
+      s.status = 'idle'
+      s.ask = undefined
+      store.notify('reply', String(e.last_assistant_message ?? '').replaceAll(/[*`#]/g, '').trim().slice(0, 240), s.id)
+      break
+    case 'StopFailure':
+      s.status = 'idle'
+      store.notify(e.error === 'rate_limit' ? 'limit' : 'failed', String(e.last_assistant_message ?? e.error ?? 'The reply stopped with an error.').slice(0, 240), s.id)
+      break
+    case 'Notification':
+      if ((e.notification_type === 'permission_prompt' && !s.ask) || String(e.notification_type).startsWith('elicitation_') && String(e.notification_type).endsWith('dialog')) needTerminal(s, String(e.message ?? 'Claude Code needs a choice'))
+      break
+  }
+}
+
+/** Stopping before the first word puts the prompt back in Claude Code's input. Move it to Muntin's. */
+async function unsend(s: Session) {
+  await new Promise((r) => setTimeout(r, 600))
+  await read(s)
+  const r = readers.get(s.id), tab = tabs[s.id]
+  if (!r || !tab || s.status !== 'idle' || r.t.stopped) return
+  const text = r.t.takeBack()
+  if (text === undefined) return
+  s.turns = [...r.t.turns]
+  await invoke('write_tab', { tab, data: '\x03' }) // With text in the input, one Ctrl+C clears it.
+  if (!store.drafts[s.id]) store.drafts[s.id] = text
+}
+
+function onStatus(s: Session, e: Hook) {
+  s.context = Math.round(e.context_window?.used_percentage ?? s.context)
+  const five = e.rate_limits?.five_hour, week = e.rate_limits?.seven_day
+  const at = (sec: unknown) => (typeof sec === 'number' ? new Date(sec * 1000).toLocaleString('en', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) : '')
+  const limit = (l: Hook | undefined, was: number | null, name: string) => {
+    if (typeof l?.used_percentage !== 'number') return null
+    const now = Math.round(l.used_percentage)
+    for (const mark of [80, 95]) if ((was ?? 0) < mark && now >= mark) { store.notify('limit', `${now}% of the ${name} limit is used. It resets ${at(l.resets_at)}.`); break }
+    return { now, reset: at(l.resets_at) }
+  }
+  const u = store.usage, f = limit(five, u.fiveHour, '5-hour'), w = limit(week, u.week, 'weekly')
+  if (f) { u.fiveHour = f.now; u.fiveHourReset = f.reset }
+  if (w) { u.week = w.now; u.weekReset = w.reset }
+}
+
+// Starting up
+
+const PLACE = 'muntin.window'
+function restore() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PLACE) ?? '{}')
+    if (validTree(p.tree)) store.tree = p.tree
+    else if (p.layout in layouts) store.tree = layouts[p.layout as LayoutName].tree
+    store.at = store.slots[0]!
+    if (Array.isArray(p.cells)) store.cells = Array.from({ length: SLOTS }, (_, i) => { const c = p.cells[i] as Cell | null; return c && (c.kind !== 'session' || store.get(c.id)) ? c : null })
+    for (const [id, d] of Object.entries(p.drafts ?? {})) if (typeof d === 'string') store.drafts[id] = d
+  } catch { /* Start empty. */ }
+}
+
+export async function connect() {
+  store.goLive(driver)
+  await Promise.all([
+    listen<{ tab: string; event: Hook; request?: string }>('hook', ({ payload: p }) => onHook(p.tab, p.event, p.request ?? undefined)),
+    listen<{ tab: string; request: string }>('hook-closed', ({ payload: p }) => {
+      const s = sessionOf(p.tab)
+      if (s?.ask?.request === p.request) { s.ask = undefined; s.status = 'running'; store.markRead(s.id) }
+    }),
+    listen<{ tab: string; code: number }>('tab-exit', ({ payload: p }) => {
+      const s = sessionOf(p.tab)
+      if (!s) return dropTerminal(p.tab)
+      const early = s.run === 'starting'
+      if (early && p.code) { fail(s.id, 'Claude Code closed before the session started. The terminal shows why.'); s.blocked = undefined; s.queued = []; s.run = 'off'; s.awake = false; s.status = 'idle'; store.raw[s.id] = true; ended[s.id] = p.tab; delete tabs[s.id]; return }
+      delete tabs[s.id]
+      dropTerminal(p.tab)
+      Object.assign(s, { run: 'off', awake: false, mb: 0, status: 'idle', ask: undefined, blocked: undefined, queued: [] })
+      store.raw[s.id] = false
+    }),
+  ])
+  const info = invoke<{ osBuild: number; claudeVersion?: string; tested: string; folder?: string }>('app_info')
+  await refreshList().catch((e) => fail(undefined, e))
+  await refreshLive().catch(() => {})
+  restore()
+  store.ready = true
+  void info.then((i) => {
+    about.version = i.claudeVersion ?? ''
+    about.tested = i.tested
+    about.build = i.osBuild
+    if (!i.claudeVersion) fail(undefined, 'Claude Code wasn’t found. Install it, then restart Muntin.')
+    if (i.folder) store.openMany([blankIn(i.folder)], false)
+  })
+  $effect.root(() => {
+    $effect(() => {
+      const cells = store.cells.map((c) => (c?.kind === 'session' && store.get(c.id)?.fresh ? null : c))
+      localStorage.setItem(PLACE, JSON.stringify({ tree: store.tree, cells, drafts: Object.fromEntries(Object.entries(store.drafts).filter(([, d]) => d)) }))
+    })
+  })
+  const every = (ms: number, job: () => Promise<unknown>) => { const run = () => void job().catch(console.error).finally(() => setTimeout(run, ms)); run() }
+  // Sessions that Muntin runs are read even when hidden, so questions in them are noticed.
+  every(500, () => Promise.all([...new Set([...visible(), ...store.sessions.filter((s) => tabs[s.id])])].map(read)))
+  every(4000, refreshLive)
+  every(10_000, refreshList)
+
+  await getCurrentWindow().onCloseRequested(async (e) => {
+    const files = unsaved().length
+    if (files && !(await ask(`${files === 1 ? 'A file has' : `${files} files have`} unsaved changes. Closing Muntin discards them.`, { title: 'Close Muntin?', kind: 'warning', okLabel: 'Discard', cancelLabel: 'Keep open' }))) return e.preventDefault()
+    const n = store.sessions.filter((s) => tabs[s.id] && s.status !== 'idle').length
+    if (n && !(await ask(`${n === 1 ? 'A session is' : `${n} sessions are`} still working. Closing Muntin stops ${n === 1 ? 'it' : 'them'}.`, { title: 'Close Muntin?', kind: 'warning', okLabel: 'Close', cancelLabel: 'Keep open' }))) e.preventDefault()
+  })
+}

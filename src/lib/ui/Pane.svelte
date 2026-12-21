@@ -1,0 +1,135 @@
+<script lang="ts">
+  import { store } from '../store.svelte'
+  import { prefs } from '../settings.svelte'
+  import type { Side } from '../layout'
+  import { cellKey, monitorLabel, turnText, type Cell, type MonitorKind } from '../types'
+  import Badges from './Badges.svelte'
+  import Changes from './Changes.svelte'
+  import Editor from './Editor.svelte'
+  import Icon from './Icon.svelte'
+  import Monitor from './Monitor.svelte'
+  import SessionMenu from './SessionMenu.svelte'
+  import SessionView from './SessionView.svelte'
+  import Status from './Status.svelte'
+
+  let { cell, i, hover }: { cell: Cell | null; i: number; hover: { x: number; y: number } | null } = $props()
+  let w = $state(0), h = $state(0), el = $state<HTMLElement>()
+  let zone = $state<Side | 'middle' | null>(null)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let form = $state(false), name = $state(''), command = $state('')
+
+  const alone = $derived(store.slots.length === 1)
+  const small = $derived(!alone && w > 0 && (w < 430 || h < 340))
+  const s = $derived(cell?.kind === 'session' ? store.get(cell.id) : undefined)
+  const title = $derived(store.title(cell))
+  const lifted = $derived(!!cell && !!store.peek && cellKey(store.peek.cell) === cellKey(cell))
+  const last = $derived(s?.turns.findLast((t) => t.role === 'claude' && t.blocks.some((b) => b.t === 'p')))
+  /** The line worth showing in a small pane: a bold conclusion if there is one, else the last paragraph. */
+  const gist = $derived.by(() => {
+    const ps = last?.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])) ?? []
+    return (ps.find((p) => p.startsWith('**')) ?? ps.at(-1) ?? '').replaceAll(/[*`]/g, '')
+  })
+  const asked = $derived(s?.turns.findLast((t) => t.role === 'user'))
+
+  const lift = (pinned: boolean) => { clearTimeout(timer); if (cell) store.openPeek(cell, pinned, el?.getBoundingClientRect()) }
+  /** Opens after the pointer rests here, but never while you are typing elsewhere. */
+  function move(e: PointerEvent) {
+    clearTimeout(timer)
+    if (e.pointerType !== 'mouse' || e.buttons || !cell || alone || store.peek || prefs.hover === 'off' || (prefs.hover === 'small' && !small)) return
+    // Right after a pane closes, the pointer must travel before another can open.
+    if (hover && Math.hypot(e.clientX - hover.x, e.clientY - hover.y) < 40) return
+    const t = document.activeElement
+    if ((t instanceof HTMLTextAreaElement && t.value.trim()) || t?.closest('.cm-editor')) return
+    timer = setTimeout(() => { if (!store.peek && !store.switcher && store.settings === null) lift(false) }, prefs.hoverDelay)
+  }
+  $effect(() => () => clearTimeout(timer))
+
+  const dragged = (e: DragEvent) => !!e.dataTransfer?.types.includes('application/x-pane')
+  /** Near an edge the pane is split there; in the middle the two panes swap. */
+  function aim(e: DragEvent): Side | 'middle' {
+    const r = el!.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height
+    const [near, side] = ([[x, 'left'], [1 - x, 'right'], [y, 'top'], [1 - y, 'bottom']] as [number, Side][]).sort((a, b) => a[0] - b[0])[0]!
+    return near < 0.25 ? side : 'middle'
+  }
+  function drop(e: DragEvent) {
+    if (!dragged(e)) return
+    e.preventDefault()
+    zone = null
+    const from = Number(e.dataTransfer?.getData('application/x-pane'))
+    if (!Number.isInteger(from) || from === i) return
+    const to = aim(e)
+    if (to === 'middle') store.swap(from, i)
+    else store.move(from, i, to)
+  }
+  const add = (view: Exclude<MonitorKind, 'command'>) => { store.put(i, { kind: 'monitor', view }); store.at = i }
+  function addCommand(e: SubmitEvent) {
+    e.preventDefault()
+    if (!name.trim() || !command.trim()) return
+    store.put(i, { kind: 'monitor', view: 'command', name: name.trim(), command: command.trim(), every: 30, folder: store.current?.folder })
+    form = false; name = ''; command = ''
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<section class={['pane', { alone, on: store.at === i && !alone }]} aria-label={title || 'Empty pane'} bind:this={el} bind:clientWidth={w} bind:clientHeight={h}
+  onpointerdown={() => { store.at = i; if (s && !small) store.markRead(s.id) }} onfocusin={() => (store.at = i)}
+  onpointermove={move} onpointerleave={() => clearTimeout(timer)}
+  ondragover={(e) => { if (dragged(e)) { e.preventDefault(); zone = aim(e) } }} ondragleave={(e) => { if (!el?.contains(e.relatedTarget as Node)) zone = null }} ondrop={drop}>
+  {#if cell}
+    {#if !alone}
+      <div class="bar" role="group" aria-label="{title} controls" draggable="true" ondragstart={(e) => { clearTimeout(timer); e.dataTransfer?.setData('application/x-pane', String(i)) }}>
+        <b>{title}</b>
+        {#if s}<Badges session={s.id} />{#if !small}<Status {s} />{/if}<SessionMenu {s} />{/if}
+        <button class="icon" aria-label="Enlarge {title}" onclick={() => lift(true)}><Icon name="expand" /></button>
+        <button class="icon" aria-label="Close {title}" title="Close" onclick={() => store.put(i, null)}><Icon name="close" /></button>
+      </div>
+    {/if}
+    {#if lifted}<div class="gone"></div>
+    {:else if s && small}
+      <button class="mini" onclick={() => lift(true)}>
+        <span class="q">{asked ? turnText(asked).split('\n')[0] : ''}</span>
+        <span class="a">{s.blocked ?? (gist || (s.unreadable ? 'Muntin can’t read this conversation. The terminal still works.' : store.driver && s.path && !s.loaded ? 'Reading the conversation' : s.turns.length ? '' : 'No messages yet'))}</span>
+        <Status {s} />
+      </button>
+    {:else if s}<SessionView {s} dense={!alone} />
+    {:else if cell.kind === 'monitor'}<Monitor {cell} />
+    {:else if cell.kind === 'file'}<Editor {cell} />
+    {:else if cell.kind === 'changes'}<Changes {cell} />{/if}
+  {:else if form}
+    <form class="add" onsubmit={addCommand}>
+      <input class="field" id="cmd-name-{i}" aria-label="Name" placeholder="Name" bind:value={name} />
+      <input class="field" id="cmd-run-{i}" aria-label="Command" placeholder="Command, such as git status" bind:value={command} />
+      <div><button class="btn go">Add</button> <button class="btn" type="button" onclick={() => (form = false)}>Cancel</button></div>
+    </form>
+  {:else}
+    <div class="add scroll">
+      {#if store.ready}<button class="btn go" onclick={() => { store.at = i; store.switcher = 'replace' }}>Open a session</button>{:else}<span>Finding your sessions</span>{/if}
+      <div class="kinds">{#each ['usage', 'activity', 'files', 'processes'] as const as v}<button onclick={() => add(v)}>{monitorLabel[v]}</button>{/each}<button onclick={() => (form = true)}>Custom command</button></div>
+      {#if store.current}{const folder = $derived(store.current.folder)}<div class="kinds"><button onclick={() => { store.at = i; store.openFile(folder) }}>Edit a file</button><button onclick={() => { store.at = i; store.openChanges(folder) }}>Git changes</button></div>{/if}
+      {#if !alone}<button class="icon shut" aria-label="Remove this empty pane" title="Remove this pane" onclick={() => store.closeSlot(i)}><Icon name="close" /></button>{/if}
+    </div>
+  {/if}
+  {#if zone}<div class={['zone', zone]}></div>{/if}
+</section>
+
+<style>
+  .pane { height: 100%; display: flex; flex-direction: column; background: var(--bg); overflow: hidden; position: relative; }
+  .pane:not(.alone) { box-shadow: 0 0 0 1px var(--line); }
+  .on::after { content: ''; position: absolute; inset: 0; border: 1.5px solid var(--dim); pointer-events: none; }
+  .zone { position: absolute; inset: 0; z-index: 2; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); pointer-events: none; }
+  .zone.left { right: 50%; } .zone.right { left: 50%; } .zone.top { bottom: 50%; } .zone.bottom { top: 50%; }
+  .shut { position: absolute; top: 6px; right: 6px; }
+  .bar { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 14px; font-size: 14px; flex: none; cursor: grab; min-height: 38px; }
+  .bar b { flex: 1; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar :global(.icon) { opacity: 0; width: 26px; height: 26px; margin-left: -4px; }
+  .pane:hover .bar :global(.icon), .bar :global(.icon:focus-visible), .bar :global(.icon[aria-expanded='true']) { opacity: 1; }
+  .mini { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 5px; padding: 0 14px 12px; text-align: left; font-size: 14px; line-height: 1.45; overflow: hidden; }
+  .q { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 100%; }
+  .a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+  .mini > :global(:last-child) { margin-top: auto; }
+  .gone { flex: 1; background: var(--soft); }
+  .add { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 10px; padding: 14px; font-size: 14px; }
+  .kinds { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; color: var(--dim); }
+  .kinds button { min-height: 26px; } .kinds button:hover { color: var(--ink); text-decoration: underline; }
+  .add input { width: min(260px, 100%); }
+</style>

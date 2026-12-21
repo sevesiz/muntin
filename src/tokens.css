@@ -1,0 +1,42 @@
+/* Every colour and typeface lives here. Components only read these variables. */
+*, *::before, *::after { box-sizing: border-box; min-width: 0; }
+html, body, #app { height: 100%; margin: 0; }
+button, input, textarea { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.app {
+  --mono: 'JetBrains Mono Variable', 'Cascadia Mono', Consolas, 'Malgun Gothic', monospace;
+  --kr: 'Pretendard Variable', Pretendard, 'Malgun Gothic', sans-serif;
+  --add: light-dark(#0b6b3a, #7fd6a0);
+  --add-bg: light-dark(#e2f5e9, #17342a);
+  --del: light-dark(#a3232b, #ff9d9a);
+  --del-bg: light-dark(#fde8e7, #40211f);
+  --wait: light-dark(#a34a00, #ffb35c);
+  height: 100%; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg); color: var(--ink); font: 15px/1.6 var(--font);
+  word-break: keep-all; /* Korean wraps between words, not inside them. */
+
+}
+.app[data-theme='light'] { color-scheme: light; }
+.app[data-theme='dark'] { color-scheme: dark; }
+.app ::selection { background: var(--accent); color: var(--accent-ink); }
+
+.app {
+  /* The rest of the colours come from src/lib/themes.ts. */
+  --code: var(--soft); --code-ink: var(--ink);
+  --r: 8px;
+}
+.btn { min-height: 32px; padding: 0 12px; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: 14px; font-weight: 550; white-space: nowrap; }
+.btn:hover { background: var(--soft); }
+.btn.go { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.btn.go:hover { filter: brightness(1.08); }
+.btn:disabled { opacity: .5; cursor: default; }
+kbd { margin-left: 6px; font: 12px/1 var(--mono); color: inherit; opacity: .75; }
+.scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+/* Show => and != exactly as typed. */
+.app.app :is(pre, code, .arg, .cmd) { font-variant-ligatures: none; }
+.icon { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 6px; color: var(--dim); flex: none; }
+.icon:hover { background: var(--soft); color: var(--ink); }
+select, .field { min-height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); color: var(--ink); font: inherit; font-size: 14px; }

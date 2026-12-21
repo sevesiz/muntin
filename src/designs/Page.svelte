@@ -1,0 +1,56 @@
+<script lang="ts">
+  import { store } from '../lib/store.svelte'
+  import Badges from '../lib/ui/Badges.svelte'
+  import Icon from '../lib/ui/Icon.svelte'
+  import LayoutPicker from '../lib/ui/LayoutPicker.svelte'
+  import Log from '../lib/ui/Log.svelte'
+  import Grid from '../lib/ui/Grid.svelte'
+  import Peek from '../lib/ui/Peek.svelte'
+  import SessionMenu from '../lib/ui/SessionMenu.svelte'
+  import Toasts from '../lib/ui/Toasts.svelte'
+  import Verify from '../lib/ui/Verify.svelte'
+  import WindowButtons from '../lib/ui/WindowButtons.svelte'
+  /** The limit you would reach first. */
+  const tight = $derived((store.usage.week ?? 0) > (store.usage.fiveHour ?? 0) ? { name: 'Weekly', used: store.usage.week! } : { name: '5-hour', used: store.usage.fiveHour })
+  let closedAt = $state<{ x: number; y: number } | null>(null)
+</script>
+
+<header data-tauri-drag-region>
+  <button class="where" onclick={() => (store.switcher = 'replace')}><b>{store.current?.title ?? 'Open a session'}</b><span>{store.current?.folder ?? ''}</span><kbd>Ctrl K</kbd></button>
+  {#if store.slots.length === 1 && store.current}<Badges session={store.current.id} />{/if}
+  <div class="grip" data-tauri-drag-region></div>
+  {#if tight.used !== null}<button class={['use', { high: tight.used >= 80 }]} title="Usage limits" onclick={() => store.openMonitor('usage')}>{tight.name} {tight.used}%</button>{/if}
+  <button class="icon" aria-label="Terminal" title="Terminal (Ctrl `)" aria-pressed={!!store.raw[store.current?.id ?? '']} disabled={!store.current} onclick={() => store.toggleTerminal()}><Icon name="terminal" /></button>
+  {#if store.current}<SessionMenu s={store.current} />{/if}
+  <LayoutPicker />
+  <button class="icon bell" aria-label="Activity log, {store.unread} unread" title="Activity log" aria-expanded={store.log} onclick={() => (store.log = !store.log)}><Icon name="bell" />{#if store.unread}<i>{store.unread}</i>{/if}</button>
+  <button class="icon" aria-label="Settings" title="Settings" onclick={() => (store.settings = '')}><Icon name="gear" /></button>
+  <WindowButtons />
+</header>
+
+<main>
+  <Grid hover={closedAt} inert={!!store.peek} />
+  {#if store.verify && !store.peek}<aside><Verify /></aside>{/if}
+  {#if store.log}<aside class="logs"><div class="lh"><b>Activity log</b><button class="icon" aria-label="Close activity log" onclick={() => (store.log = false)}><Icon name="close" /></button></div><Log /></aside>{/if}
+  {#if store.peek}<Peek peek={store.peek} onclosed={(p) => (closedAt = p)} />{/if}
+  <Toasts />
+</main>
+
+<style>
+  header { display: flex; align-items: center; gap: 2px; height: 42px; flex: none; }
+  .where { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; margin-left: 6px; padding: 0 10px; height: 30px; border-radius: 6px; text-align: left; font-size: 14px; overflow: hidden; }
+  .where b { font-weight: 650; } .where b, .where span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .where span, .where kbd { color: var(--dim); } .where kbd { white-space: nowrap; margin: 0; }
+  .where:hover { background: var(--soft); }
+  /* Empty space for moving the window. Long titles are cut before it disappears. */
+  .grip { flex: 1 0 90px; align-self: stretch; }
+  .use { font-size: 13.5px; color: var(--dim); padding: 0 10px; height: 30px; border-radius: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; } .use:hover { background: var(--soft); color: var(--ink); } .high { color: var(--wait); font-weight: 650; }
+  .bell { position: relative; } .bell i { position: absolute; top: 0; right: -1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; font: 700 11px/16px var(--font); background: var(--accent); color: var(--accent-ink); text-align: center; }
+  main { flex: 1; min-height: 0; display: flex; position: relative; }
+  aside { width: 370px; flex: none; border-left: 1px solid var(--line); background: var(--panel); }
+  .logs { display: flex; flex-direction: column; border-top: 1px solid var(--line); } .lh { display: flex; justify-content: space-between; align-items: center; padding: 8px 8px 0 14px; }
+  @media (max-width: 820px) {
+    aside { position: absolute; inset: 0 0 0 auto; width: min(370px, 100%); z-index: 12; box-shadow: -10px 0 30px rgb(0 0 0 / .15); }
+    .where span, .where kbd { display: none; }
+  }
+</style>

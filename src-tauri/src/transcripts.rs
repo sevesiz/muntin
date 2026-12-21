@@ -1,0 +1,240 @@
+//! Reads the transcripts and the list of running sessions that Claude Code keeps on disk.
+//! Neither format is documented, so everything here treats a missing or odd value as “unknown”.
+//! What the lines mean is decided in one place: src/lib/transcript.ts.
+
+use crate::{config_dir, pty::Tabs};
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::UNIX_EPOCH;
+use tauri::State;
+
+#[derive(Clone, Serialize)]
+pub struct Meta { id: String, path: String, title: String, cwd: String, modified: u64, size: u64 }
+#[derive(Default)]
+pub struct Cache(Mutex<HashMap<PathBuf, (u64, u64, Option<Meta>)>>);
+
+fn read_range(path: &Path, from: u64, len: u64) -> std::io::Result<Vec<u8>> {
+    let mut f = File::open(path)?;
+    f.seek(SeekFrom::Start(from))?;
+    let mut buf = Vec::new();
+    f.take(len).read_to_end(&mut buf)?;
+    Ok(buf)
+}
+fn rows(bytes: &[u8]) -> impl DoubleEndedIterator<Item = Value> + '_ {
+    bytes.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice(l).ok())
+}
+fn plain(s: &str) -> Option<String> {
+    let line = s.trim().lines().next()?.trim();
+    (!line.is_empty() && !line.starts_with('<')).then(|| line.chars().take(90).collect())
+}
+
+fn meta(path: &Path, modified: u64, size: u64) -> Option<Meta> {
+    const PART: u64 = 192 * 1024;
+    let tail = read_range(path, size.saturating_sub(PART), PART).ok()?;
+    let (mut named, mut generated, mut prompt, mut cwd) = (None, None, None, None);
+    let mut scan = |v: Value| {
+        let s = |k: &str| v[k].as_str().map(str::to_owned);
+        named = named.take().or_else(|| s("customTitle"));
+        generated = generated.take().or_else(|| s("aiTitle"));
+        prompt = prompt.take().or_else(|| s("lastPrompt").as_deref().and_then(plain));
+        cwd = cwd.take().or_else(|| s("cwd"));
+    };
+    rows(&tail).rev().for_each(&mut scan);
+    if size > PART { rows(&read_range(path, 0, PART).ok()?).for_each(&mut scan) }
+    Some(Meta {
+        id: path.file_stem()?.to_string_lossy().into_owned(), path: path.to_string_lossy().into_owned(),
+        title: named.or(generated).or(prompt)?, cwd: cwd?, modified, size,
+    })
+}
+
+#[tauri::command(async)]
+pub fn list_sessions(cache: State<'_, Cache>) -> Vec<Meta> {
+    let mut out = Vec::new();
+    let mut cache = cache.0.lock().unwrap();
+    let dirs = std::fs::read_dir(config_dir().join("projects")).into_iter().flatten().flatten();
+    for file in dirs.flat_map(|d| std::fs::read_dir(d.path()).into_iter().flatten().flatten()) {
+        let path = file.path();
+        if path.extension().is_none_or(|e| e != "jsonl") { continue }
+        let Ok(m) = std::fs::metadata(&path) else { continue };
+        let modified = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+        let entry = cache.entry(path.clone()).or_insert((0, 0, None));
+        if (entry.0, entry.1) != (modified, m.len()) { *entry = (modified, m.len(), meta(&path, modified, m.len())) }
+        out.extend(entry.2.clone());
+    }
+    out.sort_by_key(|m| std::cmp::Reverse(m.modified));
+    // A session that moved to another folder has a transcript in both. The newest is the one in use.
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|m| seen.insert(m.id.clone()));
+    out
+}
+
+#[derive(Serialize)]
+pub struct Live { id: String, mb: u64, ours: bool }
+
+/// Sessions that have a process now, in Muntin or in any other terminal.
+#[tauri::command(async)]
+pub fn live_sessions(tabs: State<'_, Tabs>) -> Vec<Live> {
+    let ours = tabs.pids();
+    let known: Vec<(u32, String)> = std::fs::read_dir(config_dir().join("sessions")).into_iter().flatten().flatten()
+        .filter(|f| f.path().extension().is_some_and(|e| e == "json"))
+        .filter_map(|f| serde_json::from_slice::<Value>(&std::fs::read(f.path()).ok()?).ok())
+        .filter_map(|v| Some((v["pid"].as_u64()? as u32, v["sessionId"].as_str()?.to_owned()))).collect();
+    let pids: Vec<_> = known.iter().map(|k| sysinfo::Pid::from_u32(k.0)).collect();
+    let mut sys = sysinfo::System::new();
+    sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&pids), true, sysinfo::ProcessRefreshKind::nothing().with_memory());
+    known.into_iter().filter_map(|(pid, id)| {
+        // A left-over file can name a process id that something else uses now.
+        let p = sys.process(sysinfo::Pid::from_u32(pid)).filter(|p| p.name().to_string_lossy().to_lowercase().contains("claude"))?;
+        Some(Live { id, mb: p.memory() / 1024 / 1024, ours: ours.contains(&pid) })
+    }).collect()
+}
+
+#[tauri::command(async)]
+pub fn find_transcript(id: String) -> Option<String> {
+    uuid::Uuid::parse_str(&id).ok()?;
+    std::fs::read_dir(config_dir().join("projects")).ok()?.flatten().map(|d| d.path().join(format!("{id}.jsonl"))).find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
+}
+
+#[derive(Serialize)]
+pub struct Hit { id: String, text: String }
+
+/// The part of a transcript line that was said by you or by Claude.
+fn spoken(v: &Value) -> String {
+    if v["isMeta"] == true || !matches!(v["type"].as_str(), Some("user" | "assistant")) { return String::new() }
+    match &v["message"]["content"] {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n"),
+        _ => String::new(),
+    }
+}
+fn find_last(path: &Path, raw: &regex::bytes::Regex, exact: &regex::Regex) -> Option<String> {
+    use std::io::BufRead;
+    let mut file = std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(path).ok()?);
+    let (mut line, mut found) = (Vec::new(), None);
+    while file.read_until(b'\n', &mut line).ok()? > 0 {
+        if raw.is_match(&line) {
+            let said = serde_json::from_slice::<Value>(&line).map(|v| spoken(&v)).unwrap_or_default();
+            if let Some(m) = exact.find(&said) {
+                let from = said[..m.start()].char_indices().rev().nth(50).map_or(0, |(i, _)| i);
+                let part: String = said[from..].chars().take(170).collect();
+                found = Some(part.split_whitespace().collect::<Vec<_>>().join(" "));
+            }
+        }
+        line.clear();
+    }
+    found
+}
+
+/// Sessions where the text was said, with the last place it appears.
+#[tauri::command(async)]
+pub fn search_sessions(query: String) -> Result<Vec<Hit>, String> {
+    let exact = regex::RegexBuilder::new(&regex::escape(&query)).case_insensitive(true).build().map_err(|e| e.to_string())?;
+    // In the file, quotes and backslashes are escaped.
+    let json = serde_json::to_string(&query).map_err(|e| e.to_string())?;
+    let raw = regex::bytes::RegexBuilder::new(&regex::escape(&json[1..json.len() - 1])).case_insensitive(true).build().map_err(|e| e.to_string())?;
+    let files: Vec<_> = std::fs::read_dir(config_dir().join("projects")).into_iter().flatten().flatten()
+        .flat_map(|d| std::fs::read_dir(d.path()).into_iter().flatten().flatten()).map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "jsonl")).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let hits = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|s| for _ in 0..4 {
+        s.spawn(|| while let Some(p) = files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            if let (Some(text), Some(id)) = (find_last(p, &raw, &exact), p.file_stem()) { hits.lock().unwrap().push(Hit { id: id.to_string_lossy().into_owned(), text }) }
+        });
+    });
+    Ok(hits.into_inner().unwrap())
+}
+
+#[derive(Serialize)]
+pub struct Chunk { rows: Vec<Value>, start: u64, end: u64, bad: u32 }
+
+/// Whole lines from `from` to the end of the file, or from the last `tail` bytes when `from` is not given.
+#[tauri::command(async)]
+pub fn read_transcript(path: String, from: Option<u64>, tail: u64) -> Result<Chunk, String> {
+    let root = std::fs::canonicalize(config_dir().join("projects")).map_err(|e| e.to_string())?;
+    // A new session has no file until its first message is saved.
+    if !Path::new(&path).exists() { return Ok(Chunk { rows: vec![], start: 0, end: 0, bad: 0 }) }
+    let path = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
+    if !path.starts_with(root) { return Err("That file isn’t a Claude Code transcript.".into()) }
+    let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+    let mut start = from.filter(|f| *f <= size).unwrap_or(size.saturating_sub(tail));
+    let bytes = read_range(&path, start, size - start).map_err(|e| e.to_string())?;
+    let mut body = &bytes[..];
+    if from.is_none() && start > 0 {
+        let cut = body.iter().position(|b| *b == b'\n').map_or(body.len(), |i| i + 1);
+        start += cut as u64;
+        body = &body[cut..];
+    }
+    // A last line without a newline is still being written.
+    body = &body[..body.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1)];
+    let (mut out, mut bad) = (Vec::new(), 0);
+    for line in body.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
+        match serde_json::from_slice::<Value>(line) { Ok(v) => out.extend(slim(v)), Err(_) => bad += 1 }
+    }
+    Ok(Chunk { rows: out, start, end: start + body.len() as u64, bad })
+}
+
+/// Drops the bulk the window never shows, and keeps the links between rows.
+fn slim(mut v: Value) -> Option<Value> {
+    let kind = v["type"].as_str()?.to_owned();
+    if v["isSidechain"] == true { return None }
+    let queued = kind == "attachment" && v["attachment"]["type"] == "queued_command";
+    let wanted = matches!(kind.as_str(), "user" | "assistant" | "ai-title" | "custom-title") || queued || v["subtype"] == "compact_boundary";
+    if !wanted { return v.get("uuid").is_some().then(|| json!({ "type": "link", "uuid": v["uuid"], "parentUuid": v["parentUuid"] })) }
+    let mut keep = Map::new();
+    for k in ["type", "subtype", "uuid", "parentUuid", "timestamp", "isMeta", "isCompactSummary", "isApiErrorMessage", "origin", "aiTitle", "customTitle", "attachment", "message"] {
+        if let Some(x) = v.get_mut(k) { keep.insert(k.into(), x.take()); }
+    }
+    if let Some(m) = keep.get_mut("message") {
+        *m = json!({ "content": m["content"].take() });
+        for b in m["content"].as_array_mut().into_iter().flatten() {
+            if b["type"] == "thinking" { *b = json!({ "type": "thinking" }) }
+            if b["type"] == "tool_result" { b["content"] = result_text(&b["content"]).into() }
+        }
+    }
+    Some(Value::Object(keep))
+}
+fn result_text(c: &Value) -> String {
+    let text = match c {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a.iter().map(|b| b["text"].as_str().map_or_else(|| format!("[{}]", b["type"].as_str().unwrap_or("content")), str::to_owned)).collect::<Vec<_>>().join("\n"),
+        _ => String::new(),
+    };
+    const MAX: usize = 12_000;
+    if text.chars().count() <= MAX { return text }
+    format!("{}\n… shortened by Muntin. The terminal has the full output.", text.chars().take(MAX).collect::<String>())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn search_finds_what_was_said_and_not_tool_output() {
+        let f = std::env::temp_dir().join(format!("muntin-{}.jsonl", uuid::Uuid::new_v4()));
+        std::fs::write(&f, concat!(r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"hidden Needle"}]}}"#, "\n", r#"{"type":"assistant","message":{"content":[{"type":"text","text":"한글 the \"needle\" here"}]}}"#, "\n")).unwrap();
+        let go = |q: &str| find_last(&f, &regex::bytes::RegexBuilder::new(&regex::escape(serde_json::to_string(q).unwrap().trim_matches('"'))).case_insensitive(true).build().unwrap(), &regex::RegexBuilder::new(&regex::escape(q)).case_insensitive(true).build().unwrap());
+        assert_eq!(go("NEEDLE").unwrap(), "한글 the \"needle\" here");
+        assert_eq!(go("한글").unwrap(), "한글 the \"needle\" here");
+        assert!(go("hidden").is_none());
+        std::fs::remove_file(f).unwrap();
+    }
+    #[test]
+    fn slim_keeps_links_and_drops_bulk() {
+        let link = slim(json!({ "type": "attachment", "uuid": "a", "parentUuid": "b", "attachment": { "type": "environment", "x": 1 } })).unwrap();
+        assert_eq!(link, json!({ "type": "link", "uuid": "a", "parentUuid": "b" }));
+        assert!(slim(json!({ "type": "api-request-blob", "message": {} })).is_none());
+        assert!(slim(json!({ "type": "user", "isSidechain": true, "message": {} })).is_none());
+        let u = slim(json!({ "type": "user", "toolUseResult": "big", "message": { "content": [{ "type": "tool_result", "tool_use_id": "t", "content": [{ "type": "text", "text": "ok" }, { "type": "image" }] }] } })).unwrap();
+        assert!(u.get("toolUseResult").is_none());
+        assert_eq!(u["message"]["content"][0]["content"], "ok\n[image]");
+    }
+    #[test]
+    fn unknown_blocks_survive() {
+        let a = slim(json!({ "type": "assistant", "message": { "content": [{ "type": "hologram", "data": 7 }] } })).unwrap();
+        assert_eq!(a["message"]["content"][0], json!({ "type": "hologram", "data": 7 }));
+    }
+}

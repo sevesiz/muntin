@@ -1,0 +1,64 @@
+<!-- A pane raised over the layout. It goes back down when the pointer moves to the margin, unless text is unsent. -->
+<script lang="ts">
+  import type { Attachment } from 'svelte/attachments'
+  import { store } from '../store.svelte'
+  import { unsaved } from '../files.svelte'
+  import { cellKey, type Cell } from '../types'
+  import Changes from './Changes.svelte'
+  import Editor from './Editor.svelte'
+  import Icon from './Icon.svelte'
+  import Monitor from './Monitor.svelte'
+  import SessionMenu from './SessionMenu.svelte'
+  import SessionView from './SessionView.svelte'
+  import Status from './Status.svelte'
+  import Verify from './Verify.svelte'
+
+  let { peek, onclosed }: { peek: { cell: Cell; pinned: boolean; from?: DOMRect }; onclosed: (at: { x: number; y: number }) => void } = $props()
+  const s = $derived(peek.cell.kind === 'session' ? store.get(peek.cell.id) : undefined)
+  const title = $derived(store.title(peek.cell))
+  let entered = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  function close(e: PointerEvent | MouseEvent) { clearTimeout(timer); store.peek = null; store.verify = null; onclosed({ x: e.clientX, y: e.clientY }) }
+  function margin(e: PointerEvent) {
+    if (e.target !== e.currentTarget || !entered || timer) return
+    timer = setTimeout(() => {
+      timer = undefined
+      const { cell } = peek
+      const unsent = s ? (store.drafts[s.id] ?? '').trim() : cell.kind === 'file' && unsaved().some((b) => b.folder === cell.folder && b.path === cell.path)
+      if (!store.peek?.pinned && !unsent && !store.verify && !store.switcher && store.settings === null) close(e)
+    }, 220)
+  }
+  function inside() { entered = true; clearTimeout(timer); timer = undefined }
+  $effect(() => () => clearTimeout(timer))
+
+  const rise: Attachment<HTMLElement> = (el) => {
+    const f = peek.from
+    if (!f || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const r = el.getBoundingClientRect()
+    el.animate([{ transform: `translate(${f.left - r.left}px, ${f.top - r.top}px) scale(${f.width / r.width}, ${f.height / r.height})`, opacity: .4 }, { transform: 'none', opacity: 1 }], { duration: 190, easing: 'cubic-bezier(.2,.8,.2,1)' })
+  }
+</script>
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="back" onpointermove={margin} onclick={(e) => e.target === e.currentTarget && close(e)}>
+  {#key cellKey(peek.cell)}
+    <div class="panel" role="dialog" aria-label={title} tabindex="-1" onpointerenter={inside} {@attach rise}>
+      <div class="bar"><b>{title}</b>{#if s}<span>{s.folder}</span><Status {s} /><SessionMenu {s} />{/if}<button class="icon" aria-label="Close" onclick={close}><Icon name="close" /></button></div>
+      <div class="in">
+        <div class="view">{#if s}<SessionView {s} autofocus />{:else if peek.cell.kind === 'monitor'}<Monitor cell={peek.cell} />{:else if peek.cell.kind === 'file'}<Editor cell={peek.cell} />{:else if peek.cell.kind === 'changes'}<Changes cell={peek.cell} />{/if}</div>
+        {#if store.verify}<aside><Verify /></aside>{/if}
+      </div>
+    </div>
+  {/key}
+</div>
+
+<style>
+  .back { position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; padding: 28px; background: light-dark(rgb(255 255 255 / .45), rgb(0 0 0 / .45)); backdrop-filter: blur(7px); }
+  .panel { width: min(1040px, 100% - 60px); height: 100%; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 70px rgb(0 0 0 / .25); overflow: hidden; outline: 0; transform-origin: 0 0; }
+  .bar { display: flex; align-items: center; gap: 12px; padding: 7px 8px 7px 20px; font-size: 14.5px; flex: none; }
+  .bar b { font-weight: 680; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .bar span { color: var(--dim); flex: 1; } .bar b:nth-last-child(2) { flex: 1; } .bar > :global(.icon) { margin-left: -6px; }
+  .in { flex: 1; min-height: 0; display: flex; } .view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  aside { width: 350px; flex: none; border-left: 1px solid var(--line); }
+  @media (max-width: 760px) { .back { padding: 14px; } .panel { width: 100%; } aside { position: absolute; inset: 14px; width: auto; border: 0; } }
+</style>

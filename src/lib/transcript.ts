@@ -1,0 +1,195 @@
+/**
+ * The only place that knows what Claude Code's transcript lines mean.
+ * The format is undocumented and changes, so: unknown content is shown as it is, never dropped,
+ * and `unreadable` tells the window to fall back to the terminal.
+ */
+import type { Block, Turn } from './types'
+
+type Json = Record<string, any>
+
+/** A class instance, so Svelte leaves long conversations unproxied. Never changed after creation. */
+export class LiveTurn implements Turn {
+  id: string; role: Turn['role']; blocks: Block[]; images?: string[]
+  constructor(t: Turn) { this.id = t.id; this.role = t.role; this.blocks = t.blocks; this.images = t.images }
+}
+
+export const terminalTools = ['AskUserQuestion', 'ExitPlanMode']
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+const firstLine = (s: string) => s.trim().split('\n')[0] ?? ''
+const lines = (s: string) => (s ? s.replace(/\n$/, '').split('\n') : [])
+
+export function shortPath(path: string, folder: string) {
+  const p = path.replaceAll('\\', '/'), f = folder.replaceAll('\\', '/').replace(/\/$/, '')
+  return p.toLowerCase().startsWith(f.toLowerCase() + '/') ? p.slice(f.length + 1) : p
+}
+
+/** Lines shared at both ends stay as context, and the middle is shown as replaced. */
+export function diffLines(before: string, after: string): [' ' | '+' | '-', string][] {
+  const a = lines(before), b = lines(after)
+  let top = 0, end = 0
+  while (top < a.length && top < b.length && a[top] === b[top]) top++
+  while (end < a.length - top && end < b.length - top && a[a.length - 1 - end] === b[b.length - 1 - end]) end++
+  const same = (l: string): [' ', string] => [' ', l]
+  return [
+    ...a.slice(Math.max(0, top - 3), top).map(same),
+    ...a.slice(top, a.length - end).map((l): ['-', string] => ['-', l]),
+    ...b.slice(top, b.length - end).map((l): ['+', string] => ['+', l]),
+    ...a.slice(a.length - end, a.length - end + 3).map(same),
+  ]
+}
+
+export function toolBlock(name: string, input: Json, folder: string): Block {
+  const file = typeof input?.file_path === 'string' ? shortPath(input.file_path, folder) : ''
+  if (name === 'Edit' && file && typeof input.old_string === 'string' && typeof input.new_string === 'string')
+    return { t: 'diff', file, lines: diffLines(input.old_string, input.new_string) }
+  if (name === 'Write' && file) return { t: 'tool', name, arg: file, result: `${lines(String(input.content ?? '')).length} lines`, output: clip(String(input.content ?? ''), 12_000) }
+  const main = file || [input?.command, input?.pattern, input?.query, input?.url, input?.description, ...Object.values(input ?? {})].find((v) => typeof v === 'string' && v.trim()) || ''
+  const label = name.startsWith('mcp__') ? name.split('__').slice(1).join(' ').replaceAll('_', ' ') : name
+  return { t: 'tool', name: label, arg: clip(firstLine(main), 160), result: 'Running' }
+}
+
+/** What the user typed, or a short note for text that Claude Code added. */
+export function readPrompt(raw: string): { text: string } | { note: string } | null {
+  const text = raw.replace(/<system-reminder[^>]*>[\s\S]*?<\/system-reminder[^>]*>/g, '').replace(/<\/?pasted_content[^>]*>\n?/g, '').trim()
+  if (!text) return null
+  const tag = (n: string) => text.match(new RegExp(`<${n}>([\\s\\S]*?)</${n}>`))?.[1]?.trim()
+  if (text.startsWith('<command-name>') || text.startsWith('<command-message>')) return { text: [tag('command-name'), tag('command-args')].filter(Boolean).join(' ') }
+  if (text.startsWith('<bash-input>')) return { text: `! ${tag('bash-input') ?? ''}` }
+  if (text.startsWith('<task-notification>')) return { note: tag('summary') ?? 'A background task finished' }
+  if (/^<(local-command|bash)-(stdout|stderr)>/.test(text)) {
+    const out = text.replace(/<\/?[a-z-]+>/g, '').replace(/\x1b\[[\d;]*m/g, '').trim()
+    return out ? { note: clip(out, 600) } : null
+  }
+  if (text.startsWith('<local-command-caveat>')) return null
+  if (text.startsWith('[Request interrupted by user')) return { note: 'You stopped this reply' }
+  return { text }
+}
+
+export class Transcript {
+  turns: LiveTurn[] = []
+  title = ''
+  files = new Set<string>()
+  /** Counts messages typed by the user, so a sent message can be matched to its line here. */
+  prompts = 0
+  /** The tool that waits for a choice only the terminal shows, if any. */
+  question = ''
+  stopped = false
+  private seen = 0
+  private bad = 0
+  private parent = new Map<string, string>()
+  private home = new Map<string, string>() // line uuid -> turn id
+  private tools = new Map<string, { turn: string; at: number; name: string }>()
+
+  private folder: string
+  constructor(folder: string) { this.folder = folder }
+
+  /** Many lines but nothing to show means the format has changed. */
+  get unreadable() { return (this.seen >= 6 && !this.turns.length) || (this.bad >= 5 && this.bad > this.seen) }
+
+  feed(rows: Json[], bad = 0) {
+    this.bad += bad
+    for (const r of rows) {
+      try { this.row(r) } catch { this.bad++ }
+    }
+  }
+
+  /** Takes back a prompt that was stopped before any reply. Claude Code returns it to its own input. */
+  takeBack(): string | undefined {
+    const last = this.turns.at(-1)
+    if (last?.role !== 'user') return
+    this.turns.pop()
+    return last.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])).join('\n\n')
+  }
+
+  private put(i: number, t: Turn) { this.turns[i] = new LiveTurn(t) }
+  private push(role: Turn['role'], blocks: Block[], r: Json, images?: string[]) {
+    const id = String(r.uuid ?? `${role}-${this.turns.length}-${this.seen}`)
+    this.turns.push(new LiveTurn({ id, role, blocks, images }))
+    if (r.uuid) this.home.set(r.uuid, id)
+  }
+
+  /** After a rewind, a prompt hangs off an earlier line. What came after that line was abandoned. */
+  private rewind(r: Json) {
+    let at: string | undefined = r.parentUuid, hops = 0
+    while (at && !this.home.has(at) && hops++ < 5000) at = this.parent.get(at)
+    const i = at ? this.turns.findIndex((t) => t.id === this.home.get(at!)) : -1
+    if (i >= 0 && this.turns.slice(i + 1).some((t) => t.role !== 'note')) this.turns.length = i + 1
+  }
+
+  private row(r: Json) {
+    if (r.uuid && r.parentUuid) this.parent.set(r.uuid, r.parentUuid)
+    if (r.type === 'custom-title' || r.type === 'ai-title') { this.title = r.customTitle ?? r.aiTitle ?? this.title; return }
+    if (r.type === 'attachment') {
+      const a = r.attachment
+      if (a?.type !== 'queued_command' || a.isMeta) return
+      this.user(a.prompt, r, a.origin?.kind ?? (a.commandMode === 'task-notification' ? a.commandMode : undefined))
+      return
+    }
+    if (r.type === 'system') { if (r.subtype === 'compact_boundary') this.push('note', [{ t: 'p', text: 'Earlier messages were summarized to free up context' }], r); return }
+    if (r.type !== 'user' && r.type !== 'assistant') return
+    this.seen++
+    if (r.type === 'assistant') this.assistant(r)
+    else if (!r.isMeta && !r.isCompactSummary) this.user(r.message?.content, r, r.origin?.kind)
+  }
+
+  private user(content: unknown, r: Json, origin?: string) {
+    const parts: Json[] = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
+    const blocks: Block[] = [], images: string[] = []
+    let note = ''
+    for (const b of parts) {
+      if (b.type === 'tool_result') { this.result(b, r); continue }
+      if (b.type === 'image') { if (b.source?.type === 'base64' && /^image\/(png|jpeg|gif|webp)$/.test(b.source.media_type)) images.push(`data:${b.source.media_type};base64,${b.source.data}`); continue }
+      if (b.type !== 'text') { blocks.push(unknown(b)); continue }
+      const p = readPrompt(String(b.text ?? ''))
+      if (p && 'text' in p) blocks.push({ t: 'p', text: p.text })
+      else if (p) note = p.note
+    }
+    if (note.startsWith('You stopped')) this.stopped = true
+    if (origin && origin !== 'human' && blocks.length) { note ||= 'Message from another session'; blocks.length = 0 }
+    if (blocks.length || images.length) {
+      this.rewind(r)
+      this.stopped = false
+      this.prompts++
+      this.push('user', blocks, r, images)
+    } else if (note) this.push('note', [{ t: 'p', text: note }], r)
+  }
+
+  private result(b: Json, r: Json) {
+    const tool = this.tools.get(b.tool_use_id)
+    if (!tool) return
+    if (r.uuid) this.home.set(r.uuid, tool.turn)
+    if (terminalTools.includes(tool.name)) this.question = ''
+    const i = this.turns.findIndex((t) => t.id === tool.turn)
+    const turn = this.turns[i], was = turn?.blocks[tool.at]
+    if (!turn || !was) return
+    const output = String(b.content ?? '').replace(/\x1b\[[\d;]*m/g, '').trim()
+    let now: Block = was
+    if (was.t === 'tool') {
+      const n = lines(output).length
+      now = was.name === 'Write' && !b.is_error ? was : { ...was, result: b.is_error ? 'Failed' : n > 1 ? `${n} lines` : n ? 'Done' : 'No output', output: output || undefined }
+    } else if (was.t === 'diff' && b.is_error) now = { ...was, failed: clip(output, 400) }
+    this.put(i, { ...turn, blocks: turn.blocks.with(tool.at, now) })
+  }
+
+  private assistant(r: Json) {
+    const content: Json[] = Array.isArray(r.message?.content) ? r.message.content : typeof r.message?.content === 'string' ? [{ type: 'text', text: r.message.content }] : []
+    let last = this.turns.at(-1)
+    for (const b of content) {
+      if (b.type === 'thinking' || b.type === 'redacted_thinking' || (b.type === 'text' && !b.text?.trim())) continue
+      if (last?.role !== 'claude') { this.push('claude', [], r); last = this.turns.at(-1)! }
+      let block: Block
+      if (b.type === 'text') block = { t: 'p', text: b.text }
+      else if (b.type === 'tool_use') {
+        block = toolBlock(String(b.name), b.input ?? {}, this.folder)
+        this.tools.set(b.id, { turn: last.id, at: last.blocks.length, name: b.name })
+        if (terminalTools.includes(b.name)) this.question = b.name
+        if (['Edit', 'Write', 'NotebookEdit'].includes(b.name)) this.files.add(shortPath(String(b.input?.file_path ?? b.input?.notebook_path ?? ''), this.folder))
+      } else block = unknown(b)
+      this.put(this.turns.length - 1, { ...last, blocks: [...last.blocks, block] })
+      last = this.turns.at(-1)!
+    }
+    if (last && r.uuid) this.home.set(r.uuid, last.id)
+  }
+}
+
+const unknown = (b: Json): Block => ({ t: 'unknown', kind: String(b.type ?? 'content'), text: clip(JSON.stringify(b, null, 2), 4000) })
