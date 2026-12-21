@@ -13,8 +13,18 @@ const TESTED: &str = "2.1.354";
 
 pub fn claude_exe() -> Option<PathBuf> {
     let name = if cfg!(windows) { "claude.exe" } else { "claude" };
-    let on_path = std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(name)).find(|f| f.is_file()));
-    on_path.or_else(|| std::env::home_dir().map(|h| h.join(".local/bin").join(name)).filter(|f| f.is_file()))
+    // npm puts only a script on PATH, next to the package that holds the real program.
+    let npm = Path::new("node_modules/@anthropic-ai/claude-code/bin").join(name);
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    // Installers add these to PATH, but a program that is already running doesn't see that.
+    dirs.extend(std::env::home_dir().map(|h| h.join(".local/bin")));
+    dirs.extend(std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Microsoft/WinGet/Links")));
+    dirs.extend(std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("npm")));
+    find_claude(&dirs, name, &npm)
+}
+
+fn find_claude(dirs: &[PathBuf], name: &str, npm: &Path) -> Option<PathBuf> {
+    dirs.iter().filter(|d| d.is_absolute()).flat_map(|d| [d.join(name), d.join(npm)]).find(|f| f.is_file())
 }
 
 /// Windows would otherwise flash a console window for each helper process.
@@ -51,6 +61,26 @@ fn app_info() -> AppInfo {
     AppInfo { os_build: sysinfo::System::kernel_version().and_then(|v| v.rsplit('.').next()?.parse().ok()).unwrap_or(0), claude_version, tested: TESTED, folder: start_folder().map(|p| p.to_string_lossy().into_owned()) }
 }
 
+/// Whether Claude Code has a sign-in. None when it can't tell, for example in an older version.
+#[tauri::command(async)]
+fn signed_in() -> Option<bool> {
+    let out = quiet(std::process::Command::new(claude_exe()?).args(["auth", "status"])).output().ok()?;
+    serde_json::from_slice::<serde_json::Value>(&out.stdout).ok()?.get("loggedIn")?.as_bool()
+}
+
+/// Runs Anthropic's installer in its own window, so its output and errors stay readable.
+#[tauri::command(async)]
+fn install_claude() -> Result<(), String> {
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NoExit", "-Command", "irm https://claude.ai/install.ps1 | iex"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x10); // CREATE_NEW_CONSOLE
+    }
+    cmd.spawn().map(drop).map_err(|e| e.to_string())
+}
+
 /// Saves a pasted image, so its path can go in the message.
 #[tauri::command(async)]
 fn save_image(request: tauri::ipc::Request<'_>) -> Result<String, String> {
@@ -85,7 +115,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            app_info, save_image,
+            app_info, signed_in, install_claude, save_image,
             transcripts::list_sessions, transcripts::live_sessions, transcripts::read_transcript, transcripts::find_transcript, transcripts::search_sessions,
             files::list_files, files::read_file, files::write_file, files::file_modified, files::git_changes, files::run_command,
             pty::open_tab, pty::write_tab, pty::resize_tab, pty::close_tab, hook::answer_permission
@@ -101,3 +131,20 @@ pub fn config_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(".claude"))
 }
 pub fn is_dir(p: &str) -> bool { Path::new(p).is_dir() }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_npm_install_is_found_beside_its_script() {
+        let d = std::env::temp_dir().join(format!("muntin-{}", uuid::Uuid::new_v4()));
+        let npm = Path::new("node_modules/@anthropic-ai/claude-code/bin/claude.exe");
+        std::fs::create_dir_all(d.join(npm).parent().unwrap()).unwrap();
+        std::fs::write(d.join("claude.cmd"), "").unwrap();
+        assert_eq!(find_claude(&[d.clone()], "claude.exe", npm), None);
+        std::fs::write(d.join(npm), "").unwrap();
+        assert_eq!(find_claude(&["relative".into(), d.clone()], "claude.exe", npm), Some(d.join(npm)));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}

@@ -128,8 +128,11 @@ function visible() {
 
 // Running
 
+const checkSignIn = async () => { if (!about.missing) about.signedOut = (await invoke<boolean | null>('signed_in')) === false }
+
 async function start(s: Session, o: { prompt?: string; copyOf?: string } = {}) {
   if (tabs[s.id]) return
+  if (about.missing) { s.queued = []; if (o.prompt && !s.source) store.drafts[s.id] = o.prompt; return fail(s.id, 'Install Claude Code first. Your message is still in the box.') }
   const live = await refreshLive()
   if (!o.copyOf && live.has(s.id)) return fail(s.id, 'This session is open in another terminal. Continue in a copy, or close it there first.')
   rest()
@@ -149,6 +152,7 @@ async function start(s: Session, o: { prompt?: string; copyOf?: string } = {}) {
       cwd: s.folder, prompt: o.prompt, fork: !!o.copyOf, resume: o.copyOf ?? (s.fresh ? undefined : s.id), sessionId: s.fresh ? s.id : undefined, verify: v && { claudeMd: v.claudeMd, memory: v.memory },
     } })
   } catch (e) { delete tabs[s.id]; dropTerminal(tab); s.run = 'off'; s.awake = false; s.status = 'idle'; s.queued = []; return fail(s.id, e) }
+  if (about.signedOut) return needTerminal(s, 'Sign in to Claude Code here to start')
   // No SessionStart hook means that Claude Code is asking something first, such as whether to trust the folder.
   setTimeout(() => { const now = sessionOf(tab); if (now?.run === 'starting') needTerminal(now, 'Claude Code is asking something before it starts') }, 9000)
 }
@@ -219,6 +223,13 @@ const driver: Driver = {
   },
   sleep(id) { const tab = tabs[id]; if (tab) void invoke('close_tab', { tab }) },
   stop(id) { const tab = tabs[id]; if (tab) void invoke('write_tab', { tab, data: '\x1b' }) },
+  signIn(id) {
+    const s = store.get(id)
+    if (!s) return
+    if (tabs[id] && s.run === 'ready') void type(s, '/login').catch((e) => fail(id, e))
+    else { waiting.set(id, '/login'); store.raw[id] = true; void start(s) }
+  },
+  install() { void invoke('install_claude').catch((e) => fail(undefined, e)) },
   terminal(id) {
     const s = store.get(id)
     if (!s) return
@@ -296,7 +307,7 @@ function onHook(tab: string, e: Hook, request?: string) {
   }
   if (!e.hook_event_name && e.version) return onStatus(s, e)
   switch (e.hook_event_name) {
-    case 'UserPromptSubmit': s.status = 'running'; s.modified = Date.now(); break
+    case 'UserPromptSubmit': s.signedOut = false; s.status = 'running'; s.modified = Date.now(); break
     case 'PermissionRequest':
       if (terminalTools.includes(e.tool_name) || !request) { needTerminal(s, e.tool_name === 'ExitPlanMode' ? 'Claude’s plan is ready for you to approve' : 'Claude has a question for you'); break }
       {
@@ -308,15 +319,18 @@ function onHook(tab: string, e: Hook, request?: string) {
       break
     case 'Interrupt': s.status = 'idle'; s.ask = undefined; void unsend(s); break
     case 'Stop':
+      about.signedOut = false
       s.status = 'idle'
       s.ask = undefined
       store.notify('reply', String(e.last_assistant_message ?? '').replaceAll(/[*`#]/g, '').trim().slice(0, 240), s.id)
       break
     case 'StopFailure':
       s.status = 'idle'
+      if (e.error === 'authentication_failed') s.signedOut = about.signedOut = true
       store.notify(e.error === 'rate_limit' ? 'limit' : 'failed', String(e.last_assistant_message ?? e.error ?? 'The reply stopped with an error.').slice(0, 240), s.id)
       break
     case 'Notification':
+      if (e.notification_type === 'auth_success') { about.signedOut = false; if (s.run === 'ready') store.raw[s.id] = false; break }
       if ((e.notification_type === 'permission_prompt' && !s.ask) || String(e.notification_type).startsWith('elicitation_') && String(e.notification_type).endsWith('dialog')) needTerminal(s, String(e.message ?? 'Claude Code needs a choice'))
       break
   }
@@ -392,7 +406,18 @@ export async function connect() {
     about.version = i.claudeVersion ?? ''
     about.tested = i.tested
     about.build = i.osBuild
-    if (!i.claudeVersion) fail(undefined, 'Claude Code wasn’t found. Install it, then restart Muntin.')
+    about.missing = !i.claudeVersion
+    void checkSignIn()
+    if (about.missing) {
+      const timer = setInterval(async () => {
+        const v = (await invoke<{ claudeVersion?: string }>('app_info')).claudeVersion
+        if (!v || !about.missing) return
+        clearInterval(timer)
+        about.version = v
+        about.missing = false
+        void checkSignIn()
+      }, 3000)
+    }
     if (i.folder) store.openMany([blankIn(i.folder)], false)
   })
   $effect.root(() => {

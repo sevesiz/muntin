@@ -33,6 +33,8 @@ export type Session = {
   ask?: { request: string; blocks: Block[]; rules?: unknown }
   /** Why messages can't be sent: the terminal is waiting for a choice. */
   blocked?: string
+  /** The last message failed because Claude Code is signed out. */
+  signedOut?: boolean
   unreadable?: boolean
   /** The transcript has been read at least once. */
   loaded?: boolean
@@ -46,6 +48,8 @@ export type Driver = {
   verify(id: string, draft: VerifyDraft): void
   sleep(id: string): void
   stop(id: string): void
+  signIn(id: string): void
+  install(): void
   terminal(id: string): void
   copy(id: string): void
   earlier(id: string): void

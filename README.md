@@ -32,6 +32,8 @@ You need Windows 10 or 11 and [Claude Code](https://code.claude.com/docs) as `cl
 1. Download the setup file from [Releases](https://github.com/sevesiz/muntin/releases) and run it. It installs for your account only, without administrator rights.
 2. Type `mtn` in Explorer's address bar to start a session in the folder you're viewing, or open Muntin from the Start menu.
 
+If Claude Code isn't installed, Muntin offers to run Anthropic's installer. If you're signed out, it opens the sign-in screen. Your account details stay with Claude Code: Muntin only asks whether you're signed in.
+
 The setup file isn't code-signed, so Windows SmartScreen may warn you. To check that GitHub built it from this repository, run `gh attestation verify <file> --repo sevesiz/muntin`.
 
 ## Privacy

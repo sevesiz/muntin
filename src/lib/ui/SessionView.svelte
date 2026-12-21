@@ -1,13 +1,14 @@
 <script lang="ts">
-  import { store } from '../store.svelte'
+  import { about, store } from '../store.svelte'
   import { stick } from '../stick.svelte'
-  import type { Session } from '../types'
+  import { turnText, type Session } from '../types'
   import Blocks from './Blocks.svelte'
   import Composer from './Composer.svelte'
   import Raw from './Raw.svelte'
   import Status from './Status.svelte'
   import TurnActions from './TurnActions.svelte'
   let { s, dense = false, autofocus = false }: { s: Session; dense?: boolean; autofocus?: boolean } = $props()
+  const last = $derived(s.turns.findLast((t) => t.role === 'user'))
   /** Pasted images reach Claude as files. Show that there was an image, not where it was saved. */
   const images = /^.*[\\/]muntin-images[\\/][\w-]+\.\w+$/gm
 </script>
@@ -45,7 +46,9 @@
   </div>
   <div class={['foot', { dense }]}>
     {#if s.run === 'elsewhere'}<div class="other"><span>This session is open in another terminal. New messages appear here as they’re saved.</span><button class="btn" onclick={() => store.driver?.copy(s.id)}>Continue in a copy</button></div>
-    {:else}<Composer session={s.id} {autofocus} />{/if}
+    {:else}
+      {#if s.signedOut}<div class="other out"><span>{about.signedOut ? 'Claude Code is signed out, so your message wasn’t answered.' : 'You’re signed in again.'}</span><span class="acts">{#if about.signedOut}<button class="btn go" onclick={() => store.driver?.signIn(s.id)}>Sign in</button>{/if}{#if last}<button class="btn" onclick={() => store.driver?.send(s.id, turnText(last), [])}>Send again</button>{/if}</span></div>{/if}
+      <Composer session={s.id} {autofocus} />{/if}
   </div>
 {/if}
 
@@ -62,6 +65,7 @@
   .more { display: block; margin: 0 auto 24px; }
   .sent { opacity: .6; }
   .other { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 10px 14px; border-radius: calc(var(--r) + 4px); background: var(--soft); font-size: 14px; color: var(--dim); } .other span { flex: 1 1 240px; }
+  .out { margin-bottom: 8px; } .out > :first-child { flex: 1 1 260px; } .acts { display: flex; gap: 8px; }
   .busy { margin-top: 18px; }
   .foot { width: 100%; max-width: 740px; margin: 0 auto; padding: 0 20px 18px; }
   .dense { font-size: calc(var(--text, 16px) - 1px); }

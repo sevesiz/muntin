@@ -6,6 +6,7 @@
   import Log from './lib/ui/Log.svelte'
   import Grid from './lib/ui/Grid.svelte'
   import Peek from './lib/ui/Peek.svelte'
+  import Setup from './lib/ui/Setup.svelte'
   import SessionMenu from './lib/ui/SessionMenu.svelte'
   import Toasts from './lib/ui/Toasts.svelte'
   import Verify from './lib/ui/Verify.svelte'
@@ -27,6 +28,7 @@
   <button class="icon" aria-label="Settings" title="Settings" onclick={() => (store.settings = '')}><Icon name="gear" /></button>
   <WindowButtons />
 </header>
+<Setup />
 
 <main>
   <Grid hover={closedAt} inert={!!store.peek} />

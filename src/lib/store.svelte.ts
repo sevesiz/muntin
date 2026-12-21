@@ -16,7 +16,7 @@ export const layouts = {
   '3x3': { label: '3 × 3', tree: grid(9) },
   '4x4': { label: '4 × 4', tree: grid(16) },
 } satisfies Record<string, { label: string; tree: Tree }>
-export const about = $state({ version: '', tested: '', build: 0 })
+export const about = $state({ version: '', tested: '', build: 0, missing: false, signedOut: false })
 export type LayoutName = keyof typeof layouts
 const session = (id: string): Cell => ({ kind: 'session', id })
 
