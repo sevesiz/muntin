@@ -28,7 +28,8 @@ jobs:
           $exe = (Get-Item $key).GetValue('')
           if (-not (Test-Path $exe)) { throw "mtn was registered as '$exe', which does not exist" }
           # Started by name, the way Explorer's address bar does it.
-          $app = Start-Process mtn -WorkingDirectory $env:RUNNER_TEMP -PassThru
+          $info = [Diagnostics.ProcessStartInfo]@{ FileName = 'mtn'; WorkingDirectory = $env:RUNNER_TEMP; UseShellExecute = $true }
+          $app = [Diagnostics.Process]::Start($info)
           Start-Sleep 8
           $app.Refresh()
           if ($app.HasExited -or $app.MainWindowTitle -ne 'Muntin') { throw "Muntin did not open: exited=$($app.HasExited) title='$($app.MainWindowTitle)'" }
