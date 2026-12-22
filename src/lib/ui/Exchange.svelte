@@ -40,7 +40,7 @@
   <section bind:this={el} class="open" data-exchange={e.id}>
     {#if e.ask}
       <div class="you">
-        <div class="who"><b>You</b><span>{clock(e.ask.at)}</span></div>
+        <div class="who"><b>You</b><span>{clock(e.ask.at)}</span>{#if s.status === 'idle' && !s.parent && s.run !== 'elsewhere'}<button class="rewind" onclick={() => (store.menu = { id: s.id, what: 'rewind', turn: e.id })}>Rewind to here</button>{/if}</div>
         <div class={['said', { cut: long && !whole }]}><Said turn={e.ask} /></div>
         {#if long}<button class="all" onclick={() => (whole = !whole)}>{whole ? 'Show less' : 'Show all of it'}</button>{/if}
       </div>
@@ -66,6 +66,7 @@
   .open:global(.found) .you { animation: found 1.4s ease-out; } @keyframes found { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } }
   .you { margin: 0 0 16px clamp(0px, 9%, 64px); padding: 10px 16px 13px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 11%, var(--bg)); }
   .who { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--dim); } .who b { font-weight: 680; } .you .who b { color: var(--accent); }
+  .rewind { margin-left: auto; opacity: 0; transition: opacity .12s; } .you:hover .rewind, .rewind:focus-visible { opacity: 1; } .rewind:hover { color: var(--ink); text-decoration: underline; }
   .claude { margin-bottom: 6px; } .claude b { color: var(--ink); }
   .said { font-weight: 520; line-height: 1.55; } .cut { max-height: 15em; overflow: hidden; mask-image: linear-gradient(#000 75%, transparent); }
   .all { margin-top: 4px; font-size: 13.5px; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; } .all:hover { color: var(--ink); }

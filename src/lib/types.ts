@@ -1,3 +1,5 @@
+import type { Screen } from './menus'
+
 export type Block =
   | { t: 'p'; text: string }
   | { t: 'list'; items: string[] }
@@ -109,6 +111,19 @@ export type Driver = {
   sleep(id: string): void
   stop(id: string): void
   signIn(id: string): void
+  /** Opens one of Claude Code's menus out of sight and reads it. Rejects with the reason when it can't. */
+  openMenu(id: string, command: string): Promise<Screen>
+  /** Reads the open menu again. Null when it has closed. */
+  look(id: string): Screen | null
+  /** Moves to a line and presses Enter. */
+  choose(id: string, line: string): Promise<Screen | null>
+  menuBack(id: string): Promise<Screen | null>
+  closeMenu(id: string): Promise<void>
+  /** Hands the open menu to the terminal. */
+  showMenu(id: string): void
+  /** Opens the rewind menu at a message. */
+  rewindTo(id: string, turn: string): Promise<Screen & { kind: 'options' }>
+  rewind(id: string, turn: string, option: string): Promise<void>
   install(): void
   terminal(id: string): void
   copy(id: string): void

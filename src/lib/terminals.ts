@@ -56,9 +56,28 @@ export function glance(tab: string): { mode?: string; canBack: boolean; ready: b
   const name = (mode?.[1] ?? mode?.[2] ?? '').toLowerCase()
   return { mode: name === 'accept edits' ? 'acceptEdits' : name || undefined, canBack: l.some((x) => /ctrl\+b to run in background/i.test(x)), ready: at >= 0 && l.slice(at + 1).some((x) => x.startsWith('❯')) && !asking(tab) }
 }
+/** The menu on show, from its top border down. Empty when there is none. */
+export function menuLines(tab: string): string[] {
+  const b = all.get(tab)?.term.buffer.active, out: string[] = []
+  if (!b || !asking(tab)) return out
+  for (let i = b.length - 1; i >= Math.max(0, b.length - 160); i--) {
+    const l = b.getLine(i)?.translateToString(true) ?? ''
+    out.unshift(l)
+    // A resumed session draws the border with another character.
+    if (/^[▔─]{10}/.test(l)) return out
+  }
+  return []
+}
+/** Claude Code says that it is at work. */
+export const busyNow = (tab: string) => foot(tab, 14).some((l) => /esc to (interrupt|cancel)/i.test(l))
+/** What stands in Claude Code's own message box. */
+export function typed(tab: string): string {
+  const l = foot(tab, 40), at = l.findIndex((x) => /^─{10}/.test(x)), top = l.findIndex((x, i) => i > at && /^─{10}/.test(x))
+  return at < 0 || top < 0 ? '' : l.slice(at + 1, top).reverse().join('\n').replace(/^[❯!]\s*/, '').trim()
+}
 /** Claude Code shows a menu or a question, so anything typed now would answer it. Its last lines say which keys do that. */
 export function asking(tab: string): boolean {
-  return foot(tab, 2).some((l) => /\b(enter to (confirm|select)|esc to (cancel|exit|close|go back))\b/i.test(l))
+  return foot(tab, 2).some((l) => /\b(enter to (confirm|select)|esc to (cancel|exit|close|go back|reject|skip|dismiss))\b/i.test(l))
 }
 /** Claude Code draws for a dark terminal by default, so terminals use a theme's dark colours in light mode too. */
 export function paintTerminal(tab: string, background: string, foreground: string) {
