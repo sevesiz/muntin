@@ -180,7 +180,7 @@ export type Cell =
   | FileCell | ChangesCell
 
 export type NoticeKind = 'needs' | 'reply' | 'done' | 'failed' | 'conflict' | 'limit' | 'note'
-export type Notice = { id: string; kind: NoticeKind; session?: string; text: string; at: Date; read: boolean }
+export type Notice = { id: string; kind: NoticeKind; session?: string; /** The permission request that it is about. */ request?: string; text: string; at: Date; read: boolean }
 
 export const noticeLabel: Record<NoticeKind, string> = {
   needs: 'Needs your approval', reply: 'New reply', done: 'Task finished',

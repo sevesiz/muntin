@@ -16,6 +16,7 @@ import { runTool } from './tools'
 import { pointed, readMenu, standsFor, type Screen } from './menus'
 import { keystrokes, marked, plain, saidIn } from './pastes'
 import { blankCodex, codex, connectCodex, perSession, working } from './codex.svelte'
+import { clashes, edits, fileKey } from './clash'
 import { arrived, type Await } from './sent'
 import { backFromUpdate, connectSettings, connectUpdates, saveNow } from './desktop.svelte'
 import { readPrompt, toolBlock, Transcript } from './transcript'
@@ -500,8 +501,10 @@ async function deliver(s: Session, text: string, now = false) {
   return start(s)
 }
 
-function blankIn(folder: string) {
-  const s = { ...blank(crypto.randomUUID(), folder, 'New session'), fresh: true }
+/** It exists only here: nothing was sent, so Claude Code doesn't know it. */
+const unwritten = (id: string) => !!store.get(id)?.fresh && !tabOf(id)
+function blankIn(folder: string, id: string = crypto.randomUUID()) {
+  const s = { ...blank(id, folder, 'New session'), fresh: true }
   store.sessions.unshift(s)
   return s.id
 }
@@ -698,8 +701,8 @@ function describe(e: Hook, s: Session): { blocks: Block[]; line: string } {
   if (name === 'AskUserQuestion' && Array.isArray(input.questions)) return { line: String(input.questions[0]?.question ?? 'Claude has a question for you'), blocks: [{ t: 'question', questions: input.questions }] }
   if (name === 'ExitPlanMode') return { line: 'Claude’s plan is ready for you to approve', blocks: [{ t: 'plan', text: String(input.plan ?? ''), auto: autoSeen }] }
   if (name === 'Bash' || name === 'PowerShell') return { line: String(input.command), blocks: [{ t: 'ask', command: String(input.command), reason: input.description ?? `Runs in ${s.folder}`, noAlways: rule }] }
-  if (shown.t === 'diff') return { line: `Edit ${shown.file}`, blocks: [shown, { t: 'ask', command: `Edit ${shown.file}`, reason: `In ${s.folder}`, noAlways: rule }] }
-  if (name === 'Write' && shown.t === 'tool') return { line: `Write ${shown.arg}`, blocks: [{ t: 'code', lang: shown.arg, text: String(input.content ?? '') }, { t: 'ask', command: `Write ${shown.arg}`, reason: `In ${s.folder}`, noAlways: rule }] }
+  if (shown.t === 'diff') return { line: `Edit ${shown.file}`, blocks: [shown, { t: 'ask', command: `Edit ${shown.file}`, reason: `In ${s.folder}${alsoChanged(s, input.file_path)}`, noAlways: rule }] }
+  if (name === 'Write' && shown.t === 'tool') return { line: `Write ${shown.arg}`, blocks: [{ t: 'code', lang: shown.arg, text: String(input.content ?? '') }, { t: 'ask', command: `Write ${shown.arg}`, reason: `In ${s.folder}${alsoChanged(s, input.file_path)}`, noAlways: rule }] }
   return { line: name, blocks: [{ t: 'ask', command: `${name}\n${JSON.stringify(input, null, 2)}`, reason: `In ${s.folder}`, noAlways: rule }] }
 }
 
@@ -710,6 +713,20 @@ function settle(s: Session, request: string) {
   s.ask = s.asks?.shift()
   s.askedAt = Date.now()
   if (!s.ask) s.status = s.under ?? 'running'
+}
+
+/** Sessions that are open, each with what its agents did. */
+const editors = () => [...store.sessions.filter((s) => s.awake), ...store.agents.filter((a) => store.get(a.parent!)?.awake).map((a) => ({ id: a.parent!, folder: a.folder, turns: a.turns }))]
+const told = new Set<string>()
+function watchFiles() {
+  // An edit is in the transcript before it is allowed.
+  for (const c of clashes(editors().filter((e) => !store.get(e.id)?.ask), Date.now(), told)) store.notify('conflict', `${c.path} was also changed by “${store.get(c.other)?.title}” in the last minutes.`, c.id, true)
+}
+/** Another open session that changed this file a short time ago. */
+function alsoChanged(s: Session, path: unknown): string {
+  if (typeof path !== 'string') return ''
+  const key = fileKey(s.folder, path), other = editors().find((e) => e.id !== s.id && edits(e, Date.now() - 20 * 60_000).has(key))
+  return other ? `. “${store.get(other.id)?.title}” changed this file in the last minutes` : ''
 }
 
 /** Says which agent asks. Its request can arrive before the list of agents has it. */
@@ -768,7 +785,7 @@ function onHook(tab: string, e: Hook, request?: string, old = false) {
         else { s.under = s.status; s.ask = a; s.askedAt = Date.now(); s.status = 'waiting' }
         if (e.agent_id) void nameAgent(s, request, String(e.agent_id), String(e.agent_type ?? 'agent'))
         // Still open, so it is worth saying again.
-        store.notify('needs', d.line.split('\n')[0]!, s.id)
+        store.notify('needs', d.line.split('\n')[0]!, s.id, false, request)
       }
       break
     // Requests that this ends close themselves. An agent's request stays open.
@@ -829,6 +846,8 @@ const lastTime = (): string[] => [...(localStorage.getItem(PLACE) ?? '').matchAl
 function restore() {
   try {
     const p = JSON.parse(localStorage.getItem(PLACE) ?? '{}')
+    // New sessions with a message that wasn't sent yet.
+    for (const f of Array.isArray(p.fresh) ? p.fresh : []) if (typeof f?.id === 'string' && typeof f.folder === 'string' && !store.get(f.id)) f.agent === 'codex' ? store.codex.on && blankCodex(f.folder, f.id) : blankIn(f.folder, f.id)
     // Before there were tabs, the one layout was saved by itself.
     const tabs = (Array.isArray(p.tabs) ? p.tabs : [p]).flatMap((t: Partial<WorkTab>) => (validTree(t?.tree) ? [{
       id: typeof t.id === 'string' ? t.id : crypto.randomUUID(), name: typeof t.name === 'string' ? t.name : '', tree: t.tree, at: Number(t.at) || 0,
@@ -896,7 +915,7 @@ export async function connect() {
   const folder = (await invoke<string | null>('start_folder').catch(() => null)) ?? undefined
   const back = backFromUpdate()
   if (prefs.launch === 'choose' && !back) store.start = { folder }
-  connectUpdates(() => cutOff(), () => unsaved().length > 0 || store.sessions.some((s) => s.fresh && !!store.drafts[s.id]?.trim()),
+  connectUpdates(() => cutOff(), () => unsaved().map((b) => ({ folder: b.folder, path: b.path })),
     () => store.sessions.filter((s) => tabs[s.id] && !s.fresh && !s.agent).map((s) => s.id))
   await refreshList().catch((e) => fail(undefined, e))
   await refreshLive().catch(() => {})
@@ -928,8 +947,9 @@ export async function connect() {
   })
   $effect.root(() => {
     $effect(() => {
-      const tabs = store.allTabs().map((t) => ({ ...t, cells: t.cells.map((c) => (c?.kind === 'session' && store.get(c.id)?.fresh && !tabOf(c.id) ? null : c)) }))
-      place = { tabs, tab: store.tab, drafts: Object.fromEntries(Object.entries(store.drafts).filter(([, d]) => d)), pasted: Object.fromEntries(Object.entries(store.pasted).filter(([id]) => store.drafts[id]?.includes('[Pasted text #'))) }
+      const tabs = store.allTabs().map((t) => ({ ...t, cells: t.cells.map((c) => (c?.kind === 'session' && unwritten(c.id) && !store.drafts[c.id]?.trim() ? null : c)) }))
+      const fresh = store.sessions.filter((s) => unwritten(s.id) && store.drafts[s.id]?.trim()).map((s) => ({ id: s.id, folder: s.folder, agent: s.agent }))
+      place = { tabs, fresh, tab: store.tab, drafts: Object.fromEntries(Object.entries(store.drafts).filter(([, d]) => d)), pasted: Object.fromEntries(Object.entries(store.pasted).filter(([id]) => store.drafts[id]?.includes('[Pasted text #'))) }
       clearTimeout(saving)
       saving = setTimeout(savePlace, 300)
     })
@@ -944,6 +964,7 @@ export async function connect() {
   let turn = 0
   every(1500, async () => { if (turn++ % 6 === 0 || store.sessions.some((s) => tabs[s.id] && (s.status !== 'idle' || s.restart)) || store.agents.some((a) => a.status === 'running')) await refreshAgents() })
   every(5000, () => adopt(false))
+  every(3000, async () => watchFiles())
   every(60_000, async () => forget())
   every(4000, refreshLive)
   every(10_000, refreshList)

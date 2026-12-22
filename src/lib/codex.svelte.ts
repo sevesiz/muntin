@@ -281,7 +281,7 @@ function request(m: Json) {
   const a: Ask = { request: key, blocks }
   if (s.ask) s.asks = [...(s.asks ?? []), a]
   else Object.assign(s, { ask: a, askedAt: Date.now(), status: 'waiting' })
-  store.notify('needs', first.split('\n')[0]!, s.id)
+  store.notify('needs', first.split('\n')[0]!, s.id, false, key)
 }
 function settle(s: Session, key: string) {
   requests.delete(key)
@@ -455,8 +455,8 @@ export const codex: Pick<Driver, (typeof perSession)[number]> = {
 }
 
 /** A new session that exists only here until its first message. */
-export function blankCodex(folder: string): string {
-  const s = { ...make(crypto.randomUUID(), folder, 'New session'), fresh: true }
+export function blankCodex(folder: string, id: string = crypto.randomUUID()): string {
+  const s = { ...make(id, folder, 'New session'), fresh: true }
   store.sessions.unshift(s)
   return s.id
 }

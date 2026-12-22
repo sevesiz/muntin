@@ -64,7 +64,7 @@
       {:else}
         <button class="name" aria-current={t.id === store.tab} title="Double-click to name this tab" onclick={() => store.goTab(t.id)} ondblclick={() => (editing = t.id)} onauxclick={(e) => { if (e.button === 1) store.closeTab(t.id) }}>
           {#if wait}<i class="dot wait" role="img" aria-label="Needs you"></i>{:else if list.some((s) => s.status === 'running')}<Panes />{:else if fresh}<i class="dot" role="img" aria-label="Something new"></i>{/if}<span>{store.tabTitle(t)}</span></button>
-        {#if store.tabs.length > 1}<button class="shut" aria-label="Close tab {store.tabTitle(t)}" title="Close tab. Its sessions keep running." onclick={() => store.closeTab(t.id)}><Icon name="close" /></button>{/if}
+        {#if store.tabs.length > 1}<button class="shut" aria-label="Close tab {store.tabTitle(t)}" title="Close tab. Its sessions keep running, and Ctrl Shift T brings it back." onclick={() => store.closeTab(t.id)}><Icon name="close" /></button>{/if}
       {/if}
     </div>
   {/each}
