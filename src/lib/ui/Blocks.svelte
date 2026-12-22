@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { named } from '../paths'
   import { store } from '../store.svelte'
+  import FileName from './FileName.svelte'
   import { source, type Block } from '../types'
   import Markdown from './Markdown.svelte'
   import Plan from './Plan.svelte'
@@ -10,9 +12,11 @@
   const count = (b: Extract<Block, { t: 'diff' }>, k: string) => b.lines.filter((l) => l[0] === k).length
 </script>
 
+{#snippet arg(b: Extract<Block, { t: 'tool' }>)}{const n = $derived(folder && ['Read', 'Write', 'Edit', 'NotebookEdit'].includes(b.name) ? named(b.arg) : undefined)}{#if n}<FileName {...n} text={b.arg} folder={folder!} />{:else}{b.arg}{/if}{/snippet}
+
 {#each blocks as b}
   {#if b.t === 'p' || b.t === 'list' || b.t === 'table' || b.t === 'code'}
-    <Markdown text={source(b)} />
+    <Markdown text={source(b)} {folder} seen={store.get(session)?.files} />
   {:else if b.t === 'diff'}
     <figure>
       <figcaption>{#if folder}<button class="file" title="Edit this file" onclick={() => store.openFile(folder, b.file)}>{b.file}</button>{:else}<span class="file">{b.file}</span>{/if}{#if note}<span>{note}</span>{/if}<span class="n"><i class="add">+{count(b, '+')}</i> <i class="del">−{count(b, '-')}</i></span></figcaption>
@@ -21,9 +25,9 @@
     </figure>
   {:else if b.t === 'tool'}
     {#if b.output}
-      <details class="tool"><summary><b>{b.name}</b> <span class="arg">{b.arg}</span> <span class="res">{b.result}</span></summary><pre class="scroll">{b.output}</pre></details>
+      <details class="tool"><summary><b>{b.name}</b> <span class="arg">{@render arg(b)}</span> <span class="res">{b.result}</span></summary><pre class="scroll">{b.output}</pre></details>
     {:else}
-      <div class="tool line"><b>{b.name}</b> <span class="arg">{b.arg}</span> <span class="res">{b.result}</span></div>
+      <div class="tool line"><b>{b.name}</b> <span class="arg">{@render arg(b)}</span> <span class="res">{b.result}</span></div>
     {/if}
   {:else if b.t === 'question'}
     <Question questions={b.questions} {session} />

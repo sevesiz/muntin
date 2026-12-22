@@ -8,16 +8,29 @@
   import { store, type WorkTab } from '../store.svelte'
   import Icon from './Icon.svelte'
   import Panes from './Panes.svelte'
+  import TabLook from './TabLook.svelte'
   let editing = $state(''), over = $state(''), near = $state(false)
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined, looking: ReturnType<typeof setTimeout> | undefined
+  let strip = $state<HTMLElement>(), at = $state(0)
+  /** The first preview takes a moment. After that, moving along the tabs shows the others at once. */
+  function look(e: PointerEvent, id: string) {
+    clearTimeout(looking)
+    if (e.pointerType !== 'mouse' || e.buttons || !prefs.tabLook || editing) return
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), x = r.left + r.width / 2 - strip!.getBoundingClientRect().left
+    const show = () => { store.look = id === store.tab ? '' : id; at = x }
+    if (store.look) show(); else looking = setTimeout(show, 160)
+  }
+  const shut = () => { clearTimeout(looking); store.look = '' }
+  $effect(() => { if (!near) shut() })
   const fixed = $derived(prefs.tabBar === 'always')
   const down = $derived(fixed || near || !!editing || !!over)
+  const seen = $derived(store.look && down && near ? store.tabs.find((t) => t.id === store.look) : undefined)
   /** A short wait on the way in, so passing by on the way to a button above doesn't open it. */
   function reach(on: boolean, wait = on ? 110 : 260) { clearTimeout(timer); timer = setTimeout(() => (near = on), wait) }
   // Switching by keyboard shows for a moment where you are.
   let was = untrack(() => store.tab)
   $effect(() => { if (store.tab === was) return; was = store.tab; untrack(() => { near = true; reach(false, 1300) }) })
-  $effect(() => () => clearTimeout(timer))
+  $effect(() => () => { clearTimeout(timer); shut() })
 
   const sessions = (t: WorkTab) => { const v = store.view(t); return slotsOf(v.tree).flatMap((i) => { const c = v.cells[i], s = c?.kind === 'session' ? store.get(c.id) : undefined; return s ? [s] : [] }) }
   const carries = (e: DragEvent) => !!e.dataTransfer?.types.some((t) => t.startsWith('application/x-'))
@@ -37,14 +50,14 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class={['strip', { fixed, down }]} onpointerenter={() => reach(true)} onpointerleave={() => reach(false)} ondragenter={(e) => { if (carries(e)) reach(true, 0) }} ondragleave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) reach(false) }} ondragover={(e) => { if (carries(e)) reach(true, 0) }} onfocusin={() => reach(true, 0)} onfocusout={() => reach(false)}>
+<div class={['strip', { fixed, down }]} bind:this={strip} onpointerenter={() => reach(true)} onpointerleave={() => reach(false)} ondragenter={(e) => { if (carries(e)) reach(true, 0) }} ondragleave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) reach(false) }} ondragover={(e) => { if (carries(e)) reach(true, 0) }} onfocusin={() => reach(true, 0)} onfocusout={() => reach(false)}>
 {#if !fixed}<div class="marks" aria-hidden="true">{#each store.tabs as t (t.id)}{const list = $derived(sessions(t))}<i class={{ on: t.id === store.tab, wait: list.some((s) => s.status === 'waiting'), fresh: t.id !== store.tab && list.some((s) => store.noticesFor(s.id).length) }}></i>{/each}</div>{/if}
 <nav class="scroll" aria-label="Tabs">
   {#each store.tabs as t (t.id)}
     {const list = $derived(sessions(t))}
     {const wait = $derived(list.some((s) => s.status === 'waiting'))}
     {const fresh = $derived(t.id !== store.tab && list.some((s) => store.noticesFor(s.id).length))}
-    <div class={['tab', { on: t.id === store.tab, over: over === t.id }]} role="group" aria-label={store.tabTitle(t)} animate:flip={glide()} in:pop={{ y: 0 }} draggable={editing !== t.id}
+    <div class={['tab', { on: t.id === store.tab, over: over === t.id }]} role="group" aria-label={store.tabTitle(t)} animate:flip={glide()} in:pop={{ y: 0 }} draggable={editing !== t.id} onpointerenter={(e) => look(e, t.id)} onpointerdown={shut}
       ondragstart={(e) => e.dataTransfer?.setData('application/x-tab', t.id)} ondragover={(e) => { if (carries(e)) { e.preventDefault(); over = t.id } }} ondragleave={() => (over = '')} ondrop={(e) => drop(e, t.id)}>
       {#if editing === t.id}
         <input aria-label="Tab name" placeholder={store.tabTitle({ ...t, name: '' })} value={t.name} {@attach focus} onblur={done} onkeydown={(e) => { if (e.isComposing) return; if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') { e.stopPropagation(); editing = '' } }} />
@@ -58,6 +71,7 @@
   <button class={['icon', { over: over === '+' }]} aria-label="New tab" title="New tab (Ctrl T). Drop a pane here to give it a tab of its own." onclick={() => store.addTab()}
     ondragover={(e) => { if (carries(e)) { e.preventDefault(); over = '+' } }} ondragleave={() => (over = '')} ondrop={(e) => drop(e, null)}><Icon name="plus" /></button>
 </nav>
+{#if seen}<TabLook tab={seen} x={at} y={fixed ? 36 : 42} onpick={(slot) => { const id = store.look; shut(); store.goTab(id); store.at = slot }} />{/if}
 </div>
 
 <style>

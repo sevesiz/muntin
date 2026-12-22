@@ -1,18 +1,13 @@
 <script lang="ts">
+  import { copy } from '../copy'
   import { store } from '../store.svelte'
   import { turnText, type Turn } from '../types'
   let { turn, session }: { turn: Turn; session: string } = $props()
-  let copied = $state(false)
   const from = $derived(store.get(session)?.source)
-  async function copy() {
-    await navigator.clipboard.writeText(turnText(turn))
-    copied = true
-    setTimeout(() => (copied = false), 1200)
-  }
 </script>
 
 <div class="acts">
-  <button onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+  <button onclick={() => copy(turnText(turn))}>Copy</button>
   {#if from}
     <button class="back" onclick={() => store.sendBack(session, turnText(turn))}>Send back to “{store.get(from)?.title}”</button>
   {:else}

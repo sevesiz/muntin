@@ -1,3 +1,4 @@
+import type { Zone } from './hover'
 import type { Tree } from './layout'
 import type { FontName, ThemeName } from './themes'
 import type { Agent, Cell, NoticeKind, Options, SideTab, Todo } from './types'
@@ -29,9 +30,16 @@ const defaults = {
   todos: [] as Todo[],
   /** `small` also covers any layout with three panes or more. */
   hover: 'small' as 'small' | 'always' | 'off',
+  /** Where in a pane the pointer has to rest, and how large the middle is, as a percentage. */
+  hoverZone: 'middle' as Zone,
+  hoverSize: 60,
   hoverDelay: 450,
   /** How long the pointer rests beside an enlarged pane before it closes. Below zero it stays. */
   leaveDelay: 220,
+  /** That far from the pane still counts as on it. */
+  leaveMargin: 20,
+  /** Resting on a tab shows what is in it. */
+  tabLook: true,
   maxAwake: 6,
   /** Show Codex sessions, when Codex is installed. */
   codex: true,
@@ -44,6 +52,7 @@ const defaults = {
   popups: { needs: true, reply: true, done: true, failed: true, conflict: true, limit: true, note: true } as Record<NoticeKind, boolean>,
 }
 const KEY = 'muntin.settings'
+export const hoverDefaults = { hover: defaults.hover, hoverZone: defaults.hoverZone, hoverSize: defaults.hoverSize, hoverDelay: defaults.hoverDelay, leaveDelay: defaults.leaveDelay, leaveMargin: defaults.leaveMargin }
 function load(): typeof defaults {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}')

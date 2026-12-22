@@ -2,15 +2,20 @@
 <script lang="ts">
   import type { Token, Tokens } from 'marked'
   import { read } from '../markdown'
+  import { copy } from '../copy'
+  import { named, pieces } from '../paths'
   import { store } from '../store.svelte'
-  let { text }: { text: string } = $props()
+  import FileName from './FileName.svelte'
+  /** `folder` is where the files are that the text names, and `seen` the ones its session worked on. */
+  let { text, folder, seen, near }: { text: string; folder?: string; seen?: string[]; near?: string } = $props()
   const tokens = $derived(read(text))
   const plain = (s: string) => s.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&amp;', '&')
+  const local = (href: string) => { try { return folder ? named(decodeURI(href)) : undefined } catch { return } }
   const web = (href: string) => /^https?:\/\//i.test(href)
 </script>
 
-{#snippet inline(list: Token[])}
-  {#each list as k}{#if k.type === 'strong'}<strong>{@render inline(k.tokens ?? [])}</strong>{:else if k.type === 'em'}<em>{@render inline(k.tokens ?? [])}</em>{:else if k.type === 'del'}<del>{@render inline(k.tokens ?? [])}</del>{:else if k.type === 'codespan'}<code>{plain(k.text)}</code>{:else if k.type === 'br'}<br />{:else if k.type === 'link' && web(k.href)}<a href={k.href} title={k.href} onclick={(e) => { e.preventDefault(); if (store.driver) store.driver.link(k.href); else open(k.href, '_blank', 'noopener') }}>{@render inline(k.tokens ?? [])}</a>{:else if 'tokens' in k && k.tokens}{@render inline(k.tokens)}{:else}{plain('text' in k ? k.text : k.raw)}{/if}{/each}
+{#snippet inline(list: Token[], bare = !folder)}
+  {#each list as k}{#if k.type === 'strong'}<strong>{@render inline(k.tokens ?? [], bare)}</strong>{:else if k.type === 'em'}<em>{@render inline(k.tokens ?? [], bare)}</em>{:else if k.type === 'del'}<del>{@render inline(k.tokens ?? [], bare)}</del>{:else if k.type === 'codespan'}{const n = $derived(bare ? undefined : named(plain(k.text)))}{#if n}<FileName {...n} text={plain(k.text)} folder={folder!} {seen} {near} code />{:else}<code>{plain(k.text)}</code>{/if}{:else if k.type === 'br'}<br />{:else if k.type === 'link' && web(k.href)}<a href={k.href} title={k.href} onclick={(e) => { e.preventDefault(); if (store.driver) store.driver.link(k.href); else open(k.href, '_blank', 'noopener') }}>{@render inline(k.tokens ?? [], true)}</a>{:else if k.type === 'link' && !bare && local(k.href)}<FileName {...local(k.href)!} text={plain(k.text)} folder={folder!} {seen} {near} />{:else if 'tokens' in k && k.tokens}{@render inline(k.tokens, bare)}{:else if bare}{plain('text' in k ? k.text : k.raw)}{:else}{#each pieces(plain('text' in k ? k.text : k.raw)) as p}{#if typeof p === 'string'}{p}{:else}<FileName {...p} folder={folder!} {seen} {near} />{/if}{/each}{/if}{/each}
 {/snippet}
 
 {#snippet block(list: Token[])}
@@ -19,7 +24,7 @@
     {:else if k.type === 'text'}{@render inline(k.tokens ?? [k])}
     {:else if k.type === 'heading'}<svelte:element this={`h${Math.min(6, k.depth + 2)}`} class={{ big: k.depth <= 2 }}>{@render inline(k.tokens ?? [])}</svelte:element>
     {:else if k.type === 'code'}
-      <figure><figcaption><span>{k.lang || 'text'}</span><button onclick={() => navigator.clipboard.writeText(k.text)}>Copy</button></figcaption><pre class="scroll">{k.text}</pre></figure>
+      <figure><figcaption><span>{k.lang || 'text'}</span><button onclick={() => copy(k.text)}>Copy</button></figcaption><pre class="scroll">{k.text}</pre></figure>
     {:else if k.type === 'list'}
       {const l = $derived(k as Tokens.List)}
       <svelte:element this={l.ordered ? 'ol' : 'ul'} start={l.ordered && l.start !== 1 ? Number(l.start) : undefined}>{#each l.items as i}<li>{#if i.task}<input type="checkbox" checked={i.checked} disabled aria-label={i.checked ? 'Done' : 'Not done'} /> {/if}{@render block(i.tokens.filter((x) => x.type !== 'checkbox'))}</li>{/each}</svelte:element>

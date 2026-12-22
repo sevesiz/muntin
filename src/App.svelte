@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Flash from './lib/ui/Flash.svelte'
   import { tick } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { prefs } from './lib/settings.svelte'
@@ -57,7 +58,7 @@
   }
   /** After a switch or a closed dialog, typing goes to the session in use, unless something else took the keyboard. */
   let pressed = false, pointed = false
-  function touch(e: PointerEvent | KeyboardEvent) { if (!('key' in e) || e.key.length === 1) store.touched = Date.now(); pointed = e.type === 'pointerdown'; if (pointed) { pressed = true; store.back = null } }
+  function touch(e: PointerEvent | KeyboardEvent) { if (!('key' in e) || e.key.length === 1) store.touched = Date.now(); pointed = e.type === 'pointerdown'; if ('clientX' in e) { pressed = true; store.back = null; store.pointer = { x: e.clientX, y: e.clientY } } }
   async function settle() {
     await tick()
     while (pressed) await new Promise((r) => setTimeout(r, 30))
@@ -79,6 +80,7 @@
     <div class="review"><span>Preview with sample data</span><button onclick={() => store.simulate()}>Simulate an event</button></div>
   {/if}
   <div class="stage"><div class={['app', { still: prefs.motion === 'off' }]} data-theme={theme} style="{themeStyle(prefs.palette, theme)};--font:{(fonts[prefs.font] ?? fonts.hanken).css};--text:{prefs.textSize}px">
+    <Flash />
     <div class="page" inert={store.over}><Page /></div>
     <SelectionMenu />
     <!-- Keyed, so that one opened again while it is still leaving starts afresh. -->

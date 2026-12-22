@@ -1,5 +1,7 @@
 <script lang="ts">
   import { store } from '../store.svelte'
+  import { gist } from '../activity'
+  import { within, zoneOf } from '../hover'
   import { prefs, sessionChoices } from '../settings.svelte'
   import type { Side } from '../layout'
   import { cellKey, monitorKinds, monitorLabel, turnText, type Cell, type MonitorKind } from '../types'
@@ -27,12 +29,6 @@
   /** Shown when this session has a model of its own, so sessions being compared can be told apart. */
   const model = $derived.by(() => { const own = s && prefs.options[s.id]?.model; return own ? s.model || sessionChoices.model.find(([v]) => v === own)?.[1] || own : '' })
   const lifted = $derived(!!cell && !!store.peek && cellKey(store.peek.cell) === cellKey(cell))
-  const last = $derived(s?.turns.findLast((t) => t.role === 'claude' && t.blocks.some((b) => b.t === 'p')))
-  /** The line worth showing in a small pane: a bold conclusion if there is one, else the last paragraph. */
-  const gist = $derived.by(() => {
-    const ps = last?.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])) ?? []
-    return (ps.find((p) => p.startsWith('**')) ?? ps.at(-1) ?? '').replaceAll(/[*`]/g, '')
-  })
   const asked = $derived(s?.turns.findLast((t) => t.role === 'user'))
 
   const lift = (pinned: boolean) => { stop(); if (cell) store.openPeek(cell, pinned, el?.getBoundingClientRect()) }
@@ -41,6 +37,7 @@
   const under = (p: { x: number; y: number }) => { const r = el!.getBoundingClientRect(); return p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom }
   /** Opens after the pointer rests here, but never while you are typing elsewhere. */
   function move(e: PointerEvent) {
+    if (!within(zoneOf(el!.getBoundingClientRect(), prefs.hoverZone, prefs.hoverSize), e.clientX, e.clientY)) return stop()
     // A hand is never quite still.
     if (timer && Math.hypot(e.clientX - rest.x, e.clientY - rest.y) < 14) return
     stop()
@@ -107,7 +104,7 @@
       <button class="mini" onclick={() => lift(true)}>
         <span class="q">{asked ? turnText(asked).split('\n')[0] : ''}</span>
         {#if s.status === 'running' && !s.blocked}<Doing {s} lines={h > 210 ? 4 : 2} clamp={2} />{#if store.agentsOf(s.id).length}<span class="q">{store.agentsOf(s.id).filter((a) => a.status === 'running').length} agents working</span>{/if}
-        {:else}<span class="a">{s.blocked ?? (gist || (s.unreadable ? 'Muntin can’t read this conversation. The terminal still works.' : store.driver && s.path && !s.loaded ? 'Reading the conversation' : s.turns.length ? '' : 'No messages yet'))}</span>{/if}
+        {:else}<span class="a">{s.blocked ?? (gist(s) || (s.unreadable ? 'Muntin can’t read this conversation. The terminal still works.' : store.driver && s.path && !s.loaded ? 'Reading the conversation' : s.turns.length ? '' : 'No messages yet'))}</span>{/if}
         <Status {s} />
       </button>
     {:else if s}{#key s.id}<SessionView {s} center={alone} dense={!alone} front={alone || store.front === i} />{/key}
