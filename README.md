@@ -1,6 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="src-tauri/icons/mark-dark.svg"><img src="src-tauri/icons/mark-light.svg" width="72" alt=""></picture>
-
-# Muntin
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.png"><img src="docs/banner-light.png" alt="Muntin: every Claude Code session in one window"></picture>
 
 A Windows window for the Claude Code CLI. See every session in one list, put up to 16 on screen, and watch what each one and its agents are doing.
 
