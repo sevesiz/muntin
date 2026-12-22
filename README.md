@@ -24,6 +24,7 @@ A muntin is one of the bars that divide a window into panes.
 **Steer it without typing commands**
 
 - **Right-click a session** to choose its model, effort and permission mode. The choice is for that session only and leaves your defaults alone. Compact, rewind, branch, review and other commands are there too.
+- **Set Claude Code's defaults** in Settings, for every folder or just one: model, effort, permissions, reply language and more.
 - **Ask several models** the same thing and read the answers side by side.
 - **Start a session in its own Git worktree**, so sessions don't edit the same files.
 - **Verify in a new session.** Send part of a reply to a fresh session that has none of the context, then send its finding back.
@@ -65,7 +66,7 @@ The setup file isn't code-signed, so Windows SmartScreen may warn you. To check 
 
 ## Privacy
 
-Muntin has no server, account or telemetry. It reads Claude Code's files in `~/.claude`, and keeps its own settings on your computer. Pasted images are saved in `%TEMP%\muntin-images` so that Claude can read them, and Muntin doesn't delete them.
+Muntin has no server, account or telemetry. It reads Claude Code's files in `~/.claude`, changes its settings file only when you change a default in Settings, and keeps its own settings on your computer. Pasted images are saved in `%TEMP%\muntin-images` so that Claude can read them, and Muntin doesn't delete them.
 
 Command monitors run the commands you type, on a timer, with your permissions.
 
@@ -89,6 +90,7 @@ If Rust can't find `link.exe`, put `scripts\msvc.cmd` in front of the command.
 | Sessions open in other terminals | `~/.claude/sessions/*.json` |
 | Replies, finished work, approvals, interrupts | Hooks, passed with `--settings` for that run only |
 | Tools and skills for Claude | `--mcp-config` and `--plugin-dir`, for that run only. The skills are kept in Muntin's own data folder |
+| Default settings | `~/.claude/settings.json`, or `.claude/settings.local.json` for one folder. Only the setting you change is touched |
 | Usage and context | Status line JSON. Skipped if you have your own status line |
 
 - `src/lib/live.svelte.ts` runs sessions and turns their events into interface state.
@@ -96,16 +98,15 @@ If Rust can't find `link.exe`, put `scripts\msvc.cmd` in front of the command.
 - `src/lib/tools.ts` carries out what Claude asks of the window. The skills are in `src-tauri/plugin/`.
 - `src/lib/layout.ts` holds the layout as a tree of splits.
 - `src/lib/themes.ts` holds the themes. A test checks that their text is readable.
-- `src-tauri/src/`: `pty.rs` runs `claude.exe`, `hook.rs` receives its hooks, `tools.rs` offers the window's tools to Claude, `transcripts.rs` reads sessions, `files.rs` serves the editor, Git and command monitors.
+- `src-tauri/src/`: `pty.rs` runs `claude.exe`, `hook.rs` receives its hooks, `tools.rs` offers the window's tools to Claude, `transcripts.rs` reads sessions, `config.rs` changes Claude Code's defaults, `files.rs` serves the editor, Git and command monitors.
 
 To release, set the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, then push a matching tag such as `v0.1.0`.
 
-After a Claude Code update, run `tests/local-transcripts.ts`, try the app, then update `TESTED` in `src-tauri/src/main.rs`.
+After a Claude Code update, run `tests/local-transcripts.ts`, try the app, then update `TESTED` in `src-tauri/src/main.rs`. When a model is replaced, update `effortModels` in `src/lib/settings.svelte.ts` too.
 
 ## Not done
 
 - Automatic updates and a code-signed installer
-- Changing Claude Code's defaults from the settings window. Type `/config` in a message instead
 - macOS and Linux
 
 ## Credits

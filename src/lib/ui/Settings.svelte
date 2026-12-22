@@ -1,14 +1,13 @@
 <script lang="ts">
   import { crossfade, fade, pop } from '../motion'
   import { fonts, themes, type ThemeName } from '../themes'
-  import { claude, claudeSettings, prefs, savePrefs } from '../settings.svelte'
+  import { prefs, savePrefs } from '../settings.svelte'
   import { about, store } from '../store.svelte'
   import { noticeLabel, type NoticeKind } from '../types'
+  import Defaults from './Defaults.svelte'
   import Icon from './Icon.svelte'
 
-  const folder = store.current?.folder ?? '~'
-  // Muntin can't write Claude Code's settings yet, so the desktop app leaves them to the terminal.
-  const pages = [...(store.driver ? [] : [['claude', 'Claude Code'] as const]), ['look', 'Appearance'] as const, ['muntin', 'Muntin'] as const, ['prompts', 'Saved prompts'] as const, ['notify', 'Notifications'] as const]
+  const pages = [['claude', 'Claude Code'] as const, ['look', 'Appearance'] as const, ['muntin', 'Muntin'] as const, ['prompts', 'Saved prompts'] as const, ['notify', 'Notifications'] as const]
   let page = $state<'claude' | 'look' | 'muntin' | 'prompts' | 'notify'>(pages[0]![0])
   let name = $state(''), text = $state('')
   function addPrompt(e: SubmitEvent) {
@@ -18,10 +17,7 @@
     prefs.prompts = [...prefs.prompts.filter((p) => p.name !== n), { name: n, text: text.trim() }]
     name = text = ''
   }
-  let scope = $state<'user' | 'folder'>('user')
-  const target = $derived(scope === 'folder' ? folder : null)
   $effect(() => { JSON.stringify(prefs); savePrefs() })
-  $effect(() => { if (store.settings) document.getElementById(`set-${store.settings}`)?.focus() })
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -34,20 +30,7 @@
     <div class="scroll body">
       <button class="icon x" aria-label="Close settings" onclick={() => (store.settings = null)}><Icon name="close" /></button>
       {#if page === 'claude'}
-        <div class="scope" role="group" aria-label="Applies to">
-          <button class={{ on: scope === 'user' }} aria-pressed={scope === 'user'} onclick={() => (scope = 'user')}>All folders</button>
-          <button class={{ on: scope === 'folder' }} aria-pressed={scope === 'folder'} onclick={() => (scope = 'folder')}>Only {folder}</button>
-        </div>
-        {#each claudeSettings as c (c.key)}
-          <div class="row">
-            <label for="set-{c.key}">{c.label} <kbd>{c.slash}</kbd><small>{c.note}</small></label>
-            <span>
-              {#if target && claude.own(target, c.key)}<button class="reset" onclick={() => claude.reset(target, c.key)}>Use all-folders value</button>{/if}
-              <select id="set-{c.key}" value={claude.value(target, c.key)} onchange={(e) => claude.set(target, c.key, e.currentTarget.value)}>{#each c.options as o}<option>{o}</option>{/each}</select>
-            </span>
-          </div>
-        {/each}
-        <p>These save to Claude Code’s own settings file, so the terminal uses them too. For any other command, type / in a message.</p>
+        <Defaults />
       {:else if page === 'look'}
         <div class="themes" role="radiogroup" aria-label="Theme">
           {#each Object.entries(themes) as [k, t]}
@@ -67,7 +50,6 @@
         <div class="row"><label for="set-delay">Hover delay</label><select id="set-delay" bind:value={prefs.hoverDelay}><option value={250}>Short</option><option value={450}>Medium</option><option value={800}>Long</option></select></div>
         <div class="row"><label for="set-awake">Sessions running at once<small>Each one uses about 250 MB. Past this number, the session idle longest goes to sleep and resumes when you message it.</small></label><select id="set-awake" bind:value={prefs.maxAwake}>{#each [2, 4, 6, 8, 12, 16] as n}<option value={n}>{n}</option>{/each}</select></div>
         {#if store.driver}
-          <p>For Claude Code’s own settings, type a command such as /model or /config in a message.</p>
           {#if about.version}<p>Claude Code {about.version}. {about.version === about.tested ? 'Muntin was tested with this version.' : `Muntin was tested with ${about.tested}. If a conversation looks wrong, use the terminal view.`}</p>{/if}
         {/if}
       {:else if page === 'prompts'}
@@ -98,9 +80,8 @@
   nav button { text-align: left; padding: 7px 10px; border-radius: var(--r); font-size: 14.5px; } nav button:hover { background: color-mix(in srgb, var(--panel) 60%, transparent); } nav .on { font-weight: 650; }
   .body { flex: 1; padding: 18px 24px 24px; position: relative; }
   .x { position: absolute; right: 12px; top: 12px; }
-  .scope { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; margin: 0 40px 8px 0; } .scope button { padding: 5px 13px; font-size: 14px; } .scope .on { background: var(--ink); color: var(--panel); }
   .row { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--line); }
-  .row:first-of-type, .x + .row { margin-top: 26px; } .scope + .row, .row + .row { margin-top: 0; }
+  .row:first-of-type, .x + .row { margin-top: 26px; } .row + .row { margin-top: 0; }
   label { font-weight: 600; } small { display: block; font-weight: 420; font-size: 13.5px; line-height: 1.45; color: var(--dim); max-width: 44ch; }
   .row > span { display: flex; align-items: center; gap: 10px; flex: none; }
   .reset { font-size: 13px; color: var(--dim); } .reset:hover { color: var(--ink); text-decoration: underline; }

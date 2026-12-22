@@ -42,31 +42,26 @@ export const sessionChoices = {
 /** Checked with Claude Code 2.1.354. */
 export const haikuPlans = 'Claude Code plans with Sonnet when Haiku is chosen.'
 
-/** Claude Code settings with a control here. `key` is the name in settings.json. */
-export const claudeSettings = [
-  { key: 'model', label: 'Model', slash: '/model', note: 'Used for new sessions.', options: ['Default', 'Fable 5.2', 'Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5'] },
-  { key: 'effortLevel', label: 'Effort', slash: '/effort', note: 'Higher effort thinks longer and uses more of your limit.', options: ['low', 'medium', 'high', 'xhigh'] },
-  { key: 'permissions.defaultMode', label: 'Permission mode', slash: '/permissions', note: 'What Claude can do before it asks you.', options: ['default', 'acceptEdits', 'plan', 'auto'] },
-  { key: 'outputStyle', label: 'Output style', slash: '/output-style', note: 'How Claude writes its replies.', options: ['Default', 'Concise', 'Explanatory', 'Learning'] },
-  { key: 'autoMemoryEnabled', label: 'Auto memory', slash: '/memory', note: 'Lets Claude save notes for later sessions.', options: ['On', 'Off'] },
-] as const
+/** In your own settings file, Claude Code keeps effort for each model and ignores one for all of them. Checked with 2.1.354. */
+export const effortModels = [['claude-fable-5-2', 'Fable 5.2'], ['claude-opus-5-6', 'Opus 5.6'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-haiku-5-5', 'Haiku 5.5']] as const
 
-class ClaudeConfig {
-  user = $state<Record<string, string>>({ model: 'Opus 5.6', effortLevel: 'high', 'permissions.defaultMode': 'default', outputStyle: 'Default', autoMemoryEnabled: 'On' })
-  folders = $state<Record<string, Record<string, string>>>({})
-  own = (folder: string | null, key: string) => (folder ? this.folders[folder]?.[key] : this.user[key])
-  value = (folder: string | null, key: string) => this.own(folder, key) ?? this.user[key]!
-  set(folder: string | null, key: string, value: string) {
-    if (folder) this.folders[folder] = { ...this.folders[folder], [key]: value }
-    else this.user[key] = value
-  }
-  reset(folder: string, key: string) { delete this.folders[folder]?.[key] }
-}
-export const claude = new ClaudeConfig()
+/** Claude Code's defaults with a control here. `key` is the name in its settings.json, and `null` leaves it to Claude Code. */
+export type Json = string | number | boolean | null | { [k: string]: Json }
+export type ClaudeSetting = { key: string; label: string; slash?: string; note: string; choices?: [Json, string][] }
+export const claudeSettings: ClaudeSetting[] = [
+  { key: 'model', label: 'Model', slash: '/model', note: 'For new sessions.', choices: [[null, 'Default'], ['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']] },
+  { key: 'effortLevel', label: 'Effort', slash: '/effort', note: 'Higher effort thinks longer and uses more of your limit.', choices: [[null, 'Default'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high']] },
+  { key: 'permissions.defaultMode', label: 'Permissions', slash: '/permissions', note: 'What Claude can do before it asks you.', choices: [[null, 'Default'], ['default', 'Ask first'], ['acceptEdits', 'Accept edits'], ['plan', 'Plan only'], ['auto', 'Auto']] },
+  { key: 'language', label: 'Reply language', note: 'Such as Korean. Leave it empty for Claude Code’s default.' },
+  { key: 'outputStyle', label: 'Output style', slash: '/output-style', note: 'How Claude writes its replies.', choices: [[null, 'Default'], ['Proactive', 'Proactive'], ['Concise', 'Concise'], ['Explanatory', 'Explanatory'], ['Learning', 'Learning']] },
+  { key: 'autoMemoryEnabled', label: 'Auto memory', slash: '/memory', note: 'Lets Claude save notes for later sessions.', choices: [[null, 'Default (on)'], [true, 'On'], [false, 'Off']] },
+  { key: 'attribution', label: 'Credit Claude in Git', note: 'The lines that Claude Code adds to commits and pull requests.', choices: [[null, 'Default (on)'], [{ commit: '', pr: '', sessionUrl: false }, 'Leave out']] },
+  { key: 'cleanupPeriodDays', label: 'Keep conversations', note: 'Claude Code deletes conversations that you haven’t used for longer than this. They can’t be brought back.', choices: [[null, 'Default (30 days)'], [90, '90 days'], [365, '1 year'], [3650, '10 years']] },
+]
 
 export type SlashAction = { insert: string } | { settings: string } | { monitor: 'usage' } | { sessions: true } | { type: true }
 export const slashCommands: { name: string; does: string; run: SlashAction }[] = [
-  ...claudeSettings.map((s) => ({ name: s.slash, does: `Change ${s.label.toLowerCase()}`, run: { settings: s.key } })),
+  ...claudeSettings.flatMap((s) => (s.slash ? [s as ClaudeSetting & { slash: string }] : [])).map((s) => ({ name: s.slash, does: `Change ${s.label.toLowerCase()}`, run: { settings: s.key } })),
   { name: '/config', does: 'Open settings', run: { settings: '' } },
   { name: '/usage', does: 'Show limits and context', run: { monitor: 'usage' } },
   { name: '/resume', does: 'Find another session', run: { sessions: true } },

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod config;
 mod files;
 mod hook;
 mod pty;
@@ -127,6 +128,7 @@ fn main() {
             app_info, signed_in, install_claude, save_image,
             transcripts::list_sessions, transcripts::live_sessions, transcripts::read_transcript, transcripts::find_transcript, transcripts::search_sessions, transcripts::list_agents, transcripts::usage_history,
             files::list_files, files::read_file, files::write_file, files::file_modified, files::git_changes, files::run_command,
+            config::read_config, config::write_config,
             pty::open_tab, pty::write_tab, pty::resize_tab, pty::close_tab, hook::answer_permission, hook::answer_call
         ])
         .build(tauri::generate_context!())
