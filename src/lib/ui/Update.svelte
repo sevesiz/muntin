@@ -3,7 +3,7 @@
   import { store } from '../store.svelte'
   const u = store.update
   let button = $state<HTMLElement>(), box = $state<HTMLElement>()
-  const n = $derived(u.busy === 1 ? '1 session is' : `${u.busy} sessions are`)
+  const n = $derived(u.busy === 1 ? '1 Codex session is' : `${u.busy} Codex sessions are`)
   function place() { const r = button!.getBoundingClientRect(); box!.style.top = `${r.bottom + 6}px`; box!.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 328))}px` }
 </script>
 
@@ -11,8 +11,8 @@
   <button class="up" bind:this={button} aria-haspopup="dialog" onclick={() => box!.togglePopover({ source: button } as TogglePopoverOptions)}>{u.waiting ? 'Updates when idle' : 'Update'}</button>
   <div class="box" role="dialog" aria-label="Update" popover bind:this={box} onbeforetoggle={(e) => e.newState === 'open' && requestAnimationFrame(place)}>
     <b>Muntin {u.ready} is ready</b>
-    <p>Muntin closes, updates and opens again with the same tabs. Your conversations go on from where they are. Commands that sessions left running in the background stop.</p>
-    {#if u.busy}<p>{n} working.</p>{/if}
+    <p>Muntin closes, updates and opens again with the same tabs. Claude Code’s sessions keep working meanwhile.</p>
+    {#if u.busy}<p>{n} working and would be stopped.</p>{/if}
     {#if u.error}<p class="bad" role="alert">{u.error}</p>{/if}
     <div class="do">
       {#if u.waiting}<button class="btn go" onclick={() => (u.waiting = false)}>Don’t update yet</button>

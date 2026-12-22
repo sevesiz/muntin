@@ -1,38 +1,24 @@
 //! Runs the unmodified `claude` program, one per tab, in a pseudo-terminal.
 
 use crate::{claude_exe, config_dir, hook, is_dir, tools};
-use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::sync::Mutex;
-use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, Emitter, Manager, State};
 
-struct Tab { master: Box<dyn MasterPty + Send>, writer: Box<dyn Write + Send>, killer: Box<dyn ChildKiller + Send + Sync>, pid: Option<u32> }
-#[derive(Default)]
-pub struct Tabs(Mutex<HashMap<String, Tab>>);
-
-/// Where the skills are, if they could be written.
-pub struct Plugin(pub Option<std::path::PathBuf>);
-
-impl Tabs {
-    pub fn close_all(&self) { for (_, mut t) in self.0.lock().unwrap().drain() { let _ = t.killer.kill(); } }
-    pub fn pids(&self) -> Vec<u32> { self.0.lock().unwrap().values().filter_map(|t| t.pid).collect() }
-}
+pub struct Running { pub master: Box<dyn MasterPty + Send>, pub writer: Box<dyn Write + Send>, pub reader: Box<dyn Read + Send>, pub child: Box<dyn Child + Send + Sync> }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Start {
-    cwd: String,
+    pub cwd: String,
     /// Continue this session. With `fork`, continue a copy of it.
     resume: Option<String>,
     #[serde(default)]
     fork: bool,
     /// Start a new session under this id.
     session_id: Option<String>,
-    prompt: Option<String>,
+    pub prompt: Option<String>,
     verify: Option<Verify>,
     #[serde(default)]
     options: Options,
@@ -40,6 +26,7 @@ pub struct Start {
     #[serde(default)]
     tools: bool,
 }
+impl Start { pub fn id(&self) -> String { self.session_id.clone().or_else(|| self.resume.clone()).unwrap_or_default() } }
 /// Choices for one session. Passing them at each start leaves the user's defaults alone.
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -83,8 +70,8 @@ fn settings(verify: Option<&Verify>, tools: bool) -> Value {
     s
 }
 
-#[tauri::command(async)]
-pub fn open_tab(app: AppHandle, tabs: State<'_, Tabs>, server: State<'_, hook::Server>, plugin: State<'_, Plugin>, tab: String, start: Start, cols: u16, rows: u16, on_data: Channel<InvokeResponseBody>) -> Result<(), String> {
+/// Starts a session. `hooks` goes to its hooks and tools, which report back with it. `plugin` is where the skills are.
+pub fn run(start: &Start, plugin: Option<&std::path::Path>, hooks: &str, (cols, rows): (u16, u16)) -> Result<Running, String> {
     let exe = claude_exe().ok_or("Claude Code isn’t installed, or isn’t on PATH.")?;
     if !is_dir(&start.cwd) { return Err(format!("The folder {} no longer exists.", start.cwd)) }
     for id in [&start.resume, &start.session_id].into_iter().flatten() { uuid::Uuid::parse_str(id).map_err(|_| "That session id isn’t valid.")?; }
@@ -100,12 +87,12 @@ pub fn open_tab(app: AppHandle, tabs: State<'_, Tabs>, server: State<'_, hook::S
     }
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
-    cmd.env(hook::ENV, server.env(&tab));
+    cmd.env(hook::ENV, hooks);
     if let Some(id) = &start.resume { cmd.args(["--resume", id]); }
     if start.fork { cmd.arg("--fork-session"); }
     if let Some(id) = &start.session_id { cmd.args(["--session-id", id]); }
     // A check stays independent, so it gets no tools of ours.
-    let plugin = plugin.0.as_ref().filter(|_| start.tools && start.verify.is_none());
+    let plugin = plugin.filter(|_| start.tools && start.verify.is_none());
     cmd.args(["--settings", &settings(start.verify.as_ref(), plugin.is_some()).to_string()]);
     if let Some(dir) = plugin {
         cmd.arg("--plugin-dir");
@@ -120,38 +107,9 @@ pub fn open_tab(app: AppHandle, tabs: State<'_, Tabs>, server: State<'_, hook::S
     if let Some(p) = &start.prompt { cmd.args(["--", p]); }
 
     let pair = native_pty_system().openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| e.to_string())?;
-    let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+    let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     drop(pair.slave);
-    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+    let reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
-    let entry = Tab { master: pair.master, writer, killer: child.clone_killer(), pid: child.process_id() };
-    if let Some(mut old) = tabs.0.lock().unwrap().insert(tab.clone(), entry) { let _ = old.killer.kill(); }
-
-    std::thread::spawn(move || {
-        let mut buf = [0u8; 16 * 1024];
-        while let Ok(n) = reader.read(&mut buf) {
-            if n == 0 || on_data.send(InvokeResponseBody::Raw(buf[..n].to_vec())).is_err() { break }
-        }
-    });
-    std::thread::spawn(move || {
-        let code = child.wait().map(|s| s.exit_code()).unwrap_or(1);
-        app.state::<Tabs>().0.lock().unwrap().remove(&tab);
-        let _ = app.emit("tab-exit", json!({ "tab": tab, "code": code }));
-    });
-    Ok(())
-}
-
-#[tauri::command(async)]
-pub fn write_tab(tabs: State<'_, Tabs>, tab: String, data: String) -> Result<(), String> {
-    let mut tabs = tabs.0.lock().unwrap();
-    let t = tabs.get_mut(&tab).ok_or("This session isn’t running.")?;
-    t.writer.write_all(data.as_bytes()).and_then(|_| t.writer.flush()).map_err(|e| e.to_string())
-}
-#[tauri::command(async)]
-pub fn resize_tab(tabs: State<'_, Tabs>, tab: String, cols: u16, rows: u16) {
-    if let Some(t) = tabs.0.lock().unwrap().get(&tab) { let _ = t.master.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }); }
-}
-#[tauri::command(async)]
-pub fn close_tab(tabs: State<'_, Tabs>, tab: String) {
-    if let Some(t) = tabs.0.lock().unwrap().get_mut(&tab) { let _ = t.killer.kill(); }
+    Ok(Running { master: pair.master, writer, reader, child })
 }

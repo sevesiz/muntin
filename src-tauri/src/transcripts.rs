@@ -2,7 +2,7 @@
 //! Neither format is documented, so everything here treats a missing or odd value as “unknown”.
 //! What the lines mean is decided in one place: src/lib/transcript.ts.
 
-use crate::{config_dir, pty::Tabs};
+use crate::{config_dir, link::Sessions};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -81,8 +81,8 @@ pub struct Live { id: String, mb: u64, ours: bool }
 
 /// Sessions that have a process now, in Muntin or in any other terminal.
 #[tauri::command(async)]
-pub fn live_sessions(tabs: State<'_, Tabs>) -> Vec<Live> {
-    let ours = tabs.pids();
+pub fn live_sessions(sessions: State<'_, Sessions>) -> Vec<Live> {
+    let ours = sessions.pids();
     let known: Vec<(u32, String)> = std::fs::read_dir(config_dir().join("sessions")).into_iter().flatten().flatten()
         .filter(|f| f.path().extension().is_some_and(|e| e == "json"))
         .filter_map(|f| serde_json::from_slice::<Value>(&std::fs::read(f.path()).ok()?).ok())

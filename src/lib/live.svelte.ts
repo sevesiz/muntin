@@ -176,6 +176,36 @@ function visible() {
 
 const checkSignIn = async () => { if (!about.missing) about.signedOut = (await invoke<boolean | null>('signed_in')) === false }
 
+function terminalFor(tab: string, replay = false) {
+  // What is shown again can hold questions to the terminal. They were answered long ago.
+  let quiet = replay
+  const term = createTerminal(tab, about.build, (data) => { if (!quiet) void invoke('write_tab', { tab, data }).catch(() => {}) }, (cols, rows) => void invoke('resize_tab', { tab, cols, rows }))
+  const onData = new Channel<ArrayBuffer>()
+  let first = replay
+  onData.onmessage = (b) => { if (first) { first = false; term.write(new Uint8Array(b), () => (quiet = false)) } else term.write(new Uint8Array(b)) }
+  return { term, onData }
+}
+
+type Kept = { tab: string; cwd: string; session: string; cols: number; rows: number; busy: boolean }
+/** Takes over the sessions that went on while no window was open. */
+async function adopt(): Promise<number> {
+  const all = await invoke<Kept[]>('adopt_tabs')
+  for (const k of all) {
+    if (!store.get(k.session)) store.sessions.unshift({ ...blank(k.session, k.cwd, 'New session'), fresh: true })
+    const s = store.get(k.session)!, { term, onData } = terminalFor(k.tab, true)
+    term.resize(k.cols, k.rows)
+    tabs[s.id] = k.tab
+    Object.assign(s, { run: 'starting', awake: true, status: k.busy ? 'running' : 'idle' })
+    await invoke('follow_tab', { tab: k.tab, onData })
+    // Another size makes Claude Code draw everything again, also what was left out of the copy.
+    await invoke('resize_tab', { tab: k.tab, cols: k.cols, rows: k.rows - 1 })
+    setTimeout(() => { void invoke('resize_tab', { tab: k.tab, cols: term.cols, rows: term.rows }); if (tabs[s.id] === k.tab && s.run === 'starting') needTerminal(s, 'Claude Code is asking something before it starts') }, 1500)
+    // Messages that Claude Code still holds.
+    void read(s).then(() => { for (const q of readers.get(s.id)?.t.queue ?? []) { const p = q.startsWith('<') ? null : readPrompt(q); if (p && 'text' in p && !s.queued?.includes(p.text)) queue(s, p.text) } })
+  }
+  return all.length
+}
+
 async function start(s: Session, o: { prompt?: string; copyOf?: string } = {}) {
   if (tabs[s.id]) return
   await closing.get(s.id)
@@ -184,9 +214,7 @@ async function start(s: Session, o: { prompt?: string; copyOf?: string } = {}) {
   if (!o.copyOf && live.has(s.id)) return fail(s.id, 'This session is open in another terminal. Continue in a copy, or close it there first.')
   rest()
   const tab = crypto.randomUUID()
-  const term = createTerminal(tab, about.build, (data) => void invoke('write_tab', { tab, data }).catch(() => {}), (cols, rows) => void invoke('resize_tab', { tab, cols, rows }))
-  const onData = new Channel<ArrayBuffer>()
-  onData.onmessage = (b) => term.write(new Uint8Array(b))
+  const { term, onData } = terminalFor(tab)
   if (ended[s.id]) { dropTerminal(ended[s.id]!); delete ended[s.id] }
   tabs[s.id] = tab
   s.run = 'starting'
@@ -605,7 +633,9 @@ async function nameAgent(s: Session, request: string, agent: string, kind: strin
   for (const b of a?.blocks ?? []) if (b.t === 'ask') b.reason = `Asked by the agent “${known() ?? kind}”. ${b.reason}`
 }
 
-function onHook(tab: string, e: Hook, request?: string) {
+/** `old`: an earlier window has shown it already. */
+function onHook(tab: string, e: Hook, request?: string, old = false) {
+  const notify: typeof store.notify = (...a) => { if (!old) store.notify(...a) }
   let s = sessionOf(tab)
   if (!s) return
   const id = String(e.session_id ?? s.id)
@@ -643,20 +673,21 @@ function onHook(tab: string, e: Hook, request?: string) {
         if (s.ask) s.asks = [...(s.asks ?? []), a]
         else { s.under = s.status; s.ask = a; s.askedAt = Date.now(); s.status = 'waiting' }
         if (e.agent_id) void nameAgent(s, request, String(e.agent_id), String(e.agent_type ?? 'agent'))
+        // Still open, so it is worth saying again.
         store.notify('needs', d.line.split('\n')[0]!, s.id)
       }
       break
     // Requests that this ends close themselves. An agent's request stays open.
-    case 'Interrupt': doing(s, 'idle'); void unsend(s); break
+    case 'Interrupt': doing(s, 'idle'); if (!old) void unsend(s); break
     case 'Stop':
       about.signedOut = false
       doing(s, 'idle')
-      store.notify('reply', String(e.last_assistant_message ?? '').replaceAll(/[*`#]/g, '').trim().slice(0, 240), s.id)
+      notify('reply', String(e.last_assistant_message ?? '').replaceAll(/[*`#]/g, '').trim().slice(0, 240), s.id)
       break
     case 'StopFailure':
       doing(s, 'idle')
       if (e.error === 'authentication_failed') s.signedOut = about.signedOut = true
-      store.notify(e.error === 'rate_limit' ? 'limit' : 'failed', String(e.last_assistant_message ?? e.error ?? 'The reply stopped with an error.').slice(0, 240), s.id)
+      notify(e.error === 'rate_limit' ? 'limit' : 'failed', String(e.last_assistant_message ?? e.error ?? 'The reply stopped with an error.').slice(0, 240), s.id)
       break
     case 'Notification':
       if (e.notification_type === 'auth_success') { about.signedOut = false; if (s.run === 'ready') store.raw[s.id] = false; break }
@@ -726,8 +757,8 @@ async function paintIcon(dark: boolean) {
   await getCurrentWindow().setIcon(await Picture.new(new Uint8Array(c.getImageData(0, 0, n, n).data), n, n))
 }
 
-/** Sessions that closing Muntin would cut off. */
-const cutOff = () => store.sessions.filter((s) => tabs[s.id] && s.status !== 'idle').length + working()
+/** Sessions that closing Muntin would cut off. Claude Code's go on by themselves, unless a message still waits here. */
+const cutOff = (all = false) => store.sessions.filter((s) => tabs[s.id] && (all ? s.status !== 'idle' : waiting.has(s.id))).length + working()
 
 export async function connect() {
   store.goLive(both)
@@ -738,7 +769,7 @@ export async function connect() {
   dark.addEventListener('change', paint)
   paint()
   await Promise.all([
-    listen<{ tab: string; event: Hook; request?: string }>('hook', ({ payload: p }) => onHook(p.tab, p.event, p.request ?? undefined)),
+    listen<{ tab: string; event: Hook; request?: string; old?: boolean }>('hook', ({ payload: p }) => onHook(p.tab, p.event, p.request ?? undefined, p.old)),
     listen<{ tab: string; call: { name?: string; arguments?: Record<string, unknown> }; request: string }>('call', ({ payload: p }) => {
       const s = sessionOf(p.tab)
       let ok = false, text = 'This session is no longer open in Muntin.'
@@ -764,10 +795,12 @@ export async function connect() {
   const folder = (await invoke<string | null>('start_folder').catch(() => null)) ?? undefined
   const back = backFromUpdate()
   if (prefs.launch === 'choose' && !back) store.start = { folder }
-  connectUpdates(() => cutOff() + store.agents.filter((a) => a.status === 'running').length, () => unsaved().length > 0 || store.sessions.some((s) => s.fresh && !!store.drafts[s.id]?.trim()),
+  connectUpdates(() => cutOff(), () => unsaved().length > 0 || store.sessions.some((s) => s.fresh && !!store.drafts[s.id]?.trim()),
     () => store.sessions.filter((s) => tabs[s.id] && !s.fresh && !s.agent).map((s) => s.id))
   await refreshList().catch((e) => fail(undefined, e))
   await refreshLive().catch(() => {})
+  const kept = await adopt().catch((e) => { fail(undefined, e); return 0 })
+  if (kept && !folder) store.start = null
   // The layout from last time can hold Codex sessions, so it waits for their list, but not for long.
   const others = connectCodex().catch((e) => fail(undefined, e))
   if (prefs.codex && lastTime().some((id) => !store.get(id))) await Promise.race([others, pause(5000)])
@@ -794,7 +827,7 @@ export async function connect() {
   })
   $effect.root(() => {
     $effect(() => {
-      const tabs = store.allTabs().map((t) => ({ ...t, cells: t.cells.map((c) => (c?.kind === 'session' && store.get(c.id)?.fresh ? null : c)) }))
+      const tabs = store.allTabs().map((t) => ({ ...t, cells: t.cells.map((c) => (c?.kind === 'session' && store.get(c.id)?.fresh && !tabOf(c.id) ? null : c)) }))
       localStorage.setItem(PLACE, JSON.stringify({ tabs, tab: store.tab, drafts: Object.fromEntries(Object.entries(store.drafts).filter(([, d]) => d)), pasted: Object.fromEntries(Object.entries(store.pasted).filter(([id]) => store.drafts[id]?.includes('[Pasted text #'))) }))
     })
   })
@@ -808,8 +841,9 @@ export async function connect() {
   await getCurrentWindow().onCloseRequested(async (e) => {
     const files = unsaved().length
     if (files && !(await ask(`${files === 1 ? 'A file has' : `${files} files have`} unsaved changes. Closing Muntin discards them.`, { title: 'Close Muntin?', kind: 'warning', okLabel: 'Discard', cancelLabel: 'Keep open' }))) return e.preventDefault()
-    const n = cutOff()
+    const stop = prefs.closing === 'stop', n = cutOff(stop)
     if (n && !(await ask(`${n === 1 ? 'A session is' : `${n} sessions are`} still working. Closing Muntin stops ${n === 1 ? 'it' : 'them'}.`, { title: 'Close Muntin?', kind: 'warning', okLabel: 'Close', cancelLabel: 'Keep open' }))) return e.preventDefault()
     await saveNow()
+    if (stop) await invoke('stop_tabs').catch(() => {})
   })
 }

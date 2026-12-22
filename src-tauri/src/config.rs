@@ -3,7 +3,7 @@
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
-const KEYS: [&str; 8] = ["model", "effortLevel", "permissions.defaultMode", "outputStyle", "language", "autoMemoryEnabled", "cleanupPeriodDays", "attribution"];
+const KEYS: [&str; 9] = ["model", "effortLevel", "permissions.defaultMode", "outputStyle", "language", "autoMemoryEnabled", "remoteControlAtStartup", "cleanupPeriodDays", "attribution"];
 
 /// Claude Code saves effort for each model: `modelSettings.<model>.effortLevel`.
 fn known(key: &str) -> bool {
@@ -104,6 +104,13 @@ mod tests {
         assert_eq!(pick(&load(&path).unwrap()), json!({ "permissions.defaultMode": "plan" }));
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn everything_the_window_offers_can_be_saved() {
+        let list = include_str!("../../src/lib/settings.svelte.ts").split_once("claudeSettings: ClaudeSetting[] = [").unwrap().1.split_once("\n]").unwrap().0;
+        let keys: Vec<&str> = list.split("{ key: '").skip(1).map(|s| s.split('\'').next().unwrap()).collect();
+        assert_eq!(keys.len(), KEYS.len());
+        for k in keys { assert!(known(k), "{k}") }
     }
     #[test]
     fn effort_is_saved_beside_what_a_model_already_has() {

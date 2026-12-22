@@ -16,6 +16,8 @@ const defaults = {
   workspaces: [] as { name: string; tree: Tree; cells: (Cell | null)[] }[],
   /** What to show when Muntin opens. */
   launch: 'choose' as 'choose' | 'last',
+  /** What happens to Claude Code's sessions when the window closes. */
+  closing: 'finish' as 'finish' | 'stop',
   /** Where the side bar is, the tab that is open in it, and how wide that tab is. */
   rail: 'left' as 'left' | 'right' | 'off',
   side: 'open' as SideTab | '',
@@ -75,7 +77,7 @@ export const effortModels = [['claude-fable-5-2', 'Fable 5.2'], ['claude-opus-5-
 
 /** Claude Code's defaults with a control here. `key` is the name in its settings.json, and `null` leaves it to Claude Code. */
 export type Json = string | number | boolean | null | { [k: string]: Json }
-export type ClaudeSetting = { key: string; label: string; slash?: string; note: string; choices?: [Json, string][] }
+export type ClaudeSetting = { key: string; label: string; slash?: string; note: string; choices?: [Json, string][]; everywhere?: true }
 export const claudeSettings: ClaudeSetting[] = [
   { key: 'model', label: 'Model', slash: '/model', note: 'For new sessions.', choices: [[null, 'Default'], ['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']] },
   { key: 'effortLevel', label: 'Effort', slash: '/effort', note: 'Higher effort thinks longer and uses more of your limit.', choices: [[null, 'Default'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high']] },
@@ -83,7 +85,8 @@ export const claudeSettings: ClaudeSetting[] = [
   { key: 'language', label: 'Reply language', note: 'Such as Korean. Leave it empty for Claude Code’s default.' },
   { key: 'outputStyle', label: 'Output style', slash: '/output-style', note: 'How Claude writes its replies.', choices: [[null, 'Default'], ['Proactive', 'Proactive'], ['Concise', 'Concise'], ['Explanatory', 'Explanatory'], ['Learning', 'Learning']] },
   { key: 'autoMemoryEnabled', label: 'Auto memory', slash: '/memory', note: 'Lets Claude save notes for later sessions.', choices: [[null, 'Default (on)'], [true, 'On'], [false, 'Off']] },
-  { key: 'remoteControlAtStartup', label: 'Remote Control', note: 'Connects every new session, so you can continue it on your phone or at claude.ai/code.', choices: [[null, 'Default'], [true, 'On'], [false, 'Off']] },
+  // Claude Code ignores this one in a folder's files.
+  { key: 'remoteControlAtStartup', everywhere: true, label: 'Remote Control', note: 'Connects every new session, so you can continue it on your phone or at claude.ai/code.', choices: [[null, 'Default'], [true, 'On'], [false, 'Off']] },
   { key: 'attribution', label: 'Credit Claude in Git', note: 'The lines that Claude Code adds to commits and pull requests.', choices: [[null, 'Default (on)'], [{ commit: '', pr: '', sessionUrl: false }, 'Leave out']] },
   { key: 'cleanupPeriodDays', label: 'Keep conversations', note: 'Claude Code deletes conversations that you haven’t used for longer than this. They can’t be brought back.', choices: [[null, 'Default (30 days)'], [90, '90 days'], [365, '1 year'], [3650, '10 years']] },
 ]

@@ -52,6 +52,7 @@
         <div class="row"><label for="set-motion">Motion<small>Windows’ own setting for animations also applies.</small></label><select id="set-motion" bind:value={prefs.motion}><option value="on">On</option><option value="off">Off</option></select></div>
       {:else if page === 'muntin'}
         <div class="row"><label for="set-launch">When Muntin opens</label><select id="set-launch" bind:value={prefs.launch}><option value="choose">Choose sessions</option><option value="last">Open the last layout</option></select></div>
+        <div class="row"><label for="set-close">When Muntin closes<small>Claude Code’s sessions can finish what they are doing. Five minutes after the last output they close, and resume when you message them.</small></label><select id="set-close" bind:value={prefs.closing}><option value="finish">Let sessions finish</option><option value="stop">Stop every session</option></select></div>
         {#if store.driver}
           <label class="row chk"><span><span>Start with Windows<small>Opens Muntin when you sign in.{#if autoError} {autoError}{/if}</small></span></span><input id="set-auto" type="checkbox" checked={auto} onchange={(e) => startUp(e.currentTarget.checked)} /></label>
         {/if}
