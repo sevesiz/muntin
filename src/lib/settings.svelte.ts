@@ -37,6 +37,8 @@ const defaults = {
   agent: 'claude' as Agent,
   /** Flash the taskbar button for a notice while another window is in front. */
   flash: false,
+  /** Look for a new version once a day and download it. */
+  update: true,
   popups: { needs: true, reply: true, done: true, failed: true, conflict: true, limit: true, note: true } as Record<NoticeKind, boolean>,
 }
 const KEY = 'muntin.settings'
@@ -47,7 +49,9 @@ function load(): typeof defaults {
   } catch { return structuredClone(defaults) }
 }
 export const prefs = $state(load())
-export const savePrefs = () => localStorage.setItem(KEY, JSON.stringify(prefs))
+/** The app also keeps most of them in a file. */
+export const onSave = { run: () => {} }
+export const savePrefs = () => { localStorage.setItem(KEY, JSON.stringify(prefs)); onSave.run() }
 
 /** Choices for a single session, passed when it starts. */
 export const sessionChoices = {

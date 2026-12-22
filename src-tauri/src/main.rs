@@ -4,10 +4,12 @@ mod codex;
 mod commands;
 mod config;
 mod files;
+mod home;
 mod hook;
 mod pty;
 mod tools;
 mod transcripts;
+mod update;
 
 use std::path::{Path, PathBuf};
 use tauri::Manager;
@@ -145,8 +147,10 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(pty::Tabs::default())
         .manage(codex::Codex::default())
+        .manage(update::Ready::default())
         .manage(transcripts::Cache::default())
         .manage(transcripts::History::default())
         .setup(|app| {
@@ -162,15 +166,20 @@ fn main() {
             transcripts::list_sessions, transcripts::live_sessions, transcripts::read_transcript, transcripts::find_transcript, transcripts::search_sessions, transcripts::list_agents, transcripts::usage_history,
             files::list_files, files::read_file, files::write_file, files::file_modified, files::git_changes, files::run_command,
             codex::codex_found, codex::codex_start, codex::codex_send,
+            home::home_folder, home::read_settings, home::write_settings, home::new_workspace, home::starts_with_windows, home::start_with_windows,
+            update::this_copy, update::update_check, update::update_install,
             commands::list_commands, config::read_config, config::write_config,
             pty::open_tab, pty::write_tab, pty::resize_tab, pty::close_tab, hook::answer_permission, hook::answer_call
         ])
         .build(tauri::generate_context!())
         .expect("Muntin could not start")
         .run(|app, event| {
-            if let tauri::RunEvent::Exit = event { app.state::<pty::Tabs>().close_all(); app.state::<codex::Codex>().close() }
+            if let tauri::RunEvent::Exit = event { close(app) }
         });
 }
+
+/// Ends what Muntin runs.
+pub fn close(app: &tauri::AppHandle) { app.state::<pty::Tabs>().close_all(); app.state::<codex::Codex>().close() }
 
 pub fn config_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(".claude"))

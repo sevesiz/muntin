@@ -9,6 +9,12 @@
     "windows": [{ "title": "Muntin", "width": 1280, "height": 820, "minWidth": 480, "minHeight": 420, "decorations": false, "dragDropEnabled": false }],
     "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: ipc: http://ipc.localhost" }
   },
+  "plugins": { "updater": {
+    "endpoints": ["https://github.com/sevesiz/muntin/releases/latest/download/latest.json"],
+    "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEwQzM5Q0Y3ODlFNURCMEQKUldRTjIrV0o5NXpERUpEelVFMDRMU2oxdDB0dTNmTDljbG55K0xYWHFJRE1rc2ZoY2IwMWx4ZUcK",
+    "requireSignedVersion": true,
+    "windows": { "installMode": "passive" }
+  } },
   "bundle": { "active": true, "targets": ["nsis"], "publisher": "Sihyeon Park", "license": "MIT", "homepage": "https://github.com/sevesiz/muntin",
     "windows": { "nsis": { "installMode": "currentUser", "installerHooks": "./windows/hooks.nsh" } },
     "icon": ["icons/icon.ico", "icons/icon.png"] }

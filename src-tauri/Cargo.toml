@@ -23,6 +23,10 @@ regex = "1"
 portable-pty = "0.9"
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 uuid = { version = "1", features = ["v4"] }
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.101"
 
 # Small debug builds: this project is developed on machines with little free memory.
 [profile.dev]
