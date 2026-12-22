@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use tauri::Manager;
 
 /// The newest Claude Code this version of Muntin was tested with.
-const TESTED: &str = "2.1.354";
+const TESTED: &str = "2.1.355";
 
 pub fn claude_exe() -> Option<PathBuf> {
     let name = if cfg!(windows) { "claude.exe" } else { "claude" };
