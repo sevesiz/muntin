@@ -40,7 +40,7 @@
 {/if}
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
 {#if files}
-  {#each claudeSettings as c (c.key)}
+  {#each claudeSettings.filter((c) => scope === 'user' || !c.everywhere) as c (c.key)}
     <div class="row">
       <label for="set-{c.key}">{c.label}{#if c.slash} <kbd>{c.slash}</kbd>{/if}<small>{c.key === 'model' && (own(c) ?? above(c)) === 'haiku' ? `${c.note} ${haikuPlans}` : c.note}</small></label>
       {#if c.key === 'effortLevel' && scope === 'user'}
