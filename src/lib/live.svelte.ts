@@ -457,7 +457,8 @@ function watch() {
 const says = new Map<string, Promise<unknown>>()
 function type(s: Session, text: string, now = false): Promise<void> {
   const tab = tabs[s.id]!, next = (says.get(tab) ?? Promise.resolve()).then(() => enter(sessionOf(tab) ?? s, tab, text, now))
-  says.set(tab, next.catch(() => {}))
+  // Text that arrives together with the Enter would be added to this message.
+  says.set(tab, next.catch(() => {}).then(() => pause(200)))
   return next
 }
 /** Types a message into the running session as a paste, so line breaks don't send it early. */
@@ -477,8 +478,6 @@ async function enter(s: Session, tab: string, text: string, now: boolean) {
   }
   await new Promise((r) => setTimeout(r, 180))
   await put(tab, now && !slash ? SEND_NOW : '\r')
-  // Text that arrives together with the Enter would be added to this message.
-  await new Promise((r) => setTimeout(r, 200))
   // Most commands open a menu, which only the terminal can show.
   if (slash) return void afterCommand(s, tab, plain(clean))
   if (s.status === 'idle') {
