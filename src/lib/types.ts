@@ -6,7 +6,13 @@ export type Block =
   | { t: 'diff'; file: string; lines: [' ' | '+' | '-', string][]; failed?: string }
   | { t: 'tool'; name: string; arg: string; result: string; output?: string }
   | { t: 'ask'; command: string; reason: string; answer?: 'once' | 'always' | 'denied'; noAlways?: boolean }
+  | { t: 'question'; questions: Question[] }
+  | { t: 'plan'; text: string; auto?: boolean }
   | { t: 'unknown'; kind: string; text: string }
+
+export type Question = { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string; preview?: string }[] }
+/** The user's reply to a question or a plan. */
+export type Reply = { answers: Record<string, string> } | { mode: 'auto' | 'acceptEdits' | 'default' } | { no: string }
 
 export type Turn = { id: string; role: 'user' | 'claude' | 'note'; blocks: Block[]; images?: string[]
   /** When it was written, and when the last part of it was. */
@@ -14,7 +20,7 @@ export type Turn = { id: string; role: 'user' | 'claude' | 'note'; blocks: Block
   /** Marks where Claude Code summarized the conversation. */
   compact?: boolean }
 export type Status = 'running' | 'waiting' | 'idle'
-export type Ask = { request: string; blocks: Block[]; rules?: unknown }
+export type Ask = { request: string; blocks: Block[]; rules?: unknown; input?: Record<string, unknown> }
 export type Session = {
   id: string; title: string; folder: string; when: string; status: Status; turns: Turn[]
   /** Set on verification sessions: the session the excerpt came from. */
@@ -57,6 +63,10 @@ export type Session = {
   suggested?: Suggestion[]
   /** What the session itself is doing while a request is on show. */
   under?: Status
+  /** What Claude Code shows as its permission mode now, such as `auto`. */
+  mode?: string
+  /** A command runs that can move to the background. */
+  canBack?: boolean
   /** Why messages can't be sent: the terminal is waiting for a choice. */
   blocked?: string
   /** The last message failed because Claude Code is signed out. */
@@ -84,6 +94,17 @@ export type Driver = {
   /** Moves the messages that wait into the message box. */
   takeBack(id: string): void
   answer(id: string, answer: 'once' | 'always' | 'denied'): void
+  /** Answers a question or a plan. */
+  respond(id: string, reply: Reply): void
+  /** Next permission mode, as Shift+Tab does in Claude Code. */
+  nextMode(id: string): void
+  /** Moves the running command to the background. */
+  background(id: string): void
+  files(folder: string): Promise<string[]>
+  /** Skills and commands that were added to Claude Code. */
+  added(folder: string): Promise<{ name: string; does: string }[]>
+  /** Keeps a copy of a dropped file and gives its path. */
+  keep(file: File): Promise<string>
   verify(id: string, draft: VerifyDraft): void
   sleep(id: string): void
   stop(id: string): void
@@ -117,6 +138,8 @@ export function source(b: Block): string {
     case 'diff': return '```diff\n' + b.lines.map(([k, l]) => k + l).join('\n') + '\n```'
     case 'tool': return `${b.name}(${b.arg}): ${b.result}`
     case 'ask': return b.command
+    case 'question': return b.questions.map((q) => q.question).join('\n')
+    case 'plan': return b.text
     case 'unknown': return b.text
   }
 }

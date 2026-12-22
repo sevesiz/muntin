@@ -19,7 +19,7 @@
   $effect(() => { if (tab) paintTerminal(tab, dark[0], dark[3]) })
 </script>
 
-<div class="bar"><span>{s.blocked ?? (s.run === 'starting' ? 'Starting Claude Code' : 'Claude Code in the terminal')}</span><button onclick={() => (store.raw[s.id] = false)}>Back to conversation</button></div>
+<div class="bar"><span>{s.blocked ?? (s.run === 'starting' ? 'Starting Claude Code' : 'Claude Code in the terminal')}</span><button onclick={() => store.driver?.terminal(s.id)}>Back to conversation</button></div>
 {#key tab}
   <div class="term" data-tab={tab} style:background={dark[0]} {@attach (el) => (tab ? untrack(() => showTerminal(tab, el, mayFocus(el))) : undefined)}></div>
 {/key}

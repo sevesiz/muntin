@@ -23,6 +23,7 @@
   function menu(e: MouseEvent) {
     if (live && !getSelection()?.toString() && !(e.target as Element).closest('input, textarea, .cm-editor, .xterm')) e.preventDefault()
   }
+  const stay = (e: DragEvent) => { if (!e.defaultPrevented && e.dataTransfer?.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'none' } }
   function key(e: KeyboardEvent) {
     // Reloading or printing the page makes no sense in an app.
     if (live && (e.key === 'F5' || (e.ctrlKey && !e.altKey && ['r', 'p', 'u', 'g'].includes(e.key.toLowerCase())))) e.preventDefault()
@@ -51,7 +52,8 @@
   const settingsOpen = $derived(store.settings !== null)
 </script>
 
-<svelte:window onkeydown={key} oncontextmenu={menu} />
+<!-- A file dropped beside a message box must not replace the app with that file. -->
+<svelte:window onkeydown={key} oncontextmenu={menu} ondragover={stay} ondrop={stay} />
 
 <div class="frame">
   <!-- Review bar: only in the browser preview. -->

@@ -46,6 +46,8 @@ export function toolBlock(name: string, input: Json, folder: string): Block {
   if (name === 'Edit' && file && typeof input.old_string === 'string' && typeof input.new_string === 'string')
     return { t: 'diff', file, lines: diffLines(input.old_string, input.new_string) }
   if (name === 'Write' && file) return { t: 'tool', name, arg: file, result: `${lines(String(input.content ?? '')).length} lines`, output: clip(String(input.content ?? ''), 12_000) }
+  if (name === 'AskUserQuestion' && Array.isArray(input?.questions)) return { t: 'tool', name: 'Question', arg: clip(input.questions.map((q: Json) => String(q?.question ?? '')).join(' '), 160), result: 'Waiting' }
+  if (name === 'ExitPlanMode') return { t: 'tool', name: 'Plan', arg: clip(firstLine(String(input?.plan ?? '')).replace(/^#+\s*/, ''), 160), result: 'Waiting' }
   const main = file || [input?.command, name.startsWith('mcp__') && input?.path, input?.pattern, input?.query, input?.url, input?.description, ...Object.values(input ?? {})].find((v) => typeof v === 'string' && v.trim()) || ''
   const label = name.startsWith('mcp__') ? name.split('__').slice(1).join(' ').replaceAll('_', ' ') : name
   return { t: 'tool', name: label, arg: clip(firstLine(main), 160), result: 'Running' }
@@ -61,7 +63,7 @@ export function readPrompt(raw: string): { text: string } | { note: string } | n
   if (text.startsWith('<task-notification>')) return { note: tag('summary') ?? 'A background task finished' }
   if (/^<(local-command|bash)-(stdout|stderr)>/.test(text)) {
     const out = text.replace(/<\/?[a-z-]+>/g, '').replace(/\x1b\[[\d;]*m/g, '').trim()
-    return out ? { note: clip(out, 600) } : null
+    return out ? { note: clip(out, 4000) } : null
   }
   if (text.startsWith('<local-command-caveat>')) return null
   if (text.startsWith('[Request interrupted by user')) return { note: 'You stopped this reply' }
@@ -143,11 +145,22 @@ export class Transcript {
     if (r.type === 'queue-operation') return this.hold(String(r.operation), typeof r.content === 'string' ? r.content : '')
     if (r.type === 'bridge-session') { this.remote = r.bridgeSessionId ? this.remote || address(`https://claude.ai/code/${String(r.bridgeSessionId).replace(/^cse_/, 'session_')}`) : ''; return }
     if (r.subtype === 'bridge_status') { this.remote = address(r.url); return }
+    if (r.subtype === 'local_command') return this.local(String(r.content ?? ''), r)
     if (r.type === 'system') { if (r.subtype === 'compact_boundary') this.push('note', [{ t: 'p', text: 'Earlier messages were summarized to free up context' }], r); return }
     if (r.type !== 'user' && r.type !== 'assistant') return
     this.seen++
     if (r.type === 'assistant') this.assistant(r)
+    else if (r.isMeta && typeof r.message?.content === 'string' && r.message.content.startsWith('## Context Usage')) this.push('claude', [{ t: 'p', text: r.message.content }], r)
     else if (!r.isMeta && !r.isCompactSummary) this.user(r.message?.content, r, r.origin?.kind)
+  }
+
+  /** A command that Claude Code ran by itself, or what it printed. */
+  private local(text: string, r: Json) {
+    const p = readPrompt(text)
+    if (!p) return
+    if ('text' in p) return this.push('user', [{ t: 'p', text: p.text }], r)
+    // The grid of /context is drawn for a terminal. The same figures follow as a table.
+    if (!/^Context usage\b/.test(p.note)) this.push('note', [{ t: 'p', text: p.note }], r)
   }
 
   private hold(what: string, text: string) {

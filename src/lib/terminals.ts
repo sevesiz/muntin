@@ -43,13 +43,22 @@ export function showTerminal(tab: string, into: HTMLElement, take: boolean) {
   if (take) t.term.focus()
   return () => { watch.disconnect(); if (t.host.parentElement === into) t.host.remove() }
 }
+/** The last lines that aren't empty, the lowest first. */
+function foot(tab: string, n: number): string[] {
+  const b = all.get(tab)?.term.buffer.active, last: string[] = []
+  if (b) for (let i = b.length - 1; i >= 0 && last.length < n; i--) { const l = b.getLine(i)?.translateToString(true).trim(); if (l) last.push(l) }
+  return last
+}
+/** What the terminal's lowest lines say about the session. `ready`: the message box is there, so no menu covers it. */
+export function glance(tab: string): { mode?: string; canBack: boolean; ready: boolean } {
+  const l = foot(tab, 14), at = l.findIndex((x) => /^─{10}/.test(x)), rows = l.slice(0, at < 0 ? 6 : at + 1).join('\n')
+  const mode = /\b(manual|plan|auto|bypass permissions) mode on\b|\b(accept edits|don.t ask|bypass permissions) on\b/i.exec(rows)
+  const name = (mode?.[1] ?? mode?.[2] ?? '').toLowerCase()
+  return { mode: name === 'accept edits' ? 'acceptEdits' : name || undefined, canBack: l.some((x) => /ctrl\+b to run in background/i.test(x)), ready: at >= 0 && l.slice(at + 1).some((x) => x.startsWith('❯')) && !asking(tab) }
+}
 /** Claude Code shows a menu or a question, so anything typed now would answer it. Its last lines say which keys do that. */
 export function asking(tab: string): boolean {
-  const b = all.get(tab)?.term.buffer.active
-  if (!b) return false
-  const last: string[] = []
-  for (let i = b.length - 1; i >= 0 && last.length < 2; i--) { const l = b.getLine(i)?.translateToString(true).trim(); if (l) last.push(l) }
-  return last.some((l) => /\b(enter to (confirm|select)|esc to (cancel|exit|close|go back))\b/i.test(l))
+  return foot(tab, 2).some((l) => /\b(enter to (confirm|select)|esc to (cancel|exit|close|go back))\b/i.test(l))
 }
 /** Claude Code draws for a dark terminal by default, so terminals use a theme's dark colours in light mode too. */
 export function paintTerminal(tab: string, background: string, foreground: string) {

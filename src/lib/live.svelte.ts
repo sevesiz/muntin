@@ -7,13 +7,13 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow, UserAttentionType } from '@tauri-apps/api/window'
 import { ask, open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { prefs, savePrefs } from './settings.svelte'
+import { prefs, savePrefs, sessionChoices } from './settings.svelte'
 import { unsaved } from './files.svelte'
 import { grid, SLOTS, validTree } from './layout'
 import { about, store, type WorkTab } from './store.svelte'
-import { asking, createTerminal, dropTerminal } from './terminals'
+import { asking, glance, createTerminal, dropTerminal } from './terminals'
 import { runTool } from './tools'
-import { terminalTools, toolBlock, Transcript } from './transcript'
+import { toolBlock, Transcript } from './transcript'
 import type { Ask, Block, Cell, Driver, Options, Session, VerifyDraft } from './types'
 
 type Meta = { id: string; path: string; title: string; cwd: string; modified: number; size: number; used?: string }
@@ -114,8 +114,7 @@ async function read(s: Session) {
     r.prompts = r.t.prompts
     if (tabs[s.id]) {
       if (r.t.stopped) s.status = 'idle'
-      if (r.t.question) needTerminal(s, r.t.question === 'ExitPlanMode' ? 'Claude’s plan is ready for you to approve' : 'Claude has a question for you')
-      else if (s.blocked && s.run === 'ready' && terminalReason === s.id) { s.blocked = undefined; terminalReason = '' }
+      if (!r.t.question && s.blocked && s.run === 'ready' && terminalReason === s.id) { s.blocked = undefined; terminalReason = '' }
       if (s.unreadable) store.raw[s.id] = true
     }
   } catch (e) {
@@ -147,8 +146,11 @@ async function earlier(s: Session) {
 }
 let terminalReason = '' // The session whose block came from its transcript.
 
+/** Sessions whose terminal Muntin opened by itself. It closes again when the menu or question is gone. */
+const lent = new Map<string, 'menu' | 'question'>()
 function needTerminal(s: Session, why: string) {
   if (s.blocked === why) return
+  if (!store.raw[s.id]) lent.set(s.id, 'question')
   s.blocked = why
   terminalReason = s.id
   s.status = 'waiting'
@@ -250,6 +252,46 @@ async function takeBack(s: Session) {
   store.drafts[s.id] = [text, store.drafts[s.id]].filter(Boolean).join('\n')
 }
 
+/** Shows the terminal only if a command opened a menu there, or did something the conversation doesn't show. */
+async function afterCommand(s: Session, tab: string, text: string) {
+  if (/^\/(login|logout)\b/.test(text)) { store.raw[s.id] = true; return }
+  const before = s.turns.length
+  for (let i = 0; i < 14; i++) {
+    await new Promise((r) => setTimeout(r, 250))
+    if (tabs[s.id] !== tab || store.raw[s.id] || s.status !== 'idle') return
+    if (asking(tab)) { lent.set(s.id, 'menu'); store.raw[s.id] = true; return }
+    if (i > 3 && s.turns.length > before) return
+  }
+  if (!/^\/(compact|clear|rename|goal)\b/.test(text)) store.raw[s.id] = true
+}
+
+const seen = new Map<string, { asks: number; clear: number; next?: boolean }>()
+/** Reads the terminals for what no hook reports: the permission mode, and menus or questions nobody sees. */
+function watch() {
+  for (const [id, tab] of Object.entries(tabs)) {
+    const s = store.get(id)
+    if (!s || s.run !== 'ready') continue
+    const g = glance(tab), menu = asking(tab), was = seen.get(id) ?? { asks: 0, clear: 0 }
+    const now = { asks: menu ? was.asks + 1 : 0, clear: g.ready ? was.clear + 1 : 0, next: was.next }
+    if (s.canBack !== g.canBack) s.canBack = g.canBack
+    if (g.mode && g.mode !== s.mode) {
+      s.mode = g.mode
+      // A mode chosen for this session follows, so it is the same after a restart.
+      if (now.next && prefs.options[id]?.mode) { prefs.options[id].mode = g.mode; savePrefs() }
+      now.next = false
+    }
+    // A request held for Muntin's buttons is in the terminal too.
+    if (now.asks >= 3 && !s.ask && !s.blocked && !store.raw[id] && Date.now() - (s.askedAt ?? 0) > 2500) needTerminal(s, 'Claude Code is asking something')
+    if (now.clear >= 2 && lent.has(id)) {
+      lent.delete(id)
+      if (s.blocked) { s.blocked = undefined; if (s.status === 'waiting') s.status = g.canBack || s.queued?.length ? 'running' : 'idle' }
+      store.raw[id] = false
+    }
+    seen.set(id, now)
+  }
+  for (const id of seen.keys()) if (!tabs[id]) { seen.delete(id); lent.delete(id) }
+}
+
 /** Types a message into the running session as a paste, so line breaks don't send it early. */
 async function type(s: Session, text: string, now = false) {
   const tab = tabs[s.id]!
@@ -260,7 +302,7 @@ async function type(s: Session, text: string, now = false) {
   await new Promise((r) => setTimeout(r, 180))
   await invoke('write_tab', { tab, data: now && !slash ? SEND_NOW : '\r' })
   // Most commands open a menu, which only the terminal can show.
-  if (slash) { if (!/^\/(compact|clear|rename|goal|muntin:\w+)\b/.test(clean)) store.raw[s.id] = true; return }
+  if (slash) return void afterCommand(s, tab, clean)
   if (s.status === 'idle') {
     s.status = 'running'
     setTimeout(() => { if (s.queued?.includes(text) && !s.ask && tabs[s.id] === tab) { store.raw[s.id] = true; store.notify('needs', 'Your message may not have been sent. Check the terminal.', s.id); s.queued = [] } }, 15_000)
@@ -297,9 +339,29 @@ const driver: Driver = {
     if (!s || !a) return
     settle(s, a.request)
     if (!s.ask) store.markRead(id)
-    const ok = await invoke<boolean>('answer_permission', { request: a.request, allow: answer !== 'denied', rules: answer === 'always' ? a.rules : null })
+    const ok = await invoke<boolean>('answer_permission', { request: a.request, allow: answer !== 'denied', rules: answer === 'always' ? a.rules : null, input: null, message: null })
     if (!ok) store.notify('failed', 'That request was already answered or withdrawn.', id)
   },
+  async respond(id, reply) {
+    const s = store.get(id), a = s?.ask
+    if (!s || !a) return
+    settle(s, a.request)
+    if (!s.ask) store.markRead(id)
+    const rules = 'mode' in reply ? [{ type: 'setMode', mode: reply.mode, destination: 'session' }] : null
+    const ok = await invoke<boolean>('answer_permission', { request: a.request, allow: !('no' in reply), rules, input: 'answers' in reply ? { ...a.input, answers: reply.answers } : (a.input ?? null), message: 'no' in reply ? reply.no : null })
+    if (!ok) store.notify('failed', 'That was already answered or withdrawn.', id)
+  },
+  nextMode(id) {
+    const s = store.get(id), tab = tabs[id]
+    if (!s || s.ask || s.blocked || (tab && (s.run !== 'ready' || asking(tab)))) return
+    if (tab) { seen.set(id, { asks: 0, clear: 0, next: true }); return void invoke('write_tab', { tab, data: '\x1b[Z' }).catch((e) => fail(id, e)) }
+    const all = sessionChoices.mode.map(([v]) => v as string), at = all.indexOf(prefs.options[id]?.mode ?? '')
+    store.setOptions(id, { mode: all[(at + 1) % all.length] })
+  },
+  background(id) { const s = store.get(id), tab = tabs[id]; if (s?.canBack && tab && !asking(tab)) void invoke('write_tab', { tab, data: '\x02' }).catch((e) => fail(id, e)) },
+  files: (folder) => invoke('list_files', { folder }),
+  added: (folder) => invoke('list_commands', { folder }),
+  keep: async (file) => invoke('save_copy', await file.arrayBuffer(), { headers: { name: encodeURIComponent(file.name) } }),
   verify(id, draft) {
     const s = store.get(id)!
     checks.set(id, draft)
@@ -325,6 +387,10 @@ const driver: Driver = {
     const s = store.get(id)
     if (!s) return
     if (s.run === 'elsewhere') return fail(id, 'This session is open in another terminal.')
+    const tab = tabs[id]
+    // Going back leaves a menu that a command opened, so it doesn't wait there unseen.
+    if (store.raw[id] && tab && lent.get(id) === 'menu' && asking(tab)) void invoke('write_tab', { tab, data: '\x1b' })
+    lent.delete(id)
     store.raw[id] = !store.raw[id]
     if (store.raw[id] && !tabs[id]) void start(s)
   },
@@ -368,10 +434,14 @@ function replace(from: string, to: string) {
 
 // Events
 
+/** Whether this account can use auto mode, as far as any session has shown. */
+let autoSeen = false
 function describe(e: Hook, s: Session): { blocks: Block[]; line: string } {
   const input = e.tool_input ?? {}, name = String(e.tool_name)
   const shown = toolBlock(name, input, s.folder)
   const rule = !Array.isArray(e.permission_suggestions) || !e.permission_suggestions.length
+  if (name === 'AskUserQuestion' && Array.isArray(input.questions)) return { line: String(input.questions[0]?.question ?? 'Claude has a question for you'), blocks: [{ t: 'question', questions: input.questions }] }
+  if (name === 'ExitPlanMode') return { line: 'Claude’s plan is ready for you to approve', blocks: [{ t: 'plan', text: String(input.plan ?? ''), auto: autoSeen }] }
   if (name === 'Bash' || name === 'PowerShell') return { line: String(input.command), blocks: [{ t: 'ask', command: String(input.command), reason: input.description ?? `Runs in ${s.folder}`, noAlways: rule }] }
   if (shown.t === 'diff') return { line: `Edit ${shown.file}`, blocks: [shown, { t: 'ask', command: `Edit ${shown.file}`, reason: `In ${s.folder}`, noAlways: rule }] }
   if (name === 'Write' && shown.t === 'tool') return { line: `Write ${shown.arg}`, blocks: [{ t: 'code', lang: shown.arg, text: String(input.content ?? '') }, { t: 'ask', command: `Write ${shown.arg}`, reason: `In ${s.folder}`, noAlways: rule }] }
@@ -422,13 +492,14 @@ function onHook(tab: string, e: Hook, request?: string) {
     return
   }
   if (!e.hook_event_name && e.version) return onStatus(s, e)
+  if (e.permission_mode === 'auto') autoSeen = true
   switch (e.hook_event_name) {
     case 'UserPromptSubmit': s.signedOut = false; doing(s, 'running'); s.modified = s.used = Date.now(); s.when = 'now'; break
     case 'PermissionRequest':
-      if (terminalTools.includes(e.tool_name) || !request) { needTerminal(s, e.tool_name === 'ExitPlanMode' ? 'Claude’s plan is ready for you to approve' : 'Claude has a question for you'); break }
+      if (!request) { needTerminal(s, 'Claude Code needs a choice'); break }
       {
         const d = describe(e, s)
-        const a: Ask = { request, blocks: d.blocks, rules: e.permission_suggestions }
+        const a: Ask = { request, blocks: d.blocks, rules: e.permission_suggestions, input: e.tool_input }
         if (s.ask) s.asks = [...(s.asks ?? []), a]
         else { s.under = s.status; s.ask = a; s.askedAt = Date.now(); s.status = 'waiting' }
         if (e.agent_id) void nameAgent(s, request, String(e.agent_id), String(e.agent_type ?? 'agent'))
@@ -514,6 +585,7 @@ async function paintIcon(dark: boolean) {
 
 export async function connect() {
   store.goLive(driver)
+  setInterval(watch, 400)
   const dark = matchMedia('(prefers-color-scheme: dark)')
   const paint = () => void paintIcon(dark.matches).catch(console.error)
   dark.addEventListener('change', paint)

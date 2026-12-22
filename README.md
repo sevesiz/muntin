@@ -19,6 +19,9 @@ A muntin is one of the bars that divide a window into panes.
 - **Conversations you can scan.** Each question stands apart from its answer, and the commands and edits behind an answer are one click away. The side bar lists every question with what came of it: search them, read an answer there, or jump to its place.
 - **Nothing disappears after a summary.** When Claude Code compacts a conversation, the terminal can stop showing what came before. Muntin still shows all of it: keep scrolling up.
 - **Keep typing while Claude works.** A message waits for the current step. Press `↑` to take it back and change it, or `Ctrl+Enter` to send it without waiting.
+- **Claude's questions and plans** are answered with buttons in the chat. Send a plan back with what to change, or approve it and choose how much Claude may do by itself.
+- **The keys you know from Claude Code.** `/` lists commands, also your own skills, `@` finds files, `!` runs a shell command, `Shift+Tab` changes the permission mode, `↑` brings back an earlier message, `Esc` stops, `Esc` twice rewinds, and `Ctrl+B` moves a command to the background. Drop files anywhere on a session to add them.
+- **The terminal when it's needed.** A command that opens a menu shows it, and the chat returns when you close it.
 - **All sessions in one list** (`Ctrl+K`), from every folder. Tick several to open them together, pin the ones you return to, or search inside conversations.
 - **Tabs** (`Ctrl+T`), each with its own layout, to keep related sessions together. They stay out of the way as a few short bars, and come down when the pointer is near. Drag a pane onto a tab to move it there.
 - **Agents beside their session**, as small live chats. Click one to read its whole conversation.
