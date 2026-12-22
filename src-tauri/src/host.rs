@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 struct Tab {
     input: Sender<Vec<u8>>, master: Box<dyn MasterPty + Send>, killer: Box<dyn ChildKiller + Send + Sync>, pid: Option<u32>,
     cwd: String, session: String, size: (u16, u16), past: Past, events: Vec<Event>, busy: bool, last: Instant,
+    /// How often its background work earned it another rest.
+    more: u32,
 }
 /// `old`: a window has shown it already.
 struct Event { body: Value, request: Option<String>, old: bool }
@@ -28,6 +30,32 @@ struct Host { state: Mutex<State>, port: u16, window: String, hooks: String }
 /// What a terminal printed, so that a new window can show it. Only the end is kept.
 #[derive(Default)]
 struct Past { bytes: Vec<u8>, modes: BTreeMap<u32, bool> }
+impl Tab {
+    /// Ends Claude Code and what it runs, such as commands in the background. Takes a moment, so it goes on by itself.
+    fn end(&mut self) {
+        let (pid, mut killer) = (self.pid, self.killer.clone_killer());
+        std::thread::spawn(move || {
+            #[cfg(windows)]
+            if let Some(p) = pid { let _ = crate::quiet(std::process::Command::new("taskkill").args(["/PID", &p.to_string(), "/T", "/F"])).output(); }
+            let _ = pid;
+            let _ = killer.kill();
+        });
+    }
+    /// Claude Code's reply is over, but a command or an agent that it started may still run.
+    fn behind(&self, rest: Duration) -> bool {
+        let agents = self.events.iter().find_map(|e| e.body["transcript_path"].as_str()).map(|p| Path::new(p).with_extension("").join("subagents"));
+        let fresh = |f: std::fs::DirEntry| f.metadata().ok()?.modified().ok()?.elapsed().ok().map(|t| t < rest);
+        if agents.and_then(|d| std::fs::read_dir(d).ok()).is_some_and(|d| d.flatten().any(|f| fresh(f) == Some(true))) { return true }
+        self.pid.is_some_and(|p| with_commands().contains(&p))
+    }
+}
+/// The processes that run a command. Claude Code runs those in a shell, and its servers without one.
+pub fn with_commands() -> Vec<u32> {
+    let mut sys = sysinfo::System::new();
+    sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, sysinfo::ProcessRefreshKind::nothing());
+    let shell = |p: &sysinfo::Process| ["bash", "sh", "zsh", "pwsh", "powershell"].contains(&p.name().to_string_lossy().to_lowercase().trim_end_matches(".exe"));
+    sys.processes().values().filter(|p| shell(p)).filter_map(|p| Some(p.parent()?.as_u32())).collect()
+}
 const KEEP: usize = 1 << 20;
 impl Past {
     fn add(&mut self, new: &[u8]) {
@@ -66,7 +94,7 @@ impl State {
             "SessionStart" => t.events.retain(|e| name(&e.body).is_empty()),
             "" => t.events.retain(|e| !name(&e.body).is_empty()),
             "PermissionRequest" => {}
-            n if turn(n) => { t.busy = n == "UserPromptSubmit"; t.events.retain(|e| !turn(&name(&e.body))) }
+            n if turn(n) => { t.busy = n == "UserPromptSubmit"; t.more = 0; t.events.retain(|e| !turn(&name(&e.body))) }
             _ => return,
         }
         t.events.push(Event { body: body.clone(), request: request.cloned(), old });
@@ -80,22 +108,29 @@ pub fn run(file: &Path) {
     let key = || uuid::Uuid::new_v4().to_string();
     let state = State { tabs: HashMap::new(), window: None, windows: 0, waiting: HashMap::new(), left: Instant::now() };
     let host = Arc::new(Host { state: Mutex::new(state), port: at.port(), window: key(), hooks: key() });
-    // Sessions get only the key for hooks, which can't answer requests or type.
-    let about = json!({ "v": wire::VERSION, "port": host.port, "key": host.window, "exe": std::env::current_exe().unwrap_or_default(), "config": crate::config_dir() });
+    // Sessions are given only the key for hooks, which can't answer requests or type. The window's key keeps out other
+    // users and mistakes, not a program of the same user that goes looking for it in this file.
+    let about = json!({ "v": wire::VERSION, "pid": std::process::id(), "by": std::env::args().nth(3).and_then(|p| p.parse::<u32>().ok()), "port": host.port, "key": host.window, "exe": std::env::current_exe().unwrap_or_default(), "config": crate::config_dir() });
     let new = file.with_extension("tmp");
     if std::fs::write(&new, about.to_string()).and_then(|_| std::fs::rename(&new, file)).is_err() { return }
     let accept = host.clone();
     std::thread::spawn(move || for s in listener.incoming().flatten() { let h = accept.clone(); std::thread::spawn(move || { let _ = serve(&h, s); }); });
     let rest = std::env::var("MUNTIN_REST").ok().and_then(|s| s.parse().ok()).map_or(Duration::from_secs(300), Duration::from_secs);
+    let mut tick = Instant::now();
     loop {
         std::thread::sleep(Duration::from_millis(500));
         let mut s = host.state.lock().unwrap();
+        // The computer slept. That time doesn't count as silence.
+        if tick.elapsed() > Duration::from_secs(30) { for t in s.tabs.values_mut() { t.last = Instant::now() } }
+        tick = Instant::now();
         if s.window.is_some() { continue }
         if s.tabs.is_empty() { if s.left.elapsed() > Duration::from_secs(if s.windows > 0 { 1 } else { 15 }) { break } else { continue } }
         for t in s.tabs.values_mut() {
             // Claude Code redraws its clock while it works, so a long silence means that it stopped without a word.
             let limit = if t.events.iter().any(|e| e.request.is_some()) { continue } else if t.busy { rest * 12 } else { rest };
-            if t.last.elapsed() > limit { let _ = t.killer.kill(); }
+            if t.last.elapsed() < limit { continue }
+            t.last = Instant::now();
+            if !t.busy && t.more < 11 && t.behind(rest) { t.more += 1 } else { t.end() }
         }
     }
     let _ = std::fs::remove_file(file);
@@ -181,7 +216,7 @@ fn window(host: &Arc<Host>, mut stream: TcpStream, mut reader: BufReader<TcpStre
                 wire::Frame::Data(tab, bytes) => { if let Some(t) = host.state.lock().unwrap().tabs.get(&tab) { let _ = t.input.send(bytes); } }
                 wire::Frame::Json(v) if v["do"] == "open" => {
                     let (h, out) = (host.clone(), out.clone());
-                    std::thread::spawn(move || { let r = open(&h, &v); let _ = out.send(wire::json(&match r { Ok(pid) => json!({ "re": v["id"], "ok": pid }), Err(e) => json!({ "re": v["id"], "err": e }) })); });
+                    std::thread::spawn(move || { let r = open(&h, &v); let _ = out.send(wire::json(&match r { Ok(pid) => json!({ "re": v["id"], "ok": pid, "tab": v["tab"] }), Err(e) => json!({ "re": v["id"], "err": e }) })); });
                 }
                 wire::Frame::Json(v) => { let r = act(host, &v); if v["id"].is_u64() { let _ = out.send(wire::json(&json!({ "re": v["id"], "ok": r }))); } }
             }
@@ -192,7 +227,7 @@ fn window(host: &Arc<Host>, mut stream: TcpStream, mut reader: BufReader<TcpStre
     if s.window.as_ref().is_some_and(|w| w.0 == me) {
         s.window = None;
         s.left = Instant::now();
-        for t in s.tabs.values_mut() { t.last = Instant::now() }
+        for t in s.tabs.values_mut() { t.last = Instant::now(); t.more = 0 }
     }
     Some(())
 }
@@ -206,8 +241,8 @@ fn act(host: &Host, v: &Value) -> bool {
             t.size = (cols as u16, rows as u16);
             t.master.resize(PtySize { rows: rows as u16, cols: cols as u16, pixel_width: 0, pixel_height: 0 }).is_ok()
         }
-        "close" => s.tabs.get_mut(tab).is_some_and(|t| t.killer.kill().is_ok()),
-        "stop" => { for t in s.tabs.values_mut() { let _ = t.killer.kill(); } true }
+        "close" => s.tabs.get_mut(tab).map(Tab::end).is_some(),
+        "stop" => { for t in s.tabs.values_mut() { t.end() } true }
         "answer" => {
             let request = v["request"].as_str().unwrap_or_default();
             let Some(stream) = s.waiting.remove(request) else { return false };
@@ -227,12 +262,14 @@ fn open(host: &Arc<Host>, v: &Value) -> Result<Option<u32>, String> {
     let pty::Running { master, mut writer, mut reader, mut child } = pty::run(&start, plugin, &format!("{}:{}:{tab}", host.port, host.hooks), size)?;
     let (input, typed) = channel::<Vec<u8>>();
     let pid = child.process_id();
-    let entry = Tab { input, master, killer: child.clone_killer(), pid, cwd: start.cwd.clone(), session: start.id(), size, past: Past::default(), events: vec![], busy: start.prompt.is_some(), last: Instant::now() };
+    let entry = Tab { input, master, killer: child.clone_killer(), pid, cwd: start.cwd.clone(), session: start.id(), size, past: Past::default(), events: vec![], busy: start.prompt.is_some(), last: Instant::now(), more: 0 };
     host.state.lock().unwrap().tabs.insert(tab.clone(), entry);
     // Typing can wait until Claude Code reads it, so it must not hold up anything else.
     std::thread::spawn(move || for b in typed { if writer.write_all(&b).and_then(|_| writer.flush()).is_err() { break } });
     let (h, id) = (host.clone(), tab.clone());
+    let (read_all, drained) = channel::<()>();
     std::thread::spawn(move || {
+        let _end = read_all;
         let mut buf = [0u8; 16 * 1024];
         while let Ok(n) = reader.read(&mut buf) {
             if n == 0 { break }
@@ -244,13 +281,13 @@ fn open(host: &Arc<Host>, v: &Value) -> Result<Option<u32>, String> {
     let h = host.clone();
     std::thread::spawn(move || {
         let code = child.wait().map(|s| s.exit_code()).unwrap_or(1);
+        // Closing the terminal lets out its last output, such as why Claude Code ended. That needs the lock, and goes first.
+        let gone = h.state.lock().unwrap().tabs.remove(&tab);
+        std::thread::spawn(move || drop(gone));
+        let _ = drained.recv_timeout(Duration::from_secs(2));
         let mut s = h.state.lock().unwrap();
-        let gone = s.tabs.remove(&tab);
         s.left = Instant::now();
         s.tell(json!({ "on": "tab-exit", "tab": tab, "code": code }));
-        // Closing the terminal waits for its last output, which needs the lock.
-        drop(s);
-        drop(gone);
     });
     Ok(pid)
 }
@@ -275,7 +312,7 @@ mod tests {
         let pair = portable_pty::native_pty_system().openpty(PtySize::default()).unwrap();
         #[derive(Debug)] struct Not;
         impl ChildKiller for Not { fn kill(&mut self) -> std::io::Result<()> { Ok(()) } fn clone_killer(&self) -> Box<dyn ChildKiller + Send + Sync> { Box::new(Not) } }
-        s.tabs.insert("t".into(), Tab { input: channel().0, master: pair.master, killer: Box::new(Not), pid: None, cwd: String::new(), session: "a".into(), size: (1, 1), past: Past::default(), events: vec![], busy: false, last: Instant::now() });
+        s.tabs.insert("t".into(), Tab { input: channel().0, master: pair.master, killer: Box::new(Not), pid: None, cwd: String::new(), session: "a".into(), size: (1, 1), past: Past::default(), events: vec![], busy: false, last: Instant::now(), more: 0 });
         let ev = |n: &str| json!({ "hook_event_name": n, "session_id": "b" });
         s.log("t", &json!({ "version": 1 }), None);
         for n in ["SessionStart", "UserPromptSubmit", "Notification"] { s.log("t", &ev(n), None) }

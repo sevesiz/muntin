@@ -21,8 +21,8 @@ export function createTerminal(tab: string, build: number, input: (data: string)
     // A key meant for what was here a moment ago must not answer a question that has just appeared.
     if (Date.now() < entry.quiet || (e.key === 'Enter' && e.repeat)) { e.preventDefault(); return false }
     if (e.type !== 'keydown' || !e.ctrlKey || e.altKey) return true
-    if (e.key === 'c' && term.hasSelection()) { navigator.clipboard.writeText(term.getSelection()); term.clearSelection(); return false }
-    return !['`', '\\', ',', 'k', 'v', 'e', 'D'].includes(e.key)
+    if (e.key.toLowerCase() === 'c' && !e.shiftKey && term.hasSelection()) { navigator.clipboard.writeText(term.getSelection()); term.clearSelection(); return false }
+    return !['`', '\\', ',', 'k', 'v', 'e', 'd', 'tab'].includes(e.key.toLowerCase())
   })
   const host = document.createElement('div')
   host.style.cssText = 'width:100%;height:100%'

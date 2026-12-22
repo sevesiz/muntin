@@ -11,6 +11,7 @@
   import Status from './Status.svelte'
 
   const here = $derived(store.start?.folder)
+  let most = $state(100)
   let q = $state(''), chosen = $state<string[]>([])
   const old = $derived(store.sessions.filter((s) => !s.fresh))
   const hits = $derived.by(() => {
@@ -43,14 +44,15 @@
     {#if last.length}
       <button class="last" onclick={() => (store.start = null)}><b>Continue where you left off</b><span>{last.map((s) => s!.title).join(', ')}</span></button>
     {/if}
-    <input class="field" id="start-q" {@attach focus} bind:value={q} onkeydown={key} aria-label="Search sessions" placeholder="Search sessions in every folder" />
+    <input class="field" id="start-q" {@attach focus} bind:value={q} onkeydown={key} aria-label="Search sessions" oninput={() => (most = 100)} placeholder="Search sessions in every folder" />
     <div class="list scroll">
-      {#each hits as s (s.id)}
+      {#each hits.slice(0, most) as s (s.id)}
         <label class={['item', { sel: chosen.includes(s.id) }]} animate:flip={glide()} ondblclick={() => open([...new Set([...chosen, s.id])])}>
           <input type="checkbox" checked={chosen.includes(s.id)} disabled={chosen.length >= SLOTS && !chosen.includes(s.id)} onchange={() => toggle(s.id)} />
           <span class="t">{s.title}</span><Status {s} /><span class="f">{s.folder}</span><span class="w">{s.when}</span>
         </label>
       {:else}<p>{old.length ? `No title or folder matches “${q}”.` : store.ready ? 'No sessions yet. Start one on the right.' : 'Loading sessions'}</p>{/each}
+      {#if hits.length > most}<button class="btn more" onclick={() => (most += 300)}>Show {Math.min(300, hits.length - most)} more</button>{/if}
     </div>
     <div class="foot">
       <button class="btn go" disabled={!chosen.length} onclick={() => open(chosen)}>{chosen.length > 1 ? `Open ${chosen.length} together` : 'Open'}</button>
@@ -95,4 +97,5 @@
   .recent { margin: 0 -10px; } .recent button { display: flex; gap: 12px; align-items: baseline; width: 100%; padding: 7px 10px; border-radius: var(--r); text-align: left; } .recent button:hover { background: var(--soft); } .recent b { font-weight: 600; white-space: nowrap; }
   p { margin: 8px 10px; color: var(--dim); }
   @media (max-width: 720px) { .start { grid-template-columns: 1fr; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); } .new { border-left: 0; border-top: 1px solid var(--line); overflow: auto; justify-content: flex-start; } .mark { display: none; } section { padding-block: 16px; } }
+  .more { margin: 8px 0; }
 </style>

@@ -1,6 +1,7 @@
 <!-- A pane raised over the layout. It goes back down when the pointer moves to the margin, unless text is unsent. -->
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { backdrop } from '../backdrop'
   import { fade, lift } from '../motion'
   import { prefs } from '../settings.svelte'
   import { store } from '../store.svelte'
@@ -32,7 +33,7 @@
     timer = setTimeout(() => {
       timer = undefined
       const { cell } = peek
-      const unsent = s ? (store.drafts[s.id] ?? '').trim() : cell.kind === 'file' && unsaved().some((b) => b.folder === cell.folder && b.path === cell.path)
+      const unsent = s ? (store.drafts[s.id] ?? '').trim() || store.pictures[s.id]?.length : cell.kind === 'file' && unsaved().some((b) => b.folder === cell.folder && b.path === cell.path)
       if (!store.peek?.pinned && !unsent && !store.verify && !store.switcher && store.settings === null) close(e)
     }, prefs.leaveDelay)
   }
@@ -41,7 +42,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="back" transition:fade|global onpointermove={margin} onclick={(e) => e.target === e.currentTarget && close(e)}>
+<div class="back" transition:fade|global onpointermove={margin} {@attach backdrop(close)}>
   {#key cellKey(peek.cell)}
     <div class="panel" role="dialog" oncontextmenu={(e) => { if (s && !s.parent) store.openPanel(e, s.id) }} aria-label={title} tabindex="-1" onpointerenter={inside} in:lift|global={{ from: peek.from }} out:lift|global={{ from: peek.from, duration: 150 }}>
       <div class="bar"><b>{title}</b>{#if s}<span>{s.folder}</span><Status {s} /><SessionMenu {s} />{/if}<button class="icon" aria-label="Close" onclick={close}><Icon name="close" /></button></div>

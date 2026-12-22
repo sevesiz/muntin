@@ -53,6 +53,8 @@ function load(): typeof defaults {
 export const prefs = $state(load())
 /** The app also keeps most of them in a file. */
 export const onSave = { run: () => {} }
+// Another window of Muntin saved something. Without this, the next save here would undo it.
+addEventListener('storage', (e) => { if (e.key === KEY && e.newValue) Object.assign(prefs, load()) })
 export const savePrefs = () => { localStorage.setItem(KEY, JSON.stringify(prefs)); onSave.run() }
 
 /** Choices for a single session, passed when it starts. */

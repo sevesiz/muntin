@@ -1,5 +1,6 @@
 /** Motion used across the window. CSS handles hover and state changes; this handles things that come and go. */
 import { cubicOut } from 'svelte/easing'
+import { createSubscriber } from 'svelte/reactivity'
 import { prefs } from './settings.svelte'
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -18,6 +19,13 @@ export function lift(el: HTMLElement, { from, duration = 200 }: { from?: DOMRect
   const [x, y, w, h] = from ? [from.left - r.left, from.top - r.top, from.width / r.width, from.height / r.height] : [r.width * 0.01, 10, 0.98, 0.98]
   return { duration: ms(duration), easing: cubicOut, css: (t: number, u: number) => `transform:translate(${x * u}px,${y * u}px) scale(${1 - (1 - w) * u},${1 - (1 - h) * u});opacity:${Math.min(1, t * 1.8)}` }
 }
+let beats = 0
+const beating = createSubscriber((update) => { const t = setInterval(() => { if (!document.hidden) { beats++; update() } }, 350); return () => clearInterval(t) })
+/**
+ * Counts up about three times a second, for signs that something is working. A CSS animation that never ends would
+ * draw the window again for every frame of the screen, which used most of a processor core at 144 Hz.
+ */
+export const beat = () => { if (still()) return 0; beating(); return beats }
 /** For lists that reorder. */
 export const glide = () => ({ duration: ms(200), easing: cubicOut })
 

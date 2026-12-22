@@ -1,13 +1,16 @@
 <!-- Claude's plan, to approve or to send back with changes. -->
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { store } from '../store.svelte'
   import Markdown from './Markdown.svelte'
   let { text, auto = false, session }: { text: string; auto?: boolean; session: string } = $props()
   const key = $props.id()
-  let change = $state('')
+  const id = untrack(() => store.get(session)?.ask?.request ?? key)
+  untrack(() => { store.partial[id] ??= { picked: {}, other: {}, own: {}, change: '' } })
+  const kept = untrack(() => store.partial[id]!)
   function back(e: SubmitEvent) {
     e.preventDefault()
-    store.respond(session, { no: change.trim() ? `The user wants changes to the plan before you start: ${change.trim()}` : 'The user wants to keep planning. Ask what to change.' })
+    store.respond(session, { no: kept.change.trim() ? `The user wants changes to the plan before you start: ${kept.change.trim()}` : 'The user wants to keep planning. Ask what to change.' })
   }
 </script>
 
@@ -18,7 +21,7 @@
     <button class={['btn', { go: !auto }]} onclick={() => store.respond(session, { mode: 'acceptEdits' })}>Approve, accept edits</button>
     <button class="btn" onclick={() => store.respond(session, { mode: 'default' })}>Approve, ask me first</button>
   </div>
-  <form onsubmit={back}><input class="field" id="{key}-change" aria-label="What to change in the plan" placeholder="Or say what to change" bind:value={change} /><button class="btn">Keep planning</button></form>
+  <form onsubmit={back}><input class="field" id="{key}-change" aria-label="What to change in the plan" placeholder="Or say what to change" bind:value={kept.change} /><button class="btn">Keep planning</button></form>
 </section>
 
 <style>

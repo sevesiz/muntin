@@ -1,10 +1,14 @@
 <!-- Claude's own questions, answered here instead of in the terminal. -->
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { store } from '../store.svelte'
   import { nameOf, type Question } from '../types'
   let { questions, session }: { questions: Question[]; session: string } = $props()
   const key = $props.id()
-  let picked = $state<Record<number, string[]>>({}), other = $state<Record<number, string>>({}), own = $state<Record<number, boolean>>({})
+  /** Kept while the question is open, so enlarging the pane doesn't lose it. */
+  const id = untrack(() => store.get(session)?.ask?.request ?? key)
+  untrack(() => { store.partial[id] ??= { picked: {}, other: {}, own: {}, change: '' } })
+  const { picked, other, own } = untrack(() => store.partial[id]!)
   const answer = (i: number) => [...(picked[i] ?? []), ...(own[i] && other[i]?.trim() ? [other[i].trim()] : [])]
   const ready = $derived(questions.every((_, i) => answer(i).length))
   function pick(i: number, label: string, many?: boolean) {

@@ -1,5 +1,6 @@
 <!-- Claude Code's /mcp menu: the servers of one session. -->
 <script lang="ts">
+  import { backdrop } from '../backdrop'
   import { untrack } from 'svelte'
   import type { Screen, Server } from '../menus'
   import { fade, pop } from '../motion'
@@ -40,7 +41,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="back" transition:fade|global onclick={(e) => e.target === e.currentTarget && (store.menu = null)}>
+<div class="back" transition:fade|global {@attach backdrop(() => (store.menu = null))}>
   <div class="box" transition:pop|global role="dialog" aria-modal="true" aria-label="MCP servers" tabindex="-1" {@attach focus}>
     <h2>{screen && screen.kind !== 'servers' ? screen.title : 'MCP servers'}</h2>
     {#if error}<p class="error" role="alert">{error}</p>{/if}

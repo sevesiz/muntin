@@ -2,12 +2,13 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{ipc::Channel, AppHandle, Emitter, Manager, State};
 
-struct Server { child: Child, stdin: Option<ChildStdin>, n: u32 }
+struct Server { child: Child, stdin: Option<Sender<String>>, n: u32 }
 #[derive(Default)]
 pub struct Codex(Mutex<(Option<Server>, u32)>);
 
@@ -57,11 +58,14 @@ pub fn codex_start(app: AppHandle, codex: State<'_, Codex>, on_line: Channel<Str
     if let Some(home) = std::env::home_dir() { cmd.current_dir(home); }
     let mut child = crate::quiet(&mut cmd).spawn().map_err(|e| format!("Codex didn’t start. {e}"))?;
     let (stdin, out, err) = (child.stdin.take(), child.stdout.take().ok_or("no output")?, child.stderr.take().ok_or("no output")?);
+    // Codex may take its time to read, which must not hold up anything else.
+    let (put, lines_in) = channel::<String>();
+    if let Some(mut pipe) = stdin { std::thread::spawn(move || for l in lines_in { if pipe.write_all(l.as_bytes()).and_then(|_| pipe.flush()).is_err() { break } }); }
     let n = {
         let mut held = codex.0.lock().unwrap();
         held.1 += 1;
         let n = held.1;
-        held.0 = Some(Server { child, stdin, n });
+        held.0 = Some(Server { child, stdin: Some(put), n });
         n
     };
     // Read all the time, or a full pipe would stop the server. Only a line that names a problem can explain its end.
@@ -93,9 +97,9 @@ fn lines(from: impl std::io::Read) -> impl Iterator<Item = String> {
 
 #[tauri::command(async)]
 pub fn codex_send(codex: State<'_, Codex>, line: String) -> Result<(), String> {
-    let mut held = codex.0.lock().unwrap();
-    let stdin = held.0.as_mut().and_then(|s| s.stdin.as_mut()).ok_or("Codex isn’t running.")?;
-    stdin.write_all(format!("{line}\n").as_bytes()).and_then(|_| stdin.flush()).map_err(|e| e.to_string())
+    let held = codex.0.lock().unwrap();
+    let stdin = held.0.as_ref().and_then(|s| s.stdin.as_ref()).ok_or("Codex isn’t running.")?;
+    stdin.send(format!("{line}\n")).map_err(|_| "Codex isn’t running.".into())
 }
 
 #[cfg(test)]

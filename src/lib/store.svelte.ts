@@ -3,7 +3,7 @@ import { grid, insertSlot, mainAndSide, moveSlot, place, removeSlot, shape, SLOT
 import { sample, sampleAgents } from './sample'
 import { prefs, savePrefs } from './settings.svelte'
 import { sampleMenus } from './sampleMenus'
-import { base, cellKey, monitorLabel, type monitorKinds, type Block, type Cell, type Driver, type Reply, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Options, type Session, type Suggestion, type Todo, type VerifyDraft } from './types'
+import { base, cellKey, monitorLabel, noticeLabel, type monitorKinds, type Block, type Cell, type Driver, type Reply, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Options, type Session, type Suggestion, type Todo, type VerifyDraft } from './types'
 
 const uid = () => crypto.randomUUID()
 const ago = (min: number) => new Date(Date.now() - min * 60_000)
@@ -65,7 +65,10 @@ export class Store {
   raw = $state<Record<string, boolean>>({})
   /** A question to scroll to. A new object each time, so the same one can be asked for again. */
   found = $state.raw<null | { session: string; id: string }>(null)
-  goTo(session: string, id: string) { this.raw[session] = false; this.found = { session, id } }
+  goTo(session: string, id: string) { this.raw[session] = false; this.found = { session, id }
+    // A small pane shows no conversation, so it is raised.
+    setTimeout(() => { if (this.found?.id === id && !this.peek && this.shown.some((c) => c?.kind === 'session' && c.id === session)) this.openPeek({ kind: 'session', id: session }, true) }, 150)
+  }
   /** The work behind answers that was opened or folded by hand. */
   opened = $state<Record<string, boolean>>({})
   tabs = $state.raw<WorkTab[]>([blankTab()])
@@ -73,6 +76,16 @@ export class Store {
   drafts = $state<Record<string, string>>({})
   /** Long texts that stand as one line in those drafts. */
   pasted = $state<Record<string, string[]>>({})
+  /** Answers to questions that are only half given, by request. */
+  partial = $state<Record<string, { picked: Record<number, string[]>; other: Record<number, string>; own: Record<number, boolean>; change: string }>>({})
+  /** The window has just come to the front. Where the pointer happens to be then means nothing. */
+  back: { x: number; y: number } | true | null = null
+  /** When a key or button was last pressed. */
+  touched = 0
+  /** A dialog covers the page. */
+  over = $derived(!!this.switcher || this.settings !== null || !!this.menu || !!this.compare)
+  /** Pictures that aren't sent yet, for each session. */
+  pictures = $state<Record<string, string[]>>({})
   notices = $state<Notice[]>([
     { id: 'n1', kind: 'needs', session: 'auth', text: 'npm test -- src/auth', at: ago(1), read: false },
     { id: 'n2', kind: 'conflict', session: 'retry', text: 'src/http/client.ts was also changed by “Cache dependencies in CI”', at: ago(3), read: false },
@@ -111,7 +124,7 @@ export class Store {
     this.tabs = this.tabs.map((t) => ({ ...t, cells: t.cells.map(swap) }))
     if (this.peek) this.peek = { ...this.peek, cell: swap(this.peek.cell)! }
     if (this.panel?.id === from) this.panel = null
-    for (const map of [this.drafts, this.pasted, this.raw, prefs.options] as Record<string, unknown>[]) if (from in map) { map[to] = map[from]; delete map[from] }
+    for (const map of [this.drafts, this.pasted, this.pictures, this.raw, prefs.options] as Record<string, unknown>[]) if (from in map) { map[to] = map[from]; delete map[from] }
     prefs.pinned = prefs.pinned.map((p) => (p === from ? to : p))
     for (const t of prefs.todos) if (t.session === from) t.session = to
     for (const n of this.notices) if (n.session === from) n.session = to
@@ -273,6 +286,8 @@ export class Store {
   setLayout(name: LayoutName) { this.start = null; this.arrange(layouts[name].tree) }
   /** Opens several sessions, on their own or next to what is already open. */
   openMany(ids: string[], keep: boolean) {
+    // A layout that took some arranging stays in its tab.
+    if (!keep && this.shown.filter((c) => c).length > 1) this.addTab()
     this.start = null
     this.switcher = null
     this.peek = null
@@ -433,10 +448,12 @@ export class Store {
     const r = place(this.tree).panes.find((p) => p.slot === this.at)
     return !!r && r.w * this.area.w >= 430 && r.h * this.area.h >= 340 && c?.kind === 'session' && c.id === id
   }
-  notify(kind: NoticeKind, text: string, id?: string) {
-    const seen = !!id && this.watching(id)
+  /** `show`: the session itself doesn't say this, so it is shown even while you look at it. */
+  notify(kind: NoticeKind, text: string, id?: string, show = false) {
+    const seen = !show && !!id && this.watching(id)
     const n: Notice = { id: uid(), kind, session: id, text, at: new Date(), read: seen }
     this.notices.unshift(n)
+    if (this.notices.length > 400) this.notices.length = 300
     if (seen || !prefs.popups[kind]) return
     if (prefs.flash && !document.hasFocus()) this.driver?.attention(kind === 'needs')
     this.toasts = [n.id, ...this.toasts].slice(0, 3)
@@ -458,7 +475,8 @@ export class Store {
       if (i >= 0) this.at = i
       if (this.slots.length === 1 && i >= 0) this.markRead(n.session)
       else this.openPeek(session(n.session), true)
-    } else this.openMonitor('usage')
+    } else if (n.kind === 'limit') this.openMonitor('usage')
+    else this.log = true
   }
 
   // Sessions
@@ -511,6 +529,7 @@ export class Store {
   respond(id: string, reply: Reply) {
     const s = this.get(id)
     if (!s?.ask || Date.now() - (s.askedAt ?? 0) < 400) return
+    if (s.ask.request) delete this.partial[s.ask.request]
     if (this.driver) return this.driver.respond(id, reply)
     s.ask = undefined
     this.reply(id, [{ t: 'p', text: 'answers' in reply ? `You chose ${Object.values(reply.answers).join(', ')}.` : 'mode' in reply ? 'I’ll start on the plan now.' : 'What should I change?' }], 'reply')
@@ -585,3 +604,5 @@ export class Store {
   }
 }
 export const store = new Store()
+/** The notices that the app gives. The preview has more. */
+export const noticeKinds = Object.entries(noticeLabel).filter(([k]) => !('__TAURI_INTERNALS__' in globalThis) || !['done', 'conflict'].includes(k))

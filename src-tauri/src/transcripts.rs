@@ -11,7 +11,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
-use tauri::State;
+use tauri::{Manager, State};
 
 #[derive(Clone, Serialize)]
 pub struct Meta { id: String, path: String, title: String, cwd: String, modified: u64, size: u64, used: Option<String> }
@@ -26,7 +26,7 @@ fn read_range(path: &Path, from: u64, len: u64) -> std::io::Result<Vec<u8>> {
     Ok(buf)
 }
 fn rows(bytes: &[u8]) -> impl DoubleEndedIterator<Item = Value> + '_ {
-    bytes.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice(l).ok())
+    bytes.split(|b| *b == b'\n').filter_map(|l| crate::json(l).ok())
 }
 fn plain(s: &str) -> Option<String> {
     let line = s.trim().lines().next()?.trim();
@@ -49,14 +49,18 @@ fn meta(path: &Path, modified: u64, size: u64) -> Option<Meta> {
     let used = rows(&tail).rev().filter(|v| matches!(v["type"].as_str(), Some("user" | "assistant")) && v["isMeta"] != true)
         .find_map(|v| v["timestamp"].as_str().map(str::to_owned));
     if size > PART { rows(&read_range(path, 0, PART).ok()?).for_each(&mut scan) }
+    // Such as when a pasted picture fills the part that was read.
+    let first = || rows(&read_range(path, 0, PART).ok()?).filter(|v| v["type"] == "user").find_map(|v| plain(&spoken(&v))).or_else(|| used.is_some().then(|| "Untitled".into()));
+    let title = named.or(generated).or(prompt).or_else(first)?;
     Some(Meta {
         id: path.file_stem()?.to_string_lossy().into_owned(), path: path.to_string_lossy().into_owned(),
-        title: named.or(generated).or(prompt)?, cwd: cwd?, modified, size, used,
+        title, cwd: cwd?, modified, size, used,
     })
 }
 
-#[tauri::command(async)]
-pub fn list_sessions(cache: State<'_, Cache>) -> Vec<Meta> {
+#[tauri::command]
+pub async fn list_sessions(app: tauri::AppHandle) -> Vec<Meta> { crate::apart(move || list(&app.state::<Cache>())).await }
+fn list(cache: &Cache) -> Vec<Meta> {
     let mut out = Vec::new();
     let mut cache = cache.0.lock().unwrap();
     let dirs = std::fs::read_dir(config_dir().join("projects")).into_iter().flatten().flatten();
@@ -77,7 +81,7 @@ pub fn list_sessions(cache: State<'_, Cache>) -> Vec<Meta> {
 }
 
 #[derive(Serialize)]
-pub struct Live { id: String, mb: u64, ours: bool }
+pub struct Live { id: String, mb: u64, ours: bool, behind: bool }
 
 /// Sessions that have a process now, in Muntin or in any other terminal.
 #[tauri::command(async)]
@@ -90,10 +94,11 @@ pub fn live_sessions(sessions: State<'_, Sessions>) -> Vec<Live> {
     let pids: Vec<_> = known.iter().map(|k| sysinfo::Pid::from_u32(k.0)).collect();
     let mut sys = sysinfo::System::new();
     sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&pids), true, sysinfo::ProcessRefreshKind::nothing().with_memory());
+    let busy = if ours.is_empty() { vec![] } else { crate::host::with_commands() };
     known.into_iter().filter_map(|(pid, id)| {
         // A left-over file can name a process id that something else uses now.
         let p = sys.process(sysinfo::Pid::from_u32(pid)).filter(|p| p.name().to_string_lossy().to_lowercase().contains("claude"))?;
-        Some(Live { id, mb: p.memory() / 1024 / 1024, ours: ours.contains(&pid) })
+        Some(Live { id, mb: p.memory() / 1024 / 1024, ours: ours.contains(&pid), behind: busy.contains(&pid) })
     }).collect()
 }
 
@@ -103,8 +108,9 @@ fn millis(m: &std::fs::Metadata) -> u64 { m.modified().ok().and_then(|t| t.durat
 pub struct Agent { id: String, path: String, name: String, kind: String, model: Option<String>, finished: bool, age: u64 }
 
 /// The agents that a session started, newest first.
-#[tauri::command(async)]
-pub fn list_agents(path: String) -> Vec<Agent> {
+#[tauri::command]
+pub async fn list_agents(path: String) -> Vec<Agent> { crate::apart(move || list_agents_now(path)).await }
+fn list_agents_now(path: String) -> Vec<Agent> {
     let (Ok(root), Ok(file)) = (std::fs::canonicalize(config_dir().join("projects")), std::fs::canonicalize(&path)) else { return vec![] };
     if !file.starts_with(root) { return vec![] }
     let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
@@ -125,11 +131,20 @@ pub fn list_agents(path: String) -> Vec<Agent> {
 
 #[derive(Clone, Default, Serialize)]
 pub struct Used { day: String, folder: String, model: String, replies: u32, output: u64, input: u64, cached: u64 }
+/// One reply: which day, folder and model it counts for, and its tokens.
+#[derive(Clone, Copy)]
+struct Reply { of: u32, output: u32, input: u32, cached: u32 }
+type Of = (String, String, String);
+/// What was counted so far. Transcripts only grow, so each is read once and then only where it is new.
 #[derive(Default)]
-pub struct History(Mutex<HashMap<PathBuf, (u64, Vec<Used>)>>);
+pub struct Book { of: Vec<Of>, find: HashMap<Of, u32>, files: HashMap<PathBuf, (u64, HashMap<u64, Reply>)> }
+#[derive(Default)]
+pub struct History(Mutex<Book>);
 
-/// What one transcript used, per local day, folder and model.
-fn used(path: &Path, shift: i64) -> Vec<Used> {
+struct Counted { id: u64, of: Of, output: u64, input: u64, cached: u64 }
+/// The replies from `from` on, and how far whole lines went.
+fn count(path: &Path, from: u64, shift: i64) -> (u64, Vec<Counted>) {
+    use std::hash::{Hash, Hasher};
     use std::io::BufRead;
     #[derive(serde::Deserialize)]
     struct Line { timestamp: String, #[serde(default)] cwd: String, message: Message }
@@ -137,27 +152,47 @@ fn used(path: &Path, shift: i64) -> Vec<Used> {
     struct Message { id: String, #[serde(default)] model: String, usage: Usage }
     #[derive(serde::Deserialize)]
     struct Usage { #[serde(default)] input_tokens: u64, #[serde(default)] output_tokens: u64, #[serde(default)] cache_creation_input_tokens: u64, #[serde(default)] cache_read_input_tokens: u64 }
-    let Ok(f) = File::open(path) else { return vec![] };
+    let (mut at, mut out) = (from, vec![]);
+    let Ok(mut f) = File::open(path) else { return (at, out) };
+    if f.seek(SeekFrom::Start(from)).is_err() { return (at, out) }
     let mut file = std::io::BufReader::with_capacity(1 << 20, f);
     let find = regex::bytes::Regex::new(r#""type":"assistant""#).unwrap();
-    // A reply is saved in several lines that repeat its totals. The last one is complete.
-    let (mut line, mut replies) = (Vec::new(), HashMap::<String, Line>::new());
-    while file.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
+    let mut line = Vec::new();
+    while file.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) && line.ends_with(b"\n") {
+        at += line.len() as u64;
         if find.is_match(&line) {
-            if let Some(l) = serde_json::from_slice::<Line>(&line).ok().filter(|l| !l.message.model.starts_with('<')) { replies.insert(l.message.id.clone(), l); }
+            if let Some((l, day)) = crate::json::<Line>(&line).ok().filter(|l| !l.message.model.starts_with('<')).and_then(|l| local_day(&l.timestamp, shift).map(|d| (l, d))) {
+                let (u, mut h) = (l.message.usage, std::hash::DefaultHasher::new());
+                l.message.id.hash(&mut h);
+                out.push(Counted { id: h.finish(), of: (day, l.cwd, l.message.model), output: u.output_tokens, input: u.input_tokens + u.cache_creation_input_tokens, cached: u.cache_read_input_tokens });
+            }
         }
         line.clear();
     }
-    let mut sum = HashMap::<(String, String, String), Used>::new();
-    for l in replies.into_values() {
-        let Some(day) = local_day(&l.timestamp, shift) else { continue };
-        let u = sum.entry((day.clone(), l.cwd.clone(), l.message.model.clone())).or_insert_with(|| Used { day, folder: l.cwd, model: l.message.model, ..Default::default() });
-        u.replies += 1;
-        u.output += l.message.usage.output_tokens;
-        u.input += l.message.usage.input_tokens + l.message.usage.cache_creation_input_tokens;
-        u.cached += l.message.usage.cache_read_input_tokens;
+    (at, out)
+}
+impl Book {
+    fn add(&mut self, path: &Path, (at, new): (u64, Vec<Counted>), afresh: bool) {
+        let small = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
+        let mut held = if afresh { HashMap::new() } else { self.files.remove(path).unwrap_or_default().1 };
+        // A reply is saved in several lines that repeat its totals. The last one is complete.
+        for c in new {
+            let of = *self.find.entry(c.of).or_insert_with_key(|k| { self.of.push(k.clone()); self.of.len() as u32 - 1 });
+            held.insert(c.id, Reply { of, output: small(c.output), input: small(c.input), cached: small(c.cached) });
+        }
+        self.files.insert(path.to_path_buf(), (at, held));
     }
-    sum.into_values().collect()
+    /// A copy of a session repeats the messages before it, which are counted once.
+    fn sum<'a>(&self, files: impl Iterator<Item = &'a PathBuf>) -> Vec<Used> {
+        let (mut seen, mut sum) = (std::collections::HashSet::new(), HashMap::<u32, Used>::new());
+        for (id, r) in files.filter_map(|f| self.files.get(f)).flat_map(|f| &f.1) {
+            if !seen.insert(*id) { continue }
+            let (day, folder, model) = &self.of[r.of as usize];
+            let t = sum.entry(r.of).or_insert_with(|| Used { day: day.clone(), folder: folder.clone(), model: model.clone(), ..Default::default() });
+            t.replies += 1; t.output += u64::from(r.output); t.input += u64::from(r.input); t.cached += u64::from(r.cached);
+        }
+        sum.into_values().collect()
+    }
 }
 
 /// The date of a UTC time such as 2026-12-22T06:48:00.000Z, `shift` minutes east of UTC.
@@ -180,8 +215,9 @@ fn local_day(utc: &str, shift: i64) -> Option<String> {
 }
 
 /// Tokens used in the last `days` days, from the transcripts on this computer. Deleted transcripts are not counted.
-#[tauri::command(async)]
-pub fn usage_history(history: State<'_, History>, days: u64, shift: i64) -> Vec<Used> {
+#[tauri::command]
+pub async fn usage_history(app: tauri::AppHandle, days: u64, shift: i64) -> Vec<Used> { crate::apart(move || used(&app.state::<History>(), days, shift)).await }
+fn used(history: &History, days: u64, shift: i64) -> Vec<Used> {
     let since = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64).saturating_sub(days * 86_400_000);
     let projects = std::fs::read_dir(config_dir().join("projects")).into_iter().flatten().flatten();
     let inside = |d: PathBuf| std::fs::read_dir(d).into_iter().flatten().flatten().map(|f| f.path());
@@ -191,18 +227,15 @@ pub fn usage_history(history: State<'_, History>, days: u64, shift: i64) -> Vec<
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| for _ in 0..4 {
         s.spawn(|| while let Some((p, size)) = files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-            if history.0.lock().unwrap().get(p).is_some_and(|h| h.0 == *size) { continue }
-            let u = used(p, shift);
-            history.0.lock().unwrap().insert(p.clone(), (*size, u));
+            let was = history.0.lock().unwrap().files.get(p).map(|f| f.0);
+            if was == Some(*size) { continue }
+            let from = was.filter(|w| w < size);
+            let new = count(p, from.unwrap_or(0), shift);
+            history.0.lock().unwrap().add(p, new, from.is_none());
         });
     });
-    let done = history.0.lock().unwrap();
-    let mut sum = HashMap::<(&str, &str, &str), Used>::new();
-    for u in files.iter().filter_map(|f| done.get(&f.0)).flat_map(|h| &h.1) {
-        let t = sum.entry((&u.day, &u.folder, &u.model)).or_insert_with(|| Used { day: u.day.clone(), folder: u.folder.clone(), model: u.model.clone(), ..Default::default() });
-        t.replies += u.replies; t.output += u.output; t.input += u.input; t.cached += u.cached;
-    }
-    sum.into_values().collect()
+    let book = history.0.lock().unwrap();
+    book.sum(files.iter().map(|f| &f.0))
 }
 
 #[tauri::command(async)]
@@ -242,8 +275,9 @@ fn find_last(path: &Path, raw: &regex::bytes::Regex, exact: &regex::Regex) -> Op
 }
 
 /// Sessions where the text was said, with the last place it appears.
-#[tauri::command(async)]
-pub fn search_sessions(query: String) -> Result<Vec<Hit>, String> {
+#[tauri::command]
+pub async fn search_sessions(query: String) -> Result<Vec<Hit>, String> { crate::apart(move || search_sessions_now(query)).await }
+fn search_sessions_now(query: String) -> Result<Vec<Hit>, String> {
     let exact = regex::RegexBuilder::new(&regex::escape(&query)).case_insensitive(true).build().map_err(|e| e.to_string())?;
     // In the file, quotes and backslashes are escaped.
     let json = serde_json::to_string(&query).map_err(|e| e.to_string())?;
@@ -264,8 +298,9 @@ pub fn search_sessions(query: String) -> Result<Vec<Hit>, String> {
 pub struct Chunk { rows: Vec<Value>, start: u64, end: u64, bad: u32 }
 
 /// Whole lines from `from` to the end of the file, or from the last `tail` bytes when `from` is not given.
-#[tauri::command(async)]
-pub fn read_transcript(path: String, from: Option<u64>, tail: u64) -> Result<Chunk, String> {
+#[tauri::command]
+pub async fn read_transcript(path: String, from: Option<u64>, tail: u64) -> Result<Chunk, String> { crate::apart(move || read_transcript_now(path, from, tail)).await }
+fn read_transcript_now(path: String, from: Option<u64>, tail: u64) -> Result<Chunk, String> {
     let root = std::fs::canonicalize(config_dir().join("projects")).map_err(|e| e.to_string())?;
     // A new session has no file until its first message is saved.
     if !Path::new(&path).exists() { return Ok(Chunk { rows: vec![], start: 0, end: 0, bad: 0 }) }
@@ -286,7 +321,7 @@ pub fn read_transcript(path: String, from: Option<u64>, tail: u64) -> Result<Chu
     body = &body[..body.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1)];
     let (mut out, mut bad) = (Vec::new(), 0);
     for line in body.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
-        match serde_json::from_slice::<Value>(line) { Ok(v) => out.extend(slim(v, agent)), Err(_) => bad += 1 }
+        match crate::json::<Value>(line) { Ok(v) => out.extend(slim(v, agent)), Err(_) => bad += 1 }
     }
     Ok(Chunk { rows: out, start, end: start + body.len() as u64, bad })
 }
@@ -339,9 +374,22 @@ mod tests {
         let f = std::env::temp_dir().join(format!("muntin-{}.jsonl", uuid::Uuid::new_v4()));
         let row = |out: u32| format!(r#"{{"type":"assistant","timestamp":"2026-12-22T01:00:00Z","cwd":"C:\\a","message":{{"id":"m1","model":"x","usage":{{"input_tokens":2,"output_tokens":{out},"cache_read_input_tokens":7}}}}}}"#);
         std::fs::write(&f, format!("{}\n{}\n{{broken\n", row(1), row(30))).unwrap();
-        let u = used(&f, 0);
-        std::fs::remove_file(&f).unwrap();
-        assert_eq!((u.len(), u[0].replies, u[0].output, u[0].input, u[0].cached), (1, 1, 30, 2, 7));
+        let mut book = Book::default();
+        let sum = |b: &Book, files: &[PathBuf]| { let u = b.sum(files.iter()); (u.len(), u[0].replies, u[0].output, u[0].input, u[0].cached) };
+        book.add(&f, count(&f, 0, 0), true);
+        assert_eq!(sum(&book, &[f.clone()]), (1, 1, 30, 2, 7));
+        // Only what is new gets read, and half a line waits for its end.
+        let at = book.files[&f].0;
+        let more = row(5).replace("m1", "m2");
+        std::fs::write(&f, format!("{}\n{}\n{{broken\n{more}\n{}", row(1), row(30), &more[..40])).unwrap();
+        book.add(&f, count(&f, at, 0), false);
+        assert_eq!(sum(&book, &[f.clone()]), (1, 2, 35, 4, 14));
+        // A copy of the session has the same replies.
+        let copy = f.with_extension("copy");
+        std::fs::copy(&f, &copy).unwrap();
+        book.add(&copy, count(&copy, 0, 0), true);
+        assert_eq!(sum(&book, &[f.clone(), copy.clone()]), (1, 2, 35, 4, 14));
+        for f in [f, copy] { std::fs::remove_file(f).unwrap(); }
     }
 
     #[test]

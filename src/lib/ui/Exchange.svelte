@@ -62,7 +62,7 @@
 {#if p.compacted}<p class="cut-here">{nameOf(s)} summarized everything above to free up context. You can still read all of it here.</p>{/if}
 
 <style>
-  .open { padding: 10px 0 22px; scroll-margin-top: 8px; }
+  .open { padding: 10px 0 22px; scroll-margin-top: 8px; content-visibility: auto; contain-intrinsic-size: auto 400px; }
   .open:global(.found) .you { animation: found 1.4s ease-out; } @keyframes found { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } }
   .you { margin: 0 0 16px clamp(0px, 9%, 64px); padding: 10px 16px 13px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 11%, var(--bg)); }
   .who { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--dim); } .who b { font-weight: 680; } .you .who b { color: var(--accent); }

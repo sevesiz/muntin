@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { prefs } from './lib/settings.svelte'
   import { layouts, store, type LayoutName } from './lib/store.svelte'
@@ -42,21 +43,35 @@
       else store.start = null
     }
     if (!e.ctrlKey || e.altKey) return
+    // The same with Caps Lock, and while typing Korean.
+    const k = /^Key[A-Z]$/.test(e.code) && !/^[a-z]$/i.test(e.key) ? e.code[3]!.toLowerCase() : e.key.toLowerCase()
     const inTerminal = (e.target as Element).closest?.('.xterm')
     if (e.key === 'Tab') { e.preventDefault(); store.stepTab(e.shiftKey ? -1 : 1) }
-    else if (e.key === 't' && !inTerminal) { e.preventDefault(); store.addTab() }
-    else if (e.key === 'k') { e.preventDefault(); store.switcher = 'replace' }
+    else if (k === 't' && !e.shiftKey && !inTerminal) { e.preventDefault(); store.addTab() }
+    else if (k === 'k') { e.preventDefault(); store.switcher = 'replace' }
     else if (e.key === '\\') { e.preventDefault(); store.switcher = 'split' }
     else if (e.key === ',') { e.preventDefault(); store.settings = '' }
     else if (e.key === '`') { e.preventDefault(); store.toggleTerminal() }
-    else if (e.key === 'e' && store.current) { e.preventDefault(); store.openFile(store.current.folder) }
-    else if (e.key === 'D' && store.current) { e.preventDefault(); store.openChanges(store.current.folder) }
+    else if (k === 'e' && !e.shiftKey && store.current) { e.preventDefault(); store.openFile(store.current.folder) }
+    else if (k === 'd' && e.shiftKey && store.current) { e.preventDefault(); store.openChanges(store.current.folder) }
   }
+  /** After a switch or a closed dialog, typing goes to the session in use, unless something else took the keyboard. */
+  let pressed = false, pointed = false
+  function touch(e: PointerEvent | KeyboardEvent) { if (!('key' in e) || e.key.length === 1) store.touched = Date.now(); pointed = e.type === 'pointerdown'; if (pointed) { pressed = true; store.back = null } }
+  async function settle() {
+    await tick()
+    while (pressed) await new Promise((r) => setTimeout(r, 30))
+    await new Promise(requestAnimationFrame)
+    const a = document.activeElement
+    if (store.over || store.start || store.panel || (a && a !== document.body && !a.closest('[aria-modal]') && !(pointed && a.tagName === 'BUTTON' && !a.closest('[role=dialog], .setup, details'))) || getSelection()?.toString()) return
+    document.getElementById(`in-${store.current?.id}`)?.focus({ preventScroll: true })
+  }
+  $effect(() => { void [store.current?.id, store.tab, store.over, store.start, store.peek]; void settle() })
   const settingsOpen = $derived(store.settings !== null)
 </script>
 
 <!-- A file dropped beside a message box must not replace the app with that file. -->
-<svelte:window onkeydown={key} oncontextmenu={menu} ondragover={stay} ondrop={stay} />
+<svelte:window onblur={() => (store.back = true)} onkeydowncapture={touch} onpointerdowncapture={touch} onpointerupcapture={() => (pressed = false)} onpointercancelcapture={() => (pressed = false)} ondragendcapture={() => (pressed = false)} onkeydown={key} oncontextmenu={menu} ondragover={stay} ondrop={stay} />
 
 <div class="frame">
   <!-- Review bar: only in the browser preview. -->
@@ -64,7 +79,7 @@
     <div class="review"><span>Preview with sample data</span><button onclick={() => store.simulate()}>Simulate an event</button></div>
   {/if}
   <div class="stage"><div class={['app', { still: prefs.motion === 'off' }]} data-theme={theme} style="{themeStyle(prefs.palette, theme)};--font:{(fonts[prefs.font] ?? fonts.hanken).css};--text:{prefs.textSize}px">
-    <Page />
+    <div class="page" inert={store.over}><Page /></div>
     <SelectionMenu />
     <!-- Keyed, so that one opened again while it is still leaving starts afresh. -->
     {#if store.switcher}{#key store.switcher && {}}<Switcher />{/key}{/if}
@@ -77,6 +92,7 @@
 
 <style>
   .frame { height: 100%; display: flex; flex-direction: column; }
+  .page { display: contents; }
   .stage { flex: 1; min-height: 0; position: relative; }
   .review { display: flex; justify-content: space-between; align-items: center; padding: 4px 12px; background: #000; color: #bbb; font: 13px/1.4 system-ui, sans-serif; }
   .review button { padding: 5px 12px; border-radius: 5px; background: #333; color: #fff; }

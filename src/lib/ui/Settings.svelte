@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { backdrop } from '../backdrop'
   import { crossfade, fade, pop } from '../motion'
   import { fonts, themes, type ThemeName } from '../themes'
   import { prefs, savePrefs } from '../settings.svelte'
   import { autostart } from '../desktop.svelte'
   import { about, store } from '../store.svelte'
-  import { noticeLabel, type NoticeKind } from '../types'
+  import { noticeKinds } from '../store.svelte'
+  import { type NoticeKind } from '../types'
   import CodexDefaults from './CodexDefaults.svelte'
   import Defaults from './Defaults.svelte'
   import Icon from './Icon.svelte'
@@ -26,8 +28,8 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="back" transition:fade|global onclick={(e) => e.target === e.currentTarget && (store.settings = null)}>
-  <div class="box" transition:pop|global role="dialog" aria-modal="true" aria-label="Settings">
+<div class="back" transition:fade|global {@attach backdrop(() => (store.settings = null))}>
+  <div class="box" transition:pop|global role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1" {@attach (el) => { if (!el.contains(document.activeElement)) el.focus() }}>
     <nav class="slide">
       <h2>Settings</h2>
       {#each pages as [k, l]}<button class={{ on: page === k }} aria-current={page === k} onclick={() => (page = k)}>{l}</button>{/each}
@@ -85,7 +87,7 @@
         </form>
       {:else}
         <p class="top">Everything is kept in the activity log. Choose what also pops up.</p>
-        {#each Object.entries(noticeLabel) as [k, l]}
+        {#each noticeKinds as [k, l]}
           <label class="row chk"><span><Icon name={k as NoticeKind} />{l}</span><input id="pop-{k}" type="checkbox" bind:checked={prefs.popups[k as NoticeKind]} /></label>
         {/each}
         <label class="row chk"><span><span>Flash the taskbar button<small>When one of these pops up while another window is in front.</small></span></span><input id="set-flash" type="checkbox" bind:checked={prefs.flash} /></label>
