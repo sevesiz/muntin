@@ -10,21 +10,24 @@
   import Peek from './lib/ui/Peek.svelte'
   import Setup from './lib/ui/Setup.svelte'
   import SessionMenu from './lib/ui/SessionMenu.svelte'
+  import Start from './lib/ui/Start.svelte'
   import Toasts from './lib/ui/Toasts.svelte'
   import Verify from './lib/ui/Verify.svelte'
   import WindowButtons from './lib/ui/WindowButtons.svelte'
   /** The limit you would reach first. */
   const tight = $derived((store.usage.week ?? 0) > (store.usage.fiveHour ?? 0) ? { name: 'Weekly', used: store.usage.week! } : { name: '5-hour', used: store.usage.fiveHour })
+  /** Nothing is current while the start screen covers the panes. */
+  const current = $derived(store.start ? undefined : store.current)
   let closedAt = $state<{ x: number; y: number } | null>(null)
 </script>
 
 <header data-tauri-drag-region>
-  <button class="where" onclick={() => (store.switcher = 'replace')} oncontextmenu={(e) => { if (store.current && !store.current.parent) store.openPanel(e, store.current.id) }}><Mark size={20} busy={store.sessions.some((s) => s.status === 'running')} wait={store.sessions.some((s) => s.status === 'waiting')} /><b>{store.current?.title ?? 'Open a session'}</b><span>{store.current?.folder ?? ''}</span><kbd>Ctrl K</kbd></button>
-  {#if store.slots.length === 1 && store.current}<Badges session={store.current.id} />{/if}
+  <button class="where" onclick={() => (store.switcher = 'replace')} oncontextmenu={(e) => { if (current && !current.parent) store.openPanel(e, current.id) }}><Mark size={20} busy={store.sessions.some((s) => s.status === 'running')} wait={store.sessions.some((s) => s.status === 'waiting')} /><b>{current?.title ?? 'Open a session'}</b><span>{current?.folder ?? ''}</span><kbd>Ctrl K</kbd></button>
+  {#if store.slots.length === 1 && current}<Badges session={current.id} />{/if}
   <div class="grip" data-tauri-drag-region></div>
   {#if tight.used !== null}<button class={['use', { high: tight.used >= 80 }]} title="Usage limits" onclick={() => store.openMonitor('usage')}>{tight.name} {tight.used}%</button>{/if}
-  <button class="icon" aria-label="Terminal" title="Terminal (Ctrl `)" aria-pressed={!!store.raw[store.current?.id ?? '']} disabled={!store.current} onclick={() => store.toggleTerminal()}><Icon name="terminal" /></button>
-  {#if store.current}<SessionMenu s={store.current} />{/if}
+  <button class="icon" aria-label="Terminal" title="Terminal (Ctrl `)" aria-pressed={!!store.raw[current?.id ?? '']} disabled={!current} onclick={() => store.toggleTerminal()}><Icon name="terminal" /></button>
+  {#if current}<SessionMenu s={current} />{/if}
   <button class="icon" aria-label="All sessions" title="All sessions" onclick={() => store.openMonitor('overview')}><Icon name="overview" /></button>
   <LayoutPicker />
   <button class="icon bell" aria-label="Activity log, {store.unread} unread" title="Activity log" aria-expanded={store.log} onclick={() => (store.log = !store.log)}>{#key store.unread}<span class={{ ring: store.unread }}><Icon name="bell" /></span>{#if store.unread}<i>{store.unread}</i>{/if}{/key}</button>
@@ -34,7 +37,8 @@
 <Setup />
 
 <main>
-  <Grid hover={closedAt} inert={!!store.peek} />
+  <Grid hover={closedAt} inert={!!store.peek || !!store.start} />
+  {#if store.start}<Start />{/if}
   {#if store.verify && !store.peek}<aside transition:side><Verify /></aside>{/if}
   {#if store.log}<aside class="logs" transition:side><div class="lh"><b>Activity log</b><button class="icon" aria-label="Close activity log" onclick={() => (store.log = false)}><Icon name="close" /></button></div><Log /></aside>{/if}
   <!-- Keyed, so that one opened while another is still leaving starts afresh and takes the focus. -->

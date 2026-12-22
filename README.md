@@ -15,6 +15,7 @@ A muntin is one of the bars that divide a window into panes.
 
 **Keep track of the work**
 
+- **Pick up where you left off.** When Muntin opens, tick the sessions to load, or start a new one in this folder or another.
 - **All sessions in one list** (`Ctrl+K`), from every folder. Tick several to open them together, pin the ones you return to, or search inside conversations.
 - **Agents beside their session**, as small live chats. Click one to read its whole conversation.
 - **Current work at a glance.** Panes you aren't using show the last thing Claude said it was doing, with its latest steps below.
@@ -51,14 +52,14 @@ The tools only change what is on screen, so they run without a permission prompt
 | | |
 |---|---|
 | ![A session with two agents beside it](docs/agents.png) | ![Dashboards for sessions, agents, tokens and to-dos](docs/dashboards.png) |
-| ![Opening several sessions](docs/sessions.png) | ![The editor](docs/editor.png) |
+| ![The start screen, with three sessions ticked](docs/start.png) | ![The editor](docs/editor.png) |
 
 ## Install
 
 You need Windows 10 or 11 and [Claude Code](https://code.claude.com/docs) as `claude.exe`.
 
 1. Download the setup file from [Releases](https://github.com/sevesiz/muntin/releases) and run it. It installs for your account only, without administrator rights.
-2. Type `mtn` in Explorer's address bar to start a session in the folder you're viewing, or open Muntin from the Start menu.
+2. Type `mtn` in Explorer's address bar to open it for the folder you're viewing, or open Muntin from the Start menu.
 
 If Claude Code isn't installed, Muntin offers to run Anthropic's installer. If you're signed out, it opens the sign-in screen. Your account details stay with Claude Code: Muntin only asks whether you're signed in.
 

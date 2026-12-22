@@ -15,6 +15,7 @@
   const live = '__TAURI_INTERNALS__' in window
   if (live) void import('./lib/live.svelte').then((m) => m.connect())
   if (asked && asked in layouts) store.setLayout(asked as LayoutName)
+  if (!live && url.has('start')) store.start = { folder: '~/dev/atlas-api' }
   const dark = new MediaQuery('prefers-color-scheme: dark')
   const theme = $derived((url.get('theme') ?? (prefs.theme === 'system' ? (dark.current ? 'dark' : 'light') : prefs.theme)) as 'light' | 'dark')
 
@@ -27,7 +28,8 @@
       else if (store.settings !== null) store.settings = null
       else if (store.verify) store.verify = null
       else if (store.peek) store.closePeek()
-      else store.log = false
+      else if (store.log) store.log = false
+      else store.start = null
     }
     if (!e.ctrlKey || e.altKey) return
     if (e.key === 'k') { e.preventDefault(); store.switcher = 'replace' }

@@ -14,6 +14,8 @@ const defaults = {
   pinned: [] as string[],
   prompts: [] as { name: string; text: string }[],
   workspaces: [] as { name: string; tree: Tree; cells: (Cell | null)[] }[],
+  /** What to show when Muntin opens. */
+  launch: 'choose' as 'choose' | 'last',
   agentSide: 'right' as 'right' | 'left' | 'off',
   options: {} as Record<string, Options>,
   todos: [] as Todo[],

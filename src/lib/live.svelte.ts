@@ -496,11 +496,14 @@ export async function connect() {
       store.raw[s.id] = false
     }),
   ])
-  const info = invoke<{ osBuild: number; claudeVersion?: string; tested: string; folder?: string }>('app_info')
+  const info = invoke<{ osBuild: number; claudeVersion?: string; tested: string }>('app_info')
+  const folder = (await invoke<string | null>('start_folder').catch(() => null)) ?? undefined
+  if (prefs.launch === 'choose') store.start = { folder }
   await refreshList().catch((e) => fail(undefined, e))
   await refreshLive().catch(() => {})
   restore()
   store.ready = true
+  if (prefs.launch === 'last' && folder) store.openMany([blankIn(folder)], false)
   void info.then((i) => {
     about.version = i.claudeVersion ?? ''
     about.tested = i.tested
@@ -517,7 +520,6 @@ export async function connect() {
         void checkSignIn()
       }, 3000)
     }
-    if (i.folder) store.openMany([blankIn(i.folder)], false)
   })
   $effect.root(() => {
     $effect(() => {

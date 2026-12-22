@@ -41,10 +41,13 @@ fn quiet(cmd: &mut std::process::Command) -> &mut std::process::Command {
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct AppInfo { os_build: u32, claude_version: Option<String>, tested: &'static str, folder: Option<String> }
+struct AppInfo { os_build: u32, claude_version: Option<String>, tested: &'static str }
 
 /// The folder to start in: the argument, or the current folder when Explorer's address bar launched us.
-fn start_folder() -> Option<PathBuf> {
+#[tauri::command(async)]
+fn start_folder() -> Option<String> { opened_in().map(|p| p.to_string_lossy().into_owned()) }
+
+fn opened_in() -> Option<PathBuf> {
     if let Some(arg) = std::env::args_os().nth(1) {
         return std::path::absolute(PathBuf::from(arg)).ok().filter(|p| p.is_dir());
     }
@@ -60,7 +63,7 @@ fn app_info() -> AppInfo {
     let claude_version = claude_exe()
         .and_then(|exe| quiet(std::process::Command::new(exe).arg("--version")).output().ok())
         .and_then(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().next().map(str::to_owned));
-    AppInfo { os_build: sysinfo::System::kernel_version().and_then(|v| v.rsplit('.').next()?.parse().ok()).unwrap_or(0), claude_version, tested: TESTED, folder: start_folder().map(|p| p.to_string_lossy().into_owned()) }
+    AppInfo { os_build: sysinfo::System::kernel_version().and_then(|v| v.rsplit('.').next()?.parse().ok()).unwrap_or(0), claude_version, tested: TESTED }
 }
 
 /// Whether Claude Code has a sign-in. None when it can't tell, for example in an older version.
@@ -125,7 +128,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            app_info, signed_in, install_claude, save_image,
+            app_info, start_folder, signed_in, install_claude, save_image,
             transcripts::list_sessions, transcripts::live_sessions, transcripts::read_transcript, transcripts::find_transcript, transcripts::search_sessions, transcripts::list_agents, transcripts::usage_history,
             files::list_files, files::read_file, files::write_file, files::file_modified, files::git_changes, files::run_command,
             config::read_config, config::write_config,

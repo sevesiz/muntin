@@ -58,6 +58,8 @@ class Store {
   usage = $state<{ fiveHour: number | null; fiveHourReset: string; week: number | null; weekReset: string }>({ fiveHour: 62, fiveHourReset: 'today 14:20', week: 41, weekReset: 'Friday 09:00' })
   driver = $state.raw<Driver | null>(null)
   ready = $state(true)
+  /** The start screen, over the layout from last time. `folder` is where Muntin was opened. */
+  start = $state<null | { folder?: string }>(null)
 
   slots = $derived(slotsOf(this.tree))
   shown = $derived(this.slots.map((i) => this.cells[i] ?? null))
@@ -168,9 +170,10 @@ class Store {
     const at = focus ? this.slotOf(cellKey(focus)) : -1
     this.at = at >= 0 ? at : slots[0]!
   }
-  setLayout(name: LayoutName) { this.arrange(layouts[name].tree) }
+  setLayout(name: LayoutName) { this.start = null; this.arrange(layouts[name].tree) }
   /** Opens several sessions, on their own or next to what is already open. */
   openMany(ids: string[], keep: boolean) {
+    this.start = null
     this.switcher = null
     this.peek = null
     if (keep) {
@@ -202,6 +205,7 @@ class Store {
   }
   /** Shows a cell in an empty pane, or splits the focused one. */
   beside(cell: Cell) {
+    this.start = null
     const here = this.slotOf(cellKey(cell))
     if (here >= 0) { this.at = here; return }
     let slot = this.slots.find((i) => !this.cells[i]) ?? -1
@@ -237,12 +241,21 @@ class Store {
   openWorkspace(name: string) {
     const w = $state.snapshot(prefs.workspaces).find((x) => x.name === name)
     if (!w) return
+    this.start = null
     this.peek = null
     this.tree = w.tree
     this.cells = Array.from({ length: SLOTS }, (_, i) => { const c = w.cells[i] ?? null; return c?.kind === 'session' && !this.get(c.id) ? null : c })
     this.at = this.slots[0]!
   }
+  newSession(folder: string) {
+    if (this.driver) { this.driver.create(folder); return }
+    const id = uid()
+    this.sessions.unshift({ id, title: 'New session', folder, when: 'now', status: 'idle', turns: [], context: 0, awake: false, mb: 0, files: [], fresh: true })
+    this.openMany([id], false)
+  }
   show(id: string, mode: 'replace' | 'split' = 'split') {
+    // On the start screen, one chosen session opens on its own.
+    if (this.start) return this.openMany([id], false)
     this.switcher = null
     const cell = session(id)
     if (mode === 'split') this.beside(cell)
@@ -259,6 +272,7 @@ class Store {
     this.markRead(id)
   }
   openPeek(cell: Cell, pinned: boolean, from?: DOMRect) {
+    this.start = null
     this.peek = { cell, pinned, from }
     if (cell.kind === 'session') this.markRead(cell.id)
   }
