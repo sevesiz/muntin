@@ -760,6 +760,8 @@ function onHook(tab: string, e: Hook, request?: string, old = false) {
       const old = s
       if (!store.get(id)) store.sessions.unshift({ ...blank(id, old.folder, forks.has(old.id) ? old.title : 'New session'), status: 'idle' })
       s = store.get(id)!
+      s.view = old.view ?? old.id
+      old.view = crypto.randomUUID()
       delete tabs[old.id]
       tabs[id] = tab
       old.run = 'off'
