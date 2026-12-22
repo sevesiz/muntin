@@ -180,7 +180,7 @@ fn main() {
             home::home_folder, home::read_settings, home::write_settings, home::new_workspace, home::manager_folder, home::starts_with_windows, home::start_with_windows,
             update::this_copy, update::update_check, update::update_install,
             commands::list_commands, config::read_config, config::write_config,
-            link::adopt_tabs, link::follow_tab, link::open_tab, link::write_tab, link::resize_tab, link::close_tab, link::stop_tabs, link::answer_permission, link::answer_call
+            link::adopt_tabs, link::follow_tab, link::open_tab, link::write_tab, link::resize_tab, link::close_tab, link::rest_tab, link::stop_tabs, link::answer_permission, link::answer_call
         ])
         .build(tauri::generate_context!())
         .expect("Muntin could not start")

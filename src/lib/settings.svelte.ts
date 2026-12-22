@@ -50,6 +50,8 @@ const defaults = {
   /** Resting on a tab shows what is in it. */
   tabLook: true,
   maxAwake: 6,
+  /** Minutes without work after which a session that isn't on screen sleeps. 0 is never. */
+  restAfter: 60,
   /** Show Codex sessions, when Codex is installed. */
   codex: true,
   /** What a new session runs on. */

@@ -242,6 +242,9 @@ pub fn write_tab(sessions: State<'_, Sessions>, tab: String, data: String) -> Re
 pub fn resize_tab(sessions: State<'_, Sessions>, tab: String, cols: u16, rows: u16) { if let Ok(l) = sessions.link(&tab) { let _ = l.tell(json!({ "do": "resize", "tab": tab, "cols": cols, "rows": rows })); } }
 #[tauri::command(async)]
 pub fn close_tab(sessions: State<'_, Sessions>, tab: String) { if let Ok(l) = sessions.link(&tab) { let _ = l.tell(json!({ "do": "close", "tab": tab })); } }
+/// Ends a session that nothing runs in any more. False when something does.
+#[tauri::command(async)]
+pub fn rest_tab(sessions: State<'_, Sessions>, tab: String) -> bool { sessions.link(&tab).is_ok_and(|l| l.ask(json!({ "do": "rest", "tab": tab })).is_ok_and(|ok| ok == true)) }
 /// Ends every session of this window.
 #[tauri::command(async)]
 pub fn stop_tabs(sessions: State<'_, Sessions>) { for l in sessions.links.lock().unwrap().clone() { let _ = l.ask(json!({ "do": "stop" })); } }

@@ -242,6 +242,8 @@ fn act(host: &Host, v: &Value) -> bool {
             t.master.resize(PtySize { rows: rows as u16, cols: cols as u16, pixel_width: 0, pixel_height: 0 }).is_ok()
         }
         "close" => s.tabs.get_mut(tab).map(Tab::end).is_some(),
+        // To save memory, so never while a command or an agent goes on.
+        "rest" => s.tabs.get_mut(tab).is_some_and(|t| { let ok = !t.busy && !t.events.iter().any(|e| e.request.is_some()) && !t.behind(Duration::from_secs(300)); if ok { t.end() } ok }),
         "stop" => { for t in s.tabs.values_mut() { t.end() } true }
         "answer" => {
             let request = v["request"].as_str().unwrap_or_default();

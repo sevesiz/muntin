@@ -19,6 +19,7 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 
 - **Pick up where you left off.** When Muntin opens, tick the sessions to load, or start a new one in this folder, another one, or a new folder in `Documents\Muntin`.
 - **Close the window, keep the work.** Claude Code's sessions go on when Muntin closes, crashes or updates. Open it again and they are back, with any permission request that is waiting. Five minutes after the last output without a window, a session closes by itself and resumes when you message it. Settings > Muntin can stop them with the window instead.
+- **Idle sessions give their memory back.** After an hour without work, a session that isn't on screen goes to sleep. The conversation stays, and a message wakes it. One with a command, an agent, Remote Control or a scheduled task still running stays awake. Settings > Muntin has other times, or never.
 - **Conversations you can scan.** Each question stands apart from its answer, and the commands and edits behind an answer are one click away. The side bar lists every question with what came of it: search them, read an answer there, or jump to its place.
 - **Nothing disappears after a summary.** When Claude Code compacts a conversation, the terminal can stop showing what came before. Muntin still shows all of it: keep scrolling up.
 - **Keep typing while Claude works.** A message waits for the current step. Press `↑` to take it back and change it, or `Ctrl+Enter` to send it without waiting.
