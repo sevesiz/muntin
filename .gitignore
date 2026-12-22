@@ -5,6 +5,7 @@ src-tauri/gen
 # Local only
 drafts
 screenshots
+/*.png
 .claude
 CLAUDE*.md
 .env*
