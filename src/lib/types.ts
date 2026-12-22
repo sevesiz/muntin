@@ -73,6 +73,8 @@ export type Session = {
   /** What Claude Code shows as its permission mode now, such as `auto`. */
   mode?: string
   /** A command runs that can move to the background. */
+  /** A command that it started goes on in the background. */
+  behind?: boolean
   canBack?: boolean
   /** Why messages can't be sent: the terminal is waiting for a choice. */
   blocked?: string

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { store } from '../store.svelte'
+  import { noticeKinds } from '../store.svelte'
   import { noticeLabel, type NoticeKind } from '../types'
   import Icon from './Icon.svelte'
   let only = $state<NoticeKind | ''>('')
@@ -9,7 +10,7 @@
 
 <div class="log">
   <div class="bar">
-    <select aria-label="Show" bind:value={only}><option value="">All activity</option>{#each Object.entries(noticeLabel) as [k, l]}<option value={k}>{l}</option>{/each}</select>
+    <select aria-label="Show" bind:value={only}><option value="">All activity</option>{#each noticeKinds as [k, l]}<option value={k}>{l}</option>{/each}</select>
     <button disabled={!store.unread} onclick={() => store.notices.forEach((n) => (n.read = true))}>Mark all read</button>
   </div>
   <div class="scroll list">

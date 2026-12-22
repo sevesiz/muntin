@@ -17,7 +17,7 @@
 </div>
 
 <style>
-  .toasts { position: absolute; right: 16px; bottom: 16px; z-index: 25; display: grid; gap: 8px; width: min(350px, calc(100% - 32px)); }
+  .toasts { position: absolute; right: 16px; top: 44px; z-index: 25; display: grid; gap: 8px; width: min(350px, calc(100% - 32px)); }
   .toast { display: flex; align-items: flex-start; background: var(--panel); border: 1px solid var(--line); border-radius: calc(var(--r) + 2px); box-shadow: 0 10px 30px rgb(0 0 0 / .18); padding: 6px; --tone: var(--accent); }
   .needs, .conflict, .limit { --tone: var(--wait); } .done { --tone: var(--add); } .failed { --tone: var(--del); }
   .open { flex: 1; display: flex; gap: 10px; text-align: left; padding: 7px 8px; font-size: 14px; line-height: 1.45; }

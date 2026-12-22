@@ -24,14 +24,16 @@ fn modified(file: &Path) -> Result<String, String> {
 }
 fn git(folder: &str) -> Command {
     let mut c = Command::new("git");
+    // Looking must not take Git's lock either: a commit by Claude at that moment would fail.
     // Opening a folder must not run programs that its Git settings name.
-    c.current_dir(folder).args(["-c", "core.quotepath=off", "-c", "core.fsmonitor=false"]).stdin(Stdio::null());
+    c.current_dir(folder).args(["-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "--no-optional-locks"]).stdin(Stdio::null());
     crate::quiet(&mut c);
     c
 }
 
-#[tauri::command(async)]
-pub fn list_files(folder: String) -> Result<Vec<String>, String> {
+#[tauri::command]
+pub async fn list_files(folder: String) -> Result<Vec<String>, String> { crate::apart(move || list_files_now(folder)).await }
+fn list_files_now(folder: String) -> Result<Vec<String>, String> {
     if !crate::is_dir(&folder) { return Err(format!("{folder} no longer exists.")) }
     if let Ok(o) = git(&folder).args(["ls-files", "-coz", "--exclude-standard"]).output() {
         if o.status.success() {
@@ -77,6 +79,26 @@ pub fn read_file(folder: String, path: String) -> Result<FileText, String> {
     Ok(FileText { text: text.trim_start_matches('\u{feff}').replace("\r\n", "\n"), modified, eol, bom })
 }
 
+/// Written beside the file and then exchanged, so that a full disk or a crash can't leave half of it.
+fn save(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        extern "system" { fn ReplaceFileW(old: *const u16, new: *const u16, backup: *const u16, flags: u32, a: *mut u8, b: *mut u8) -> i32; }
+        let new = file.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
+        if std::fs::write(&new, bytes).is_ok() {
+            let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
+            let (a, b) = (wide(file), wide(&new));
+            // SAFETY: both paths end with a zero and outlive the call, and the other pointers may be null.
+            // Unlike a rename, this keeps the file's permissions.
+            if unsafe { ReplaceFileW(a.as_ptr(), b.as_ptr(), std::ptr::null(), 0, std::ptr::null_mut(), std::ptr::null_mut()) } != 0 { return Ok(()) }
+        }
+        let _ = std::fs::remove_file(&new);
+    }
+    std::fs::write(file, bytes)
+}
+
 /// Fails with "changed" when the file is no longer the version that was opened.
 #[tauri::command(async)]
 pub fn write_file(folder: String, path: String, text: String, eol: String, bom: bool, expected: Option<String>) -> Result<String, String> {
@@ -84,7 +106,7 @@ pub fn write_file(folder: String, path: String, text: String, eol: String, bom: 
     if expected.is_some_and(|e| modified(&file).ok() != Some(e)) { return Err("changed".into()) }
     let mut out = if eol == "crlf" { text.replace('\n', "\r\n") } else { text };
     if bom { out.insert(0, '\u{feff}') }
-    std::fs::write(&file, out).map_err(|e| e.to_string())?;
+    save(&file, out.as_bytes()).map_err(|e| e.to_string())?;
     modified(&file)
 }
 
@@ -94,18 +116,32 @@ pub fn file_modified(folder: String, path: String) -> Result<String, String> { m
 #[derive(Serialize)]
 pub struct Changes { repo: bool, branch: String, diff: String, untracked: Vec<String>, cut: bool }
 
-#[tauri::command(async)]
-pub fn git_changes(folder: String) -> Result<Changes, String> {
+#[tauri::command]
+pub async fn git_changes(folder: String) -> Result<Changes, String> { crate::apart(move || git_changes_now(folder)).await }
+fn git_changes_now(folder: String) -> Result<Changes, String> {
     let run = |args: &[&str]| git(&folder).args(args).output().map(|o| (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned())).map_err(|_| "Git isn’t installed.".to_string());
     if !run(&["rev-parse", "--is-inside-work-tree"])?.0 { return Ok(Changes { repo: false, branch: String::new(), diff: String::new(), untracked: vec![], cut: false }) }
     let branch = run(&["branch", "--show-current"])?.1.trim().to_owned();
     // Before the first commit, compare with Git's empty tree.
     let base = if run(&["rev-parse", "--verify", "-q", "HEAD"])?.0 { "HEAD" } else { "4b825dc642cb6eb9a060e54bf8d69288fbee4904" };
     let mut diff = run(&["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--relative", base])?.1;
+    diff = real_changes(&diff);
     let cut = diff.len() > MAX_OUTPUT;
     if cut { let mut at = MAX_OUTPUT; while !diff.is_char_boundary(at) { at -= 1 } diff.truncate(at) }
     let untracked = run(&["ls-files", "-oz", "--exclude-standard"])?.1.split('\0').filter(|f| !f.is_empty()).take(500).map(str::to_owned).collect();
     Ok(Changes { repo: true, branch, diff, untracked, cut })
+}
+
+/// Without a refreshed index, Git also lists files that were only saved again. They have a heading and nothing below it.
+fn real_changes(diff: &str) -> String {
+    let mut out = String::with_capacity(diff.len());
+    let mut head: Option<&str> = None;
+    for l in diff.split_inclusive('\n') {
+        if l.starts_with("diff --git ") { head = Some(l); continue }
+        if let Some(h) = head.take() { out.push_str(h) }
+        out.push_str(l);
+    }
+    out
 }
 
 /// Most tools write UTF-8. Those built into Windows use its older code page, such as 949 for Korean.
@@ -120,8 +156,9 @@ fn decode(line: &[u8]) -> String {
 }
 
 /// Runs a command that the user typed for a monitor.
-#[tauri::command(async)]
-pub fn run_command(folder: String, command: String) -> Result<String, String> {
+#[tauri::command]
+pub async fn run_command(folder: String, command: String) -> Result<String, String> { crate::apart(move || run_command_now(folder, command)).await }
+fn run_command_now(folder: String, command: String) -> Result<String, String> {
     use std::os::windows::process::CommandExt;
     if !crate::is_dir(&folder) { return Err(format!("{folder} no longer exists.")) }
     let mut c = Command::new("cmd");
@@ -130,10 +167,12 @@ pub fn run_command(folder: String, command: String) -> Result<String, String> {
     c.stdout(write.try_clone().map_err(|e| e.to_string())?).stderr(write);
     let mut child = c.spawn().map_err(|e| e.to_string())?;
     drop(c); // Closes our end of the pipe, so reading ends when the command does.
-    let reader = std::thread::spawn(move || {
-        let (mut keep, mut buf) = (Vec::new(), [0u8; 8192]);
-        while let Ok(n) = pipe.read(&mut buf) { if n == 0 { break } if keep.len() < 64_000 { keep.extend_from_slice(&buf[..n]) } }
-        keep
+    let kept = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (keep, (done, ended)) = (kept.clone(), std::sync::mpsc::channel::<()>());
+    std::thread::spawn(move || {
+        let _done = done;
+        let mut buf = [0u8; 8192];
+        while let Ok(n) = pipe.read(&mut buf) { if n == 0 { break } let mut k = keep.lock().unwrap(); if k.len() < 64_000 { k.extend_from_slice(&buf[..n]) } }
     });
     let start = Instant::now();
     while child.try_wait().map_err(|e| e.to_string())?.is_none() {
@@ -145,7 +184,10 @@ pub fn run_command(folder: String, command: String) -> Result<String, String> {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    Ok(reader.join().unwrap_or_default().split_inclusive(|b| *b == b'\n').map(decode).collect())
+    // Something that the command left running can keep the output open.
+    let _ = ended.recv_timeout(Duration::from_secs(1));
+    let all = std::mem::take(&mut *kept.lock().unwrap());
+    Ok(all.split_inclusive(|b| *b == b'\n').map(decode).collect())
 }
 
 #[cfg(test)]
@@ -154,6 +196,16 @@ mod tests {
 
     fn temp() -> PathBuf { let d = std::env::temp_dir().join(format!("muntin-test-{}", uuid::Uuid::new_v4())); std::fs::create_dir_all(&d).unwrap(); d }
 
+    #[test]
+    fn files_that_were_only_saved_again_are_left_out() {
+        assert_eq!(real_changes("diff --git a/a b/a\ndiff --git a/b b/b\nindex 1..2\n+x\ndiff --git a/c b/c\n"), "diff --git a/b b/b\nindex 1..2\n+x\n");
+    }
+    #[test]
+    fn a_command_that_leaves_something_running_still_answers() {
+        let t = Instant::now();
+        let out = run_command_now(temp().to_string_lossy().into_owned(), "echo hi& start /b ping -n 9 127.0.0.1".into()).unwrap();
+        assert!(out.starts_with("hi") && t.elapsed() < Duration::from_secs(6));
+    }
     #[test]
     fn saving_keeps_line_endings_and_bom() {
         let d = temp(); let f = d.to_string_lossy().into_owned();
@@ -186,10 +238,10 @@ mod tests {
     fn commands_report_output_and_errors() {
         let d = temp(); let f = d.to_string_lossy().into_owned();
         std::fs::write(d.join("utf8.txt"), "한글\n").unwrap();
-        assert_eq!(run_command(f.clone(), "echo \"a b\"& type utf8.txt".into()).unwrap().replace("\r\n", "\n"), "\"a b\"\n한글\n");
+        assert_eq!(run_command_now(f.clone(), "echo \"a b\"& type utf8.txt".into()).unwrap().replace("\r\n", "\n"), "\"a b\"\n한글\n");
         // cmd itself writes ?? when Windows' code page has no Korean, as on an English system.
-        assert!(["한글", "??"].contains(&run_command(f.clone(), "echo 한글".into()).unwrap().trim()));
-        assert!(!run_command(f, "no-such-program-here".into()).unwrap().is_empty());
+        assert!(["한글", "??"].contains(&run_command_now(f.clone(), "echo 한글".into()).unwrap().trim()));
+        assert!(!run_command_now(f, "no-such-program-here".into()).unwrap().is_empty());
         std::fs::remove_dir_all(d).unwrap();
     }
 }

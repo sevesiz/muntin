@@ -40,6 +40,7 @@
     const el = [...talk.querySelectorAll<HTMLElement>('[data-exchange]')].find((x) => x.dataset.exchange === to.id)
     if (!el) return
     el.scrollIntoView({ block: 'start', behavior: 'instant' })
+    store.found = null
     el.classList.remove('found'); void el.offsetWidth; el.classList.add('found')
   })
   /** On its own, a conversation sits in the middle of the window, whatever is open beside it, as far as there is room. */
@@ -71,7 +72,7 @@
 <div class={['split', prefs.agentSide]} bind:clientWidth={w}>
 {#if rail}<aside class="scroll" aria-label="Agents">{#each agents as a (a.id)}<div animate:flip={glide()} transition:side={{ x: prefs.agentSide === 'left' ? -20 : 20 }}><AgentTile {a} /></div>{/each}</aside>{/if}
 <div class="col" bind:this={col} style:--shift="{shift}px">
-  <div class="scroll talk" bind:this={talk} data-session={s.id} onscroll={(e) => { if (e.currentTarget.scrollTop < 150) void earlier(e.currentTarget) }} {@attach stick(() => sent)}>
+  <div class="scroll talk" bind:this={talk} data-session={s.id} onscroll={(e) => { if (e.currentTarget.scrollTop < 150) void earlier(e.currentTarget) }} {@attach stick(() => sent, s.id)}>
     <article class={{ dense, settled }}>
       {#if s.more}<button class="btn more" onclick={(e) => earlier(e.currentTarget.closest<HTMLElement>('.talk')!)}>Show earlier messages</button>{/if}
       {#if s.fresh && !s.turns.length && !s.queued?.length}<p class="note">New session in {s.folder}. {s.agent ? 'Codex' : 'Claude Code'} starts when you send a message.</p>{/if}

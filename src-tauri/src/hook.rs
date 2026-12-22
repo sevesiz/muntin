@@ -35,7 +35,7 @@ pub fn client() {
     let _ = (|| -> Option<()> {
         let mut input = String::new();
         std::io::stdin().read_to_string(&mut input).ok()?;
-        let event: Value = serde_json::from_str(&input).ok()?;
+        let event: Value = crate::json(input.as_bytes()).ok()?;
         let stream = send(json!({ "event": event }))?;
         if event["hook_event_name"] == "PermissionRequest" {
             let mut answer = String::new();

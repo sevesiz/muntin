@@ -221,6 +221,7 @@ export class Transcript {
 
   private assistant(r: Json) {
     const content: Json[] = Array.isArray(r.message?.content) ? r.message.content : typeof r.message?.content === 'string' ? [{ type: 'text', text: r.message.content }] : []
+    if (content.length) this.stopped = false
     let last = this.turns.at(-1)
     for (const b of content) {
       if (b.type === 'thinking' || b.type === 'redacted_thinking' || (b.type === 'text' && !b.text?.trim())) continue

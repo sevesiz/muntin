@@ -65,8 +65,9 @@ fn opened_in() -> Option<PathBuf> {
     (!ours && !cwd.join("tauri.conf.json").exists()).then_some(cwd)
 }
 
-#[tauri::command(async)]
-fn app_info() -> AppInfo {
+#[tauri::command]
+async fn app_info() -> AppInfo { apart(about).await }
+fn about() -> AppInfo {
     let claude_version = claude_exe()
         .and_then(|exe| quiet(std::process::Command::new(exe).arg("--version")).output().ok())
         .and_then(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().next().map(str::to_owned));
@@ -74,8 +75,9 @@ fn app_info() -> AppInfo {
 }
 
 /// Whether Claude Code has a sign-in. None when it can't tell, for example in an older version.
-#[tauri::command(async)]
-fn signed_in() -> Option<bool> {
+#[tauri::command]
+async fn signed_in() -> Option<bool> { apart(sign_in).await }
+fn sign_in() -> Option<bool> {
     let out = quiet(std::process::Command::new(claude_exe()?).args(["auth", "status"])).output().ok()?;
     serde_json::from_slice::<serde_json::Value>(&out.stdout).ok()?.get("loggedIn")?.as_bool()
 }
@@ -193,6 +195,28 @@ pub fn close(app: &tauri::AppHandle) { app.state::<codex::Codex>().close() }
 pub fn config_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(".claude"))
 }
+/// For work that can take long. Commands otherwise share a few threads, and typing or an answer would wait for it.
+pub async fn apart<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T { tauri::async_runtime::spawn_blocking(work).await.expect("a command failed") }
+
+/// Reads JSON that JavaScript wrote. Text cut in the middle of an emoji leaves half a character, which Rust refuses.
+pub fn json<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> serde_json::Result<T> {
+    serde_json::from_slice(bytes).or_else(|e| mend(bytes).map_or(Err(e), |b| serde_json::from_slice(&b)))
+}
+fn mend(b: &[u8]) -> Option<Vec<u8>> {
+    let code = |i: usize| (b.get(i..i + 2)? == b"\\u").then(|| u16::from_str_radix(std::str::from_utf8(b.get(i + 2..i + 6)?).ok()?, 16).ok()).flatten();
+    let (mut out, mut i, mut found) = (Vec::with_capacity(b.len()), 0, false);
+    while i < b.len() {
+        if b[i] != b'\\' { out.push(b[i]); i += 1; continue }
+        let n = match (code(i), code(i + 6)) {
+            (Some(0xd800..=0xdbff), Some(0xdc00..=0xdfff)) => 12,
+            (Some(0xd800..=0xdfff), _) => { out.extend(b"\\ufffd"); found = true; i += 6; continue }
+            _ => 2,
+        };
+        out.extend(&b[i..b.len().min(i + n)]);
+        i += n;
+    }
+    found.then_some(out)
+}
 pub fn is_dir(p: &str) -> bool { Path::new(p).is_dir() }
 
 #[cfg(test)]
@@ -205,6 +229,14 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn half_an_emoji_does_not_lose_the_line() {
+        let read = |s: &str| json::<String>(s.as_bytes()).ok();
+        assert_eq!(read(r#""a\ud83d b""#).unwrap(), "a\u{fffd} b");
+        assert_eq!(read(r#""\ud83d\ude00 \\ud83d \ude00""#).unwrap(), "\u{1f600} \\ud83d \u{fffd}");
+        assert_eq!(read("\"open"), None);
+    }
 
     #[test]
     fn an_npm_install_is_found_beside_its_script() {

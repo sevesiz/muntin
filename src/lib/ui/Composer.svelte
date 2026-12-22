@@ -7,7 +7,7 @@
   import { nameOf } from '../types'
   import { tick, untrack } from 'svelte'
   let { session, autofocus = false }: { session: string; autofocus?: boolean } = $props()
-  let images = $state<string[]>([])
+  const images = $derived(store.pictures[session] ?? [])
   let pick = $state(0)
   let hidden = $state(false)
   const text = $derived(store.drafts[session] ?? '')
@@ -43,7 +43,8 @@
   const picture = (f: File) => /^image\/(png|jpeg|gif|webp)$/.test(f.type)
   /** Pictures show above the message. Of other files a copy is kept, and its path goes in the text. */
   async function take(list: File[]) {
-    images.push(...list.filter(picture).map((f) => URL.createObjectURL(f)))
+    const added = list.filter(picture).map((f) => URL.createObjectURL(f))
+    if (added.length) store.pictures[session] = [...images, ...added]
     for (const f of list.filter((f) => !picture(f))) {
       if (f.size > 30e6) { store.notify('note', `${f.name} is larger than 30 MB. Write its path in the message instead.`, session); continue }
       try { const path = (await store.driver?.keep(f)) ?? f.name; store.drafts[session] = `${(store.drafts[session] ?? '').trimEnd()} @"${path}" `.trimStart() }
@@ -99,13 +100,16 @@
   let escaped = 0
   function send(now = false) {
     if (!ready) { if (now) store.sendNow(session); return }
-    store.send(session, fill(text.trim(), store.pasted[session]), $state.snapshot(images), now)
+    const all = fill(text.trim(), store.pasted[session]), pics = [...images]
     store.drafts[session] = ''
     delete store.pasted[session]
-    images = []
+    delete store.pictures[session]
     back = -1
+    // Last, because what can't be sent comes back to the box.
+    store.send(session, all, pics, now)
   }
   function run(c: Command, enter = false) {
+    document.getElementById(`in-${session}`)?.focus()
     if ('file' in c.run) {
       const box = document.getElementById(`in-${session}`) as HTMLTextAreaElement, from = caret - (at?.length ?? 0) - 1, name = /\s/.test(c.run.file) ? `@"${c.run.file}" ` : `@${c.run.file} `
       store.drafts[session] = text.slice(0, from) + name + text.slice(caret)
@@ -132,7 +136,7 @@
     const box = e.currentTarget as HTMLTextAreaElement
     if (e.key === 'Tab' && e.shiftKey && !e.ctrlKey) { e.preventDefault(); store.nextMode(session); return }
     if (e.key === 'b' && e.ctrlKey && s?.canBack) { e.preventDefault(); store.driver?.background(session); return }
-    if (e.key === 'Escape' && !store.peek && !store.panel) {
+    if (e.key === 'Escape' && !store.peek && !store.panel && !store.over && !store.verify && !store.log) {
       if (s?.status === 'running' && store.driver) { e.preventDefault(); store.driver.stop(session); return }
       if (!text && !held && store.driver && s?.turns.length) { if (Date.now() - escaped < 700) { escaped = 0; store.ownMenu(session, '/rewind') } else escaped = Date.now(); e.preventDefault(); return }
     }
@@ -153,7 +157,7 @@
     </div>
   {/if}
   {#if images.length}
-    <div class="imgs">{#each images as src, i}<button in:pop aria-label="Remove image {i + 1}" onclick={() => images.splice(i, 1)}><img {src} alt="Pasted {i + 1}" /></button>{/each}</div>
+    <div class="imgs">{#each images as src, i}<button in:pop aria-label="Remove image {i + 1}" onclick={() => { URL.revokeObjectURL(src); store.pictures[session] = images.toSpliced(i, 1) }}><img {src} alt="Pasted {i + 1}" /></button>{/each}</div>
   {/if}
   {#if pastes.length}
     <div class="pastes">{#each pastes as p (p.from)}<details><summary><b>{p.token.slice(1, -1)}</b><i>{p.text.trim().split('\n')[0]}</i></summary><pre class="scroll">{p.text}</pre><button onclick={() => unfold(p)}>Edit in the message</button></details>{/each}</div>

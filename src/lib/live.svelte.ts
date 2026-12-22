@@ -34,7 +34,14 @@ const ended = $state<Record<string, string>>({})
 export const tabOf = (id: string): string | undefined => tabs[id] ?? ended[id]
 
 const sessionOf = (tab: string) => { const id = Object.keys(tabs).find((k) => tabs[k] === tab); return id ? store.get(id) : undefined }
-const fail = (id: string | undefined, e: unknown) => store.notify('failed', String(e instanceof Error ? e.message : e), id)
+/** Everything typed into one terminal goes out in the order it was typed. */
+const lanes = new Map<string, Promise<unknown>>()
+function put(tab: string, data: string): Promise<unknown> {
+  const next = (lanes.get(tab) ?? Promise.resolve()).then(() => invoke('write_tab', { tab, data }))
+  lanes.set(tab, next.catch(() => {}))
+  return next
+}
+const fail = (id: string | undefined, e: unknown) => store.notify('failed', String(e instanceof Error ? e.message : e), id, true)
 
 function when(ms: number) {
   const min = Math.floor((Date.now() - ms) / 60_000), d = new Date(ms)
@@ -59,12 +66,13 @@ async function refreshList() {
 }
 
 async function refreshLive() {
-  const live = new Map((await invoke<{ id: string; mb: number; ours: boolean }[]>('live_sessions')).map((l) => [l.id, l]))
+  const live = new Map((await invoke<{ id: string; mb: number; ours: boolean; behind: boolean }[]>('live_sessions')).map((l) => [l.id, l]))
   for (const s of store.sessions) {
     if (s.agent || closing.has(s.id)) continue
     const l = live.get(s.id), mine = !!tabs[s.id]
     s.awake = !!l || mine
     s.mb = l?.mb ?? 0
+    s.behind = mine && !!l?.behind
     if (!mine) s.run = l && !l.ours ? 'elsewhere' : 'off'
   }
   return live
@@ -88,7 +96,7 @@ async function refreshAgents() {
       x.awake = running
       x.status = running ? 'running' : 'idle'
       x.recent = running || a.age < 10 * 60_000
-      x.modified = Date.now() - a.age
+      if (Math.abs((x.modified ?? 0) - Date.now() + a.age) > 3000) x.modified = Date.now() - a.age
     }
   }))
   for (const s of store.sessions) if (s.restart) restart(s)
@@ -108,12 +116,15 @@ async function read(s: Session) {
   try {
     let r = readers.get(s.id)
     const c = await invoke<{ rows: Hook[]; start: number; end: number; bad: number }>('read_transcript', { path: s.path, from: r?.end ?? null, tail: r?.tail ?? FIRST })
+    const was = !r || r.t.stopped
     if (r && c.start !== r.end) { readers.delete(s.id); return } // Replaced by a shorter file: start over.
     if (!r) { r = { t: new Transcript(s.folder), end: 0, tail: FIRST }; readers.set(s.id, r); s.more = c.start > 0 }
     r.end = c.end
     if (!c.rows.length && !c.bad) return
     r.t.feed(c.rows, c.bad)
     s.turns = [...r.t.turns]
+    // Its id is in use from now on, so Claude Code must be told to resume it.
+    if (s.fresh && s.path && s.turns.length) s.fresh = false
     s.files = [...r.t.files].filter(Boolean)
     s.remote = r.t.remote || undefined
     s.waiting = r.t.queue.filter((q) => !q.startsWith('<')).length
@@ -121,8 +132,8 @@ async function read(s: Session) {
     if (r.t.title && !s.source) s.title = r.t.title
     arrive(s, r.t)
     if (tabs[s.id]) {
-      if (r.t.stopped) s.status = 'idle'
-      if (!r.t.question && s.blocked && s.run === 'ready' && terminalReason === s.id) { s.blocked = undefined; terminalReason = '' }
+      if (r.t.stopped && !was) s.status = 'idle'
+      if (!r.t.question && s.blocked && s.run === 'ready') unblock(s)
       if (s.unreadable) store.raw[s.id] = true
     }
   } catch (e) {
@@ -145,6 +156,8 @@ async function earlier(s: Session) {
     const c = await invoke<{ rows: Hook[]; start: number; end: number; bad: number }>('read_transcript', { path: s.path, from: null, tail })
     const t = new Transcript(s.folder)
     t.feed(c.rows, c.bad)
+    // The file keeps what was rewound until the next message.
+    if (cutAt.has(s.id)) t.cut(cutAt.get(s.id)!)
     readers.set(s.id, { t, end: c.end, tail })
     s.turns = [...t.turns]
     arrive(s, t)
@@ -153,7 +166,23 @@ async function earlier(s: Session) {
     s.more = c.start > 0
   } finally { busy.delete(s.id) }
 }
-let terminalReason = '' // The session whose block came from its transcript.
+/** Where a conversation was rewound to, until its next message. */
+const cutAt = new Map<string, string>()
+
+/** Lets go of conversations that nobody has looked at for a while. They are read again when opened. */
+const lookedAt = new Map<string, number>()
+function forget() {
+  const now = Date.now(), keep = new Set(store.allTabs().flatMap((t) => t.cells.flatMap((c) => (c?.kind === 'session' ? [c.id] : []))))
+  for (const s of visible()) lookedAt.set(s.id, now)
+  for (const id of readers.keys()) {
+    const s = store.get(id)
+    if (s && (tabs[id] || keep.has(id) || s.recent || s.queued?.length || tabs[s.parent ?? ''])) { lookedAt.set(id, now); continue }
+    if (now - (lookedAt.get(id) ?? (lookedAt.set(id, now), now)) < 10 * 60_000) continue
+    readers.delete(id)
+    lookedAt.delete(id)
+    if (s) Object.assign(s, { turns: [], loaded: undefined, more: undefined })
+  }
+}
 
 /** Sessions whose terminal Muntin opened by itself. It closes again when the menu or question is gone. */
 const lent = new Map<string, 'menu' | 'question'>()
@@ -161,10 +190,14 @@ function needTerminal(s: Session, why: string) {
   if (s.blocked === why) return
   if (!store.raw[s.id]) lent.set(s.id, 'question')
   s.blocked = why
-  terminalReason = s.id
   s.status = 'waiting'
   store.raw[s.id] = true
   store.notify('needs', why, s.id)
+}
+
+function unblock(s: Session) {
+  s.blocked = undefined
+  if (s.status === 'waiting' && !s.ask) s.status = s.queued?.length || busyNow(tabs[s.id] ?? '') ? 'running' : 'idle'
 }
 
 function visible() {
@@ -179,7 +212,7 @@ const checkSignIn = async () => { if (!about.missing) about.signedOut = (await i
 function terminalFor(tab: string, replay = false) {
   // What is shown again can hold questions to the terminal. They were answered long ago.
   let quiet = replay
-  const term = createTerminal(tab, about.build, (data) => { if (!quiet) void invoke('write_tab', { tab, data }).catch(() => {}) }, (cols, rows) => void invoke('resize_tab', { tab, cols, rows }))
+  const term = createTerminal(tab, about.build, (data) => { if (!quiet) void put(tab, data).catch(() => {}) }, (cols, rows) => void invoke('resize_tab', { tab, cols, rows }))
   const onData = new Channel<ArrayBuffer>()
   let first = replay
   onData.onmessage = (b) => { if (first) { first = false; term.write(new Uint8Array(b), () => (quiet = false)) } else term.write(new Uint8Array(b)) }
@@ -188,8 +221,8 @@ function terminalFor(tab: string, replay = false) {
 
 type Kept = { tab: string; cwd: string; session: string; cols: number; rows: number; busy: boolean }
 /** Takes over the sessions that went on while no window was open. */
-async function adopt(): Promise<number> {
-  const all = await invoke<Kept[]>('adopt_tabs')
+async function adopt(first: boolean): Promise<number> {
+  const all = await invoke<Kept[]>('adopt_tabs', { first })
   for (const k of all) {
     if (!store.get(k.session)) store.sessions.unshift({ ...blank(k.session, k.cwd, 'New session'), fresh: true })
     const s = store.get(k.session)!, { term, onData } = terminalFor(k.tab, true)
@@ -206,12 +239,34 @@ async function adopt(): Promise<number> {
   return all.length
 }
 
-async function start(s: Session, o: { prompt?: string; copyOf?: string } = {}) {
-  if (tabs[s.id]) return
+/** Messages that wait until Claude Code has started. */
+const waiting = new Map<string, string[]>()
+const hold = (id: string, text: string) => void waiting.set(id, [...(waiting.get(id) ?? []), text])
+/** What couldn't be sent goes back into the message box. Nothing that you wrote gets lost. */
+function giveBack(s: Session) {
+  const shown = s.queued ?? [], held = (waiting.get(s.id) ?? []).filter((t) => !shown.includes(t))
+  waiting.delete(s.id)
+  s.queued = []
+  s.waiting = 0
+  toBox(s.id, ...shown, ...held)
+}
+const toBox = (id: string, ...texts: string[]) => { if (texts.length) store.drafts[id] = [...texts, store.drafts[id]].filter(Boolean).join('\n\n') }
+
+const starting = new Map<string, Promise<void>>()
+/** Two messages in a row must not start Claude Code twice. */
+function start(s: Session, o: { prompt?: string } = {}): Promise<void> {
+  const id = s.id, on = starting.get(id)
+  if (on || tabs[id]) { if (o.prompt) hold(id, o.prompt); return on ?? Promise.resolve() }
+  const run = begin(s, o).finally(() => starting.delete(id))
+  starting.set(id, run)
+  return run
+}
+async function begin(s: Session, o: { prompt?: string }) {
+  const copyOf = forks.get(s.id)
   await closing.get(s.id)
-  if (about.missing) { s.queued = []; if (o.prompt && !s.source) store.drafts[s.id] = o.prompt; return fail(s.id, 'Install Claude Code first. Your message is still in the box.') }
+  if (about.missing) { giveBack(s); return fail(s.id, 'Install Claude Code first. Your message is still in the box.') }
   const live = await refreshLive()
-  if (!o.copyOf && live.has(s.id)) return fail(s.id, 'This session is open in another terminal. Continue in a copy, or close it there first.')
+  if (!copyOf && live.has(s.id)) { giveBack(s); return fail(s.id, 'This session is open in another terminal. Continue in a copy, or close it there first.') }
   rest()
   const tab = crypto.randomUUID()
   const { term, onData } = terminalFor(tab)
@@ -223,9 +278,9 @@ async function start(s: Session, o: { prompt?: string; copyOf?: string } = {}) {
   const v = checks.get(s.id)
   try {
     await invoke('open_tab', { tab, cols: term.cols, rows: term.rows, onData, start: {
-      cwd: s.folder, prompt: o.prompt, fork: !!o.copyOf, resume: o.copyOf ?? (s.fresh ? undefined : s.id), sessionId: s.fresh ? s.id : undefined, verify: v && { claudeMd: v.claudeMd, memory: v.memory }, options: optionsFor(s.id), tools: prefs.tools,
+      cwd: s.folder, prompt: o.prompt, fork: !!copyOf, resume: copyOf ?? (s.fresh ? undefined : s.id), sessionId: s.fresh ? s.id : undefined, verify: v && { claudeMd: v.claudeMd, memory: v.memory }, options: optionsFor(s.id), tools: prefs.tools,
     } })
-  } catch (e) { delete tabs[s.id]; dropTerminal(tab); s.run = 'off'; s.awake = false; s.status = 'idle'; s.queued = []; return fail(s.id, e) }
+  } catch (e) { delete tabs[s.id]; dropTerminal(tab); s.run = 'off'; s.awake = false; s.status = 'idle'; giveBack(s); return fail(s.id, e) }
   if (about.signedOut) return needTerminal(s, 'Sign in to Claude Code here to start')
   // No SessionStart hook means that Claude Code is asking something first, such as whether to trust the folder.
   setTimeout(() => { const now = sessionOf(tab); if (now?.run === 'starting') needTerminal(now, 'Claude Code is asking something before it starts') }, 9000)
@@ -234,12 +289,13 @@ async function start(s: Session, o: { prompt?: string; copyOf?: string } = {}) {
 /** Without the choices left at their default. */
 const optionsFor = (id: string) => Object.fromEntries(Object.entries($state.snapshot(prefs.options[id]) ?? {}).filter(([, v]) => v))
 const closing = new Map<string, Promise<void>>()
+/** Nothing is going on in it, seen or unseen, so its process can end. */
+const free = (s: Session) => s.run === 'ready' && s.status === 'idle' && !s.ask && !s.blocked && !s.behind && !s.queued?.length && !store.raw[s.id] && !driving.has(s.id) && !waiting.has(s.id) && !store.agents.some((a) => a.parent === s.id && a.status === 'running')
 /** Ends an idle session's process, so its next message starts one with the new options. The conversation is kept. */
 function restart(s: Session) {
-  const tab = tabs[s.id]
-  const free = s.run === 'ready' && s.status === 'idle' && !s.ask && !s.blocked && !store.raw[s.id] && !store.agents.some((a) => a.parent === s.id && a.status === 'running')
-  s.restart = !!tab && !free
-  if (!tab || !free) return
+  const tab = tabs[s.id], now = free(s)
+  s.restart = !!tab && !now
+  if (!tab || !now) return
   delete tabs[s.id]
   dropTerminal(tab)
   Object.assign(s, { run: 'off', awake: false, mb: 0 })
@@ -253,17 +309,17 @@ function restart(s: Session) {
 function rest() {
   const mine = store.sessions.filter((s) => tabs[s.id])
   if (mine.length < prefs.maxAwake) return
-  const idle = mine.filter((s) => s.run === 'ready' && s.status === 'idle' && !store.raw[s.id]).sort((a, b) => (a.used ?? 0) - (b.used ?? 0))[0]
+  const idle = mine.filter(free).sort((a, b) => (a.used ?? 0) - (b.used ?? 0))[0]
   if (idle) driver.sleep(idle.id)
 }
 
 /** Waits while Claude Code asks something in the terminal. False when the session ended first. */
-async function free(s: Session, tab: string) {
+async function clear(s: Session, tab: string) {
   if (!asking(tab)) return true
   needTerminal(s, 'Claude Code is asking something. Your message goes after it.')
   while (tabs[s.id] === tab && asking(tab)) await new Promise((r) => setTimeout(r, 400))
   if (tabs[s.id] !== tab) return false
-  Object.assign(s, { blocked: undefined, status: 'idle' })
+  Object.assign(s, { blocked: undefined, status: busyNow(tab) ? 'running' : 'idle' })
   store.raw[s.id] = false
   await new Promise((r) => setTimeout(r, 400))
   return true
@@ -276,16 +332,16 @@ async function takeBack(s: Session) {
   const tab = tabs[s.id], r = readers.get(s.id)
   if (!tab || !r || s.ask || s.blocked || asking(tab)) return
   const n = r.t.back.length, back = () => readers.get(s.id)?.t.back.slice(n) ?? []
-  await invoke('write_tab', { tab, data: '\x1b[A' })
+  await put(tab, '\x1b[A')
   for (let i = 0; i < 12 && (!back().length || readers.get(s.id)?.t.queue.some((q) => !q.startsWith('<'))); i++) { await new Promise((d) => setTimeout(d, 120)); await read(s) }
   const text = back().map((t) => { const p = readPrompt(t); return p && 'text' in p ? p.text : t }).join('\n')
   // Ctrl+K and Ctrl+U clear to both sides of the cursor, a line at a time. Ctrl+C could stop the reply.
   const lines = Math.max(4, (text || (s.queued ?? []).join('\n')).split('\n').length + 2)
-  await invoke('write_tab', { tab, data: '\x0b'.repeat(lines * 2) + '\x15'.repeat(lines * 2) })
+  await put(tab, '\x0b'.repeat(lines * 2) + '\x15'.repeat(lines * 2))
   if (!text) return store.notify('note', 'Claude already has that message.', s.id)
   s.queued = []
   s.waiting = 0
-  store.drafts[s.id] = [text, store.drafts[s.id]].filter(Boolean).join('\n')
+  toBox(s.id, text)
 }
 
 /** Shows the terminal only if a command opened a menu there, or did something the conversation doesn't show. */
@@ -305,7 +361,7 @@ async function afterCommand(s: Session, tab: string, text: string) {
 const driving = new Set<string>()
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const key = { up: '\x1b[A', down: '\x1b[B', enter: '\r', esc: '\x1b' }
-const press = (id: string, data: string) => { const tab = tabs[id]; if (!tab) throw 'This session has ended.'; return invoke('write_tab', { tab, data }) }
+const press = (id: string, data: string) => { const tab = tabs[id]; if (!tab) throw 'This session has ended.'; return put(tab, data) }
 const lines = (id: string) => (tabs[id] ? menuLines(tabs[id]) : [])
 const menuNow = (id: string) => { const l = lines(id); return l.length ? readMenu(l) : null }
 /** Presses a key and waits until the terminal has drawn the answer. */
@@ -386,33 +442,61 @@ function watch() {
     if (now.asks >= 3 && !driving.has(id) && !s.ask && !s.blocked && !store.raw[id] && Date.now() - (s.askedAt ?? 0) > 2500) needTerminal(s, 'Claude Code is asking something')
     if (now.clear >= 2 && lent.has(id)) {
       lent.delete(id)
-      if (s.blocked) { s.blocked = undefined; if (s.status === 'waiting') s.status = g.canBack || s.queued?.length ? 'running' : 'idle' }
+      if (s.blocked) unblock(s)
       store.raw[id] = false
     }
+    if (now.clear >= 2 && s.status === 'waiting' && !s.ask) unblock(s)
     seen.set(id, now)
   }
   for (const id of seen.keys()) if (!tabs[id]) { seen.delete(id); lent.delete(id) }
+  const open = new Set(Object.values(tabs))
+  for (const m of [lanes, says]) for (const tab of m.keys()) if (!open.has(tab)) m.delete(tab)
 }
 
+/** One message at a time, so that two can't mix. */
+const says = new Map<string, Promise<unknown>>()
+function type(s: Session, text: string, now = false): Promise<void> {
+  const tab = tabs[s.id]!, next = (says.get(tab) ?? Promise.resolve()).then(() => enter(sessionOf(tab) ?? s, tab, text, now))
+  // Text that arrives together with the Enter would be added to this message.
+  says.set(tab, next.catch(() => {}).then(() => pause(200)))
+  return next
+}
 /** Types a message into the running session as a paste, so line breaks don't send it early. */
-async function type(s: Session, text: string, now = false) {
-  const tab = tabs[s.id]!
-  if (!(await free(s, tab))) { s.queued = s.queued?.filter((q) => q !== text); store.drafts[s.id] ||= text; return }
+async function enter(s: Session, tab: string, text: string, now: boolean) {
+  if (tabs[s.id] !== tab || !(await clear(s, tab))) {
+    // When the session ended, everything that waited has been given back already.
+    const at = s.queued?.indexOf(text) ?? -1
+    if (at >= 0) { s.queued = s.queued!.toSpliced(at, 1); toBox(s.id, text) }
+    return
+  }
   const clean = text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
   const slash = /^\/\S/.test(clean) && !clean.includes('\n')
-  if (slash) await invoke('write_tab', { tab, data: plain(clean) })
+  if (slash) await put(tab, plain(clean))
   else for (const [i, part] of keystrokes(clean).entries()) {
     if (i) await new Promise((r) => setTimeout(r, 25))
-    await invoke('write_tab', { tab, data: `\x1b[200~${part.replaceAll('\n', '\r')}\x1b[201~` })
+    await put(tab, `\x1b[200~${part.replaceAll('\n', '\r')}\x1b[201~`)
   }
   await new Promise((r) => setTimeout(r, 180))
-  await invoke('write_tab', { tab, data: now && !slash ? SEND_NOW : '\r' })
+  await put(tab, now && !slash ? SEND_NOW : '\r')
   // Most commands open a menu, which only the terminal can show.
   if (slash) return void afterCommand(s, tab, plain(clean))
   if (s.status === 'idle') {
     s.status = 'running'
     setTimeout(() => { if (s.queued?.includes(text) && !s.ask && tabs[s.id] === tab) { store.raw[s.id] = true; store.notify('needs', 'Your message may not have been sent. Check the terminal.', s.id); s.queued = [] } }, 15_000)
   }
+}
+
+/** Sends a message, and starts Claude Code first if it has to. */
+async function deliver(s: Session, text: string, now = false) {
+  const slash = /^\/\S/.test(text)
+  if (!slash) queue(s, text)
+  if (tabs[s.id] && s.run === 'ready') return type(s, text, now)
+  // The command line has a length limit, so a very long message waits until the session is ready.
+  // One with a paste waits too, so that Claude Code knows which part was pasted. A command that
+  // Claude Code runs by itself never says that it is done, so it is typed as well.
+  if (!slash && text.length < 8000 && !marked(text) && !waiting.has(s.id)) return start(s, { prompt: text })
+  hold(s.id, text)
+  return start(s)
 }
 
 function blankIn(folder: string) {
@@ -422,23 +506,19 @@ function blankIn(folder: string) {
 }
 
 const driver: Driver = {
-  sendNow(id) { const tab = tabs[id], s = store.get(id); if (tab && s && !s.ask && !s.blocked && !asking(tab)) void invoke('write_tab', { tab, data: SEND_NOW }).catch((e) => fail(id, e)) },
+  sendNow(id) { const tab = tabs[id], s = store.get(id); if (tab && s && !s.ask && !s.blocked && !asking(tab)) void put(tab, SEND_NOW).catch((e) => fail(id, e)) },
   takeBack(id) { const s = store.get(id); if (s) void takeBack(s).catch((e) => fail(id, e)) },
   async send(id, text, images, now) {
     const s = store.get(id)
-    if (!s || s.ask || s.blocked || s.run === 'elsewhere') return
+    if (!s) return
+    if (s.ask || s.blocked || s.run === 'elsewhere') { toBox(id, text); if (images.length) store.pictures[id] = images; return }
+    let full = text
     try {
       const paths = await Promise.all(images.map(async (src) => invoke<string>('save_image', await (await fetch(src)).arrayBuffer())))
-      const full = [text, ...paths].filter(Boolean).join('\n')
-      if (!/^\/\S/.test(full)) queue(s, full)
-      if (!tabs[id]) {
-        // The command line has a length limit, so a very long message waits until the session is ready.
-        // One with a paste waits too, so that Claude Code knows which part was pasted.
-        if (full.length < 8000 && !marked(full)) await start(s, { prompt: full })
-        else { waiting.set(id, full); await start(s) }
-      } else if (s.run === 'starting') waiting.set(id, [waiting.get(id), full].filter(Boolean).join('\n\n'))
-      else await type(s, full, now)
-    } catch (e) { s.queued = []; fail(id, e) }
+      full = [text, ...paths].filter(Boolean).join('\n')
+    } catch (e) { toBox(id, text); store.pictures[id] = images; return fail(id, e) }
+    for (const src of images) URL.revokeObjectURL(src)
+    await deliver(s, full, now).catch((e) => { giveBack(s); fail(id, e) })
   },
   async answer(id, answer) {
     const s = store.get(id)
@@ -461,24 +541,21 @@ const driver: Driver = {
   nextMode(id) {
     const s = store.get(id), tab = tabs[id]
     if (!s || s.ask || s.blocked || (tab && (s.run !== 'ready' || asking(tab)))) return
-    if (tab) { seen.set(id, { asks: 0, clear: 0, next: true }); return void invoke('write_tab', { tab, data: '\x1b[Z' }).catch((e) => fail(id, e)) }
+    if (tab) { seen.set(id, { asks: 0, clear: 0, next: true }); return void put(tab, '\x1b[Z').catch((e) => fail(id, e)) }
     const all = sessionChoices.mode.map(([v]) => v as string), at = all.indexOf(prefs.options[id]?.mode ?? '')
     store.setOptions(id, { mode: all[(at + 1) % all.length] })
   },
-  background(id) { const s = store.get(id), tab = tabs[id]; if (s?.canBack && tab && !asking(tab)) void invoke('write_tab', { tab, data: '\x02' }).catch((e) => fail(id, e)) },
+  background(id) { const s = store.get(id), tab = tabs[id]; if (s?.canBack && tab && !asking(tab)) void put(tab, '\x02').catch((e) => fail(id, e)) },
   files: (folder) => invoke('list_files', { folder }),
   added: (folder) => invoke('list_commands', { folder }),
   keep: async (file) => invoke('save_copy', await file.arrayBuffer(), { headers: { name: encodeURIComponent(file.name) } }),
   verify(id, draft) {
     const s = store.get(id)!
     checks.set(id, draft)
-    const prompt = `${draft.instruction}\n\n${draft.excerpt}`
-    queue(s, prompt)
-    if (prompt.length < 8000) void start(s, { prompt })
-    else { waiting.set(id, prompt); void start(s) }
+    void deliver(s, `${draft.instruction}\n\n${draft.excerpt}`).catch((e) => fail(id, e))
   },
   sleep(id) { const tab = tabs[id]; if (tab) void invoke('close_tab', { tab }) },
-  stop(id) { const tab = tabs[id]; if (tab) void invoke('write_tab', { tab, data: '\x1b' }) },
+  stop(id) { const tab = tabs[id]; if (tab) void put(tab, '\x1b') },
   async openMenu(id, command) {
     const s = store.get(id)!
     let m = await openMenu(s, command)
@@ -528,11 +605,11 @@ const driver: Driver = {
       }
       for (let i = 0; i < 40 && !glance(tab).ready; i++) await pause(100)
       await pause(200)
-      if (/conversation/i.test(option) && !option.startsWith('Summarize') && r) { r.t.cut(turn); s.turns = [...r.t.turns]; s.files = [...r.t.files] }
+      if (/conversation/i.test(option) && !option.startsWith('Summarize') && r) { r.t.cut(turn); cutAt.set(id, turn); s.turns = [...r.t.turns]; s.files = [...r.t.files] }
       // Claude Code puts the message back into its own box. It belongs in Muntin's.
       if (typed(tab)) {
         await press(id, '\x0b'.repeat(text.split('\n').length + 3) + '\x15'.repeat(text.split('\n').length * 2 + 4) + '\x7f')
-        store.drafts[id] = [back, store.drafts[id]].filter(Boolean).join('\n')
+        toBox(id, back)
       }
     } finally { await closeMenu(id) }
   },
@@ -542,8 +619,7 @@ const driver: Driver = {
   command(id, text) {
     const s = store.get(id)
     if (!s || s.ask || s.blocked || s.run === 'elsewhere') return
-    if (tabs[id] && s.run === 'ready') void type(s, text).catch((e) => fail(id, e))
-    else { waiting.set(id, text); void start(s) }
+    void deliver(s, text).catch((e) => fail(id, e))
   },
   setOptions(id) { const s = store.get(id); if (s) restart(s) },
   install() { void invoke('install_claude').catch((e) => fail(undefined, e)) },
@@ -553,7 +629,7 @@ const driver: Driver = {
     if (s.run === 'elsewhere') return fail(id, 'This session is open in another terminal.')
     const tab = tabs[id]
     // Going back leaves a menu that a command opened, so it doesn't wait there unseen.
-    if (store.raw[id] && tab && lent.get(id) === 'menu' && asking(tab)) void invoke('write_tab', { tab, data: '\x1b' })
+    if (store.raw[id] && tab && lent.get(id) === 'menu' && asking(tab)) void put(tab, '\x1b')
     lent.delete(id)
     store.raw[id] = !store.raw[id]
     if (store.raw[id] && !tabs[id]) void start(s)
@@ -566,7 +642,8 @@ const driver: Driver = {
     store.sessions.unshift(c)
     replace(id, c.id)
     forks.set(c.id, id)
-    void start(store.get(c.id)!, { copyOf: id })
+    if (prefs.options[id]) prefs.options[c.id] = { ...$state.snapshot(prefs.options[id]), worktree: undefined }
+    void start(store.get(c.id)!)
   },
   async earlier(id) { const s = store.get(id); if (s) await earlier(s).catch((e) => fail(id, e)) },
   create(folder, beside, options, agent) {
@@ -587,7 +664,7 @@ const driver: Driver = {
 /** Sends each request to the program that runs the session. */
 const both = { ...driver }
 for (const k of perSession) (both as any)[k] = (id: string, ...rest: unknown[]) => ((store.get(id)?.agent === 'codex' ? codex : driver) as any)[k](id, ...rest)
-const waiting = new Map<string, string>()
+/** Copies that have no id of their own yet, and what they are copies of. */
 const forks = new Map<string, string>()
 
 /** Puts one session where another was shown. */
@@ -598,6 +675,15 @@ function replace(from: string, to: string) {
   if (store.peek) store.peek = { ...store.peek, cell: swap(store.peek.cell)! }
   store.raw[to] = store.raw[from] ?? false
   store.raw[from] = false
+}
+
+/** What belongs to a session follows it when it goes on under another id. */
+function follow(from: Session, to: Session) {
+  for (const map of [store.drafts, store.pasted, store.pictures] as Record<string, unknown>[]) if (from.id in map) { map[to.id] = map[from.id]; delete map[from.id] }
+  if (prefs.options[from.id]) { prefs.options[to.id] = { ...$state.snapshot(prefs.options[from.id]) }; savePrefs() }
+  for (const map of [waiting, coming] as Map<string, any>[]) if (map.has(from.id)) { map.set(to.id, map.get(from.id)); map.delete(from.id) }
+  Object.assign(to, { queued: from.queued, waiting: from.waiting, status: from.status })
+  Object.assign(from, { queued: [], waiting: 0, status: 'idle', blocked: undefined })
 }
 
 // Events
@@ -649,7 +735,8 @@ function onHook(tab: string, e: Hook, request?: string, old = false) {
       tabs[id] = tab
       old.run = 'off'
       replace(old.id, id)
-      if (forks.delete(old.id)) store.sessions = store.sessions.filter((x) => x.id !== old.id)
+      follow(old, s)
+      if (forks.delete(old.id)) { delete prefs.options[old.id]; store.sessions = store.sessions.filter((x) => x.id !== old.id) }
     }
     s.path = typeof e.transcript_path === 'string' ? e.transcript_path : s.path
     // A session in its own worktree runs in that folder.
@@ -658,13 +745,19 @@ function onHook(tab: string, e: Hook, request?: string, old = false) {
     s.awake = true
     if (s.blocked) { s.blocked = undefined; store.raw[s.id] = false; if (s.queued?.length) s.status = 'running'; else s.status = 'idle' }
     const held = waiting.get(s.id)
-    if (held) { waiting.delete(s.id); const to = s; setTimeout(() => void type(to, held).catch((x) => fail(to.id, x)), 700) }
+    if (held) {
+      const to = s
+      waiting.delete(s.id)
+      // Just after a start, keys can get lost. What is sent meanwhile goes behind these.
+      says.set(tab, pause(700))
+      for (const text of held) void type(to, text).catch((x) => fail(to.id, x))
+    }
     return
   }
   if (!e.hook_event_name && e.version) return onStatus(s, e)
   if (e.permission_mode === 'auto') autoSeen = true
   switch (e.hook_event_name) {
-    case 'UserPromptSubmit': s.signedOut = false; doing(s, 'running'); s.modified = s.used = Date.now(); s.when = 'now'; break
+    case 'UserPromptSubmit': s.signedOut = false; cutAt.delete(s.id); if (s.blocked && s.run === 'ready') unblock(s); doing(s, 'running'); s.modified = s.used = Date.now(); s.when = 'now'; break
     case 'PermissionRequest':
       if (!request) { needTerminal(s, 'Claude Code needs a choice'); break }
       {
@@ -681,6 +774,7 @@ function onHook(tab: string, e: Hook, request?: string, old = false) {
     case 'Interrupt': doing(s, 'idle'); if (!old) void unsend(s); break
     case 'Stop':
       about.signedOut = false
+      if (s.blocked && s.run === 'ready') unblock(s)
       doing(s, 'idle')
       notify('reply', String(e.last_assistant_message ?? '').replaceAll(/[*`#]/g, '').trim().slice(0, 240), s.id)
       break
@@ -705,8 +799,8 @@ async function unsend(s: Session) {
   const text = r.t.takeBack()
   if (text === undefined) return
   s.turns = [...r.t.turns]
-  await invoke('write_tab', { tab, data: '\x03' }) // With text in the input, one Ctrl+C clears it.
-  if (!store.drafts[s.id]) store.drafts[s.id] = text
+  await put(tab, '\x03') // With text in the input, one Ctrl+C clears it.
+  toBox(s.id, text)
 }
 
 function onStatus(s: Session, e: Hook) {
@@ -740,7 +834,9 @@ function restore() {
       cells: Array.from({ length: SLOTS }, (_, i) => { const c = t.cells?.[i]; return c && (c.kind !== 'session' || store.get(c.id)) ? c : null }),
     }] : []))
     const start = store.start
-    if (tabs.length) store.useTabs(tabs, p.tab)
+    // Something opened in the first seconds stays in front.
+    const now = store.shown.some((c) => c) ? store.allTabs().find((t) => t.id === store.tab) : undefined
+    if (tabs.length) store.useTabs(now ? [...tabs, now] : tabs, now ? now.id : p.tab)
     store.start = start
     for (const [id, d] of Object.entries(p.drafts ?? {})) if (typeof d === 'string') store.drafts[id] = d
     for (const [id, d] of Object.entries(p.pasted ?? {})) if (Array.isArray(d) && d.every((x) => typeof x === 'string')) store.pasted[id] = d
@@ -761,6 +857,8 @@ async function paintIcon(dark: boolean) {
 const cutOff = (all = false) => store.sessions.filter((s) => tabs[s.id] && (all ? s.status !== 'idle' : waiting.has(s.id))).length + working()
 
 export async function connect() {
+  let place: object | undefined, saving: ReturnType<typeof setTimeout> | undefined
+  const savePlace = () => { clearTimeout(saving); if (place) try { localStorage.setItem(PLACE, JSON.stringify(place)) } catch (e) { console.error(e) } }
   store.goLive(both)
   await connectSettings()
   setInterval(watch, 400)
@@ -784,11 +882,13 @@ export async function connect() {
       const s = sessionOf(p.tab)
       if (!s) return dropTerminal(p.tab)
       const early = s.run === 'starting'
-      if (early && p.code) { fail(s.id, 'Claude Code closed before the session started. The terminal shows why.'); s.blocked = undefined; s.queued = []; s.run = 'off'; s.awake = false; s.status = 'idle'; store.raw[s.id] = true; ended[s.id] = p.tab; delete tabs[s.id]; return }
+      if (early && p.code) { fail(s.id, 'Claude Code closed before the session started. The terminal shows why.'); s.blocked = undefined; giveBack(s); s.run = 'off'; s.awake = false; s.status = 'idle'; store.raw[s.id] = true; ended[s.id] = p.tab; delete tabs[s.id]; return }
       delete tabs[s.id]
       dropTerminal(p.tab)
-      Object.assign(s, { run: 'off', awake: false, mb: 0, status: 'idle', ask: undefined, asks: [], blocked: undefined, queued: [] })
+      Object.assign(s, { run: 'off', awake: false, mb: 0, status: 'idle', ask: undefined, asks: [], blocked: undefined })
       store.raw[s.id] = false
+      // What Claude had already taken is in the transcript. The rest comes back.
+      void read(s).then(() => { if (!tabs[s.id]) giveBack(s) })
     }),
   ])
   const info = invoke<{ osBuild: number; claudeVersion?: string; tested: string }>('app_info')
@@ -799,7 +899,7 @@ export async function connect() {
     () => store.sessions.filter((s) => tabs[s.id] && !s.fresh && !s.agent).map((s) => s.id))
   await refreshList().catch((e) => fail(undefined, e))
   await refreshLive().catch(() => {})
-  const kept = await adopt().catch((e) => { fail(undefined, e); return 0 })
+  const kept = await adopt(true).catch((e) => { fail(undefined, e); return 0 })
   if (kept && !folder) store.start = null
   // The layout from last time can hold Codex sessions, so it waits for their list, but not for long.
   const others = connectCodex().catch((e) => fail(undefined, e))
@@ -828,13 +928,22 @@ export async function connect() {
   $effect.root(() => {
     $effect(() => {
       const tabs = store.allTabs().map((t) => ({ ...t, cells: t.cells.map((c) => (c?.kind === 'session' && store.get(c.id)?.fresh && !tabOf(c.id) ? null : c)) }))
-      localStorage.setItem(PLACE, JSON.stringify({ tabs, tab: store.tab, drafts: Object.fromEntries(Object.entries(store.drafts).filter(([, d]) => d)), pasted: Object.fromEntries(Object.entries(store.pasted).filter(([id]) => store.drafts[id]?.includes('[Pasted text #'))) }))
+      place = { tabs, tab: store.tab, drafts: Object.fromEntries(Object.entries(store.drafts).filter(([, d]) => d)), pasted: Object.fromEntries(Object.entries(store.pasted).filter(([id]) => store.drafts[id]?.includes('[Pasted text #'))) }
+      clearTimeout(saving)
+      saving = setTimeout(savePlace, 300)
     })
   })
   const every = (ms: number, job: () => Promise<unknown>) => { const run = () => void job().catch(console.error).finally(() => setTimeout(run, ms)); run() }
   // Sessions that Muntin runs are read even when hidden, so questions in them are noticed.
-  every(500, () => Promise.all([...new Set([...visible(), ...watched(), ...store.agents.filter((a) => a.recent && watched().some((s) => s.id === a.parent))])].map(read)))
-  every(1500, refreshAgents)
+  every(500, () => {
+    const now = watched(), ids = new Set(now.map((s) => s.id))
+    return Promise.all([...new Set([...visible(), ...now, ...store.agents.filter((a) => a.recent && ids.has(a.parent!))])].map(read))
+  })
+  // Agents come and go only while something works.
+  let turn = 0
+  every(1500, async () => { if (turn++ % 6 === 0 || store.sessions.some((s) => tabs[s.id] && (s.status !== 'idle' || s.restart)) || store.agents.some((a) => a.status === 'running')) await refreshAgents() })
+  every(5000, () => adopt(false))
+  every(60_000, async () => forget())
   every(4000, refreshLive)
   every(10_000, refreshList)
 
@@ -843,6 +952,7 @@ export async function connect() {
     if (files && !(await ask(`${files === 1 ? 'A file has' : `${files} files have`} unsaved changes. Closing Muntin discards them.`, { title: 'Close Muntin?', kind: 'warning', okLabel: 'Discard', cancelLabel: 'Keep open' }))) return e.preventDefault()
     const stop = prefs.closing === 'stop', n = cutOff(stop)
     if (n && !(await ask(`${n === 1 ? 'A session is' : `${n} sessions are`} still working. Closing Muntin stops ${n === 1 ? 'it' : 'them'}.`, { title: 'Close Muntin?', kind: 'warning', okLabel: 'Close', cancelLabel: 'Keep open' }))) return e.preventDefault()
+    savePlace()
     await saveNow()
     if (stop) await invoke('stop_tabs').catch(() => {})
   })

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { backdrop } from '../backdrop'
   import { fade, pop } from '../motion'
   import { call } from '../files.svelte'
   import { SLOTS } from '../layout'
@@ -10,6 +11,8 @@
   import Status from './Status.svelte'
   let q = $state(''), at = $state(0)
   let chosen = $state<string[]>([])
+  /** Hundreds of rows at once would take a moment to draw. */
+  let most = $state(100)
   /** Sessions whose conversation contains the search, with the sentence. */
   let inside = $state.raw<Map<string, string> | null>(null)
   let looking = $state(false), failed = $state('')
@@ -44,7 +47,7 @@
     if (e.isComposing) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      at = Math.max(0, Math.min(at + (e.key === 'ArrowDown' ? 1 : -1), hits.length - 1))
+      at = Math.max(0, Math.min(at + (e.key === 'ArrowDown' ? 1 : -1), Math.min(hits.length, most) - 1))
       list?.querySelectorAll('.item')[at]?.scrollIntoView({ block: 'nearest' })
     } else if (e.key === 'Enter') {
       e.preventDefault()
@@ -59,14 +62,14 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="back" transition:fade|global onclick={(e) => e.target === e.currentTarget && (store.switcher = null)}>
+<div class="back" transition:fade|global {@attach backdrop(() => (store.switcher = null))}>
   <div class="box" transition:pop|global role="dialog" aria-modal="true" aria-label="Sessions">
-    <input id="sw-q" {@attach focus} bind:value={q} oninput={() => { at = 0; inside = null }} onkeydown={key} aria-label="Search sessions"
+    <input id="sw-q" {@attach focus} bind:value={q} oninput={() => { at = 0; inside = null; most = 100 }} onkeydown={key} aria-label="Search sessions"
       placeholder={store.switcher === 'split' ? 'Open beside this session' : 'Search sessions in every folder'} />
     {#if store.driver && !q}<div class="new"><AgentChoice />{#if folder}<button class="btn" onclick={() => store.newSession(folder)}>New session in {base(folder)}</button>{/if}<button class="btn" onclick={() => store.driver?.chooseFolder(prefs.agent)}>New session in another folder</button></div>{/if}
     {#if boards.length}<div class="boards"><span>Dashboards</span>{#each boards as v (v)}<button onclick={() => store.showBoard(v)}>{monitorLabel[v]}</button>{/each}</div>{/if}
     <div class="list scroll" bind:this={list}>
-      {#each hits as s, i (s.id)}
+      {#each hits.slice(0, most) as s, i (s.id)}
         <div class={['item', { on: i === at, sel: chosen.includes(s.id) }]} role="group" aria-label={s.title} oncontextmenu={(e) => store.openPanel(e, s.id)} onpointermove={() => (at = i)}>
           <input type="checkbox" aria-label="Select {s.title}" checked={chosen.includes(s.id)} disabled={chosen.length >= SLOTS && !chosen.includes(s.id)} onclick={(e) => toggle(i, e.shiftKey)} />
           <button class="main" onclick={(e) => click(e, i)}>
@@ -75,6 +78,7 @@
           <button class={['icon pin', { yes: prefs.pinned.includes(s.id) }]} aria-label="{prefs.pinned.includes(s.id) ? 'Unpin' : 'Pin'} {s.title}" onclick={() => store.togglePin(s.id)}><Icon name="pin" /></button>
         </div>
       {:else}<p>{inside ? `No conversation contains “${q}”.` : `No title or folder matches “${q}”.`}</p>{/each}
+      {#if hits.length > most}<button class="btn deep" onclick={() => (most += 300)}>Show {Math.min(300, hits.length - most)} more</button>{/if}
       {#if looking}<p>Searching every conversation</p>{:else if failed}<p>{failed}</p>{:else if searchable}<button class="btn deep" onclick={search}>Search inside conversations for “{q.trim()}”</button>{/if}
     </div>
     <div class="foot">

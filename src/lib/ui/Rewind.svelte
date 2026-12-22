@@ -1,5 +1,6 @@
 <!-- Claude Code's rewind menu: go back to the point before a message. The choices and their effects come from Claude Code. -->
 <script lang="ts">
+  import { backdrop } from '../backdrop'
   import { untrack } from 'svelte'
   import { asked, changed, clock, exchanges, parts } from '../exchange'
   import type { Screen } from '../menus'
@@ -29,7 +30,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="back" transition:fade|global onclick={(e) => e.target === e.currentTarget && (store.menu = null)}>
+<div class="back" transition:fade|global {@attach backdrop(() => (store.menu = null))}>
   <div class="box" transition:pop|global role="dialog" aria-modal="true" aria-label="Rewind">
     <h2>Rewind</h2>
     {#if error}<p class="error" role="alert">{error}</p>{/if}

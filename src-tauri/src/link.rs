@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-struct Link { out: Mutex<TcpStream>, replies: Mutex<HashMap<u64, SyncSender<Value>>>, next: AtomicU64, exe: PathBuf, open: Mutex<bool> }
+struct Link { out: Mutex<TcpStream>, replies: Mutex<HashMap<u64, SyncSender<Value>>>, next: AtomicU64, exe: PathBuf, port: u16, open: Mutex<bool> }
 enum Sink { Live(Channel<InvokeResponseBody>), Held(Vec<wire::Frame>) }
 struct Tab { link: Arc<Link>, pid: Option<u32>, sink: Sink }
 #[derive(Default)]
@@ -71,17 +71,28 @@ pub fn tidy(dir: &Path) {
     }
 }
 
-fn connect(app: &AppHandle, about: &Value) -> Result<(Arc<Link>, Vec<Value>), bool> {
-    let port = about["port"].as_u64().and_then(|p| u16::try_from(p).ok()).ok_or(false)?;
-    let mut stream = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2)).map_err(|_| false)?;
+/// Why a host can't be used now. One that is only slow keeps its file, or nothing could find it again.
+enum No { Busy, Slow, Gone }
+
+fn alive(pid: u32, name: &str) -> bool {
+    let (pid, mut sys) = (sysinfo::Pid::from_u32(pid), sysinfo::System::new());
+    sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&[pid]), true, sysinfo::ProcessRefreshKind::nothing());
+    sys.process(pid).is_some_and(|p| p.name().to_string_lossy().contains(name))
+}
+
+fn connect(app: &AppHandle, about: &Value) -> Result<(Arc<Link>, Vec<Value>), No> {
+    // Version 0.1.8 didn't save the process id.
+    let slow = match about["pid"].as_u64() { Some(p) if !alive(p as u32, "muntin-host") => return Err(No::Gone), Some(_) => || No::Slow, None => || No::Gone };
+    let port = about["port"].as_u64().and_then(|p| u16::try_from(p).ok()).ok_or(No::Gone)?;
+    let mut stream = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2)).map_err(|_| slow())?;
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    writeln!(stream, "{}", json!({ "window": about["key"] })).map_err(|_| false)?;
-    let mut from = std::io::BufReader::new(stream.try_clone().map_err(|_| false)?);
-    let Some(wire::Frame::Json(hello)) = wire::read(&mut from) else { return Err(false) };
-    if hello["on"] != "hello" { return Err(true) }
+    writeln!(stream, "{}", json!({ "window": about["key"] })).map_err(|_| slow())?;
+    let mut from = std::io::BufReader::new(stream.try_clone().map_err(|_| slow())?);
+    let Some(wire::Frame::Json(hello)) = wire::read(&mut from) else { return Err(slow()) };
+    if hello["on"] != "hello" { return Err(No::Busy) }
     let _ = from.get_ref().set_read_timeout(None);
-    let link = Arc::new(Link { out: Mutex::new(stream), replies: Mutex::default(), next: AtomicU64::new(1), exe: about["exe"].as_str().unwrap_or_default().into(), open: Mutex::new(true) });
+    let link = Arc::new(Link { out: Mutex::new(stream), replies: Mutex::default(), next: AtomicU64::new(1), exe: about["exe"].as_str().unwrap_or_default().into(), port, open: Mutex::new(true) });
     let tabs = hello["tabs"].as_array().cloned().unwrap_or_default();
     let sessions = app.state::<Sessions>();
     for t in &tabs {
@@ -105,7 +116,15 @@ fn connect(app: &AppHandle, about: &Value) -> Result<(Arc<Link>, Vec<Value>), bo
 
 fn arrived(app: &AppHandle, link: &Link, frame: wire::Frame) {
     if let wire::Frame::Json(v) = &frame {
-        if let Some(id) = v["re"].as_u64() { if let Some(r) = link.replies.lock().unwrap().remove(&id) { let _ = r.send(v.clone()); } return }
+        if let Some(id) = v["re"].as_u64() { 
+            match (link.replies.lock().unwrap().remove(&id), v["tab"].as_str()) {
+                (Some(r), _) => { let _ = r.send(v.clone()); }
+                // It started after the window had given up on it, and nobody would ever see it.
+                (None, Some(tab)) => { let _ = link.tell(json!({ "do": "close", "tab": tab })); }
+                _ => {}
+            }
+            return
+        }
     }
     let sessions = app.state::<Sessions>();
     let mut tabs = sessions.tabs.lock().unwrap();
@@ -136,7 +155,7 @@ fn spawn(app: &AppHandle) -> Result<Arc<Link>, String> {
     let start = |apart: bool| {
         let mut cmd = std::process::Command::new(&exe);
         // In Muntin's own folder, so that it doesn't keep another one from being moved.
-        cmd.arg("--host").arg(&file).current_dir(&dir).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        cmd.arg("--host").arg(&file).arg(std::process::id().to_string()).current_dir(&dir).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         crate::quiet(&mut cmd);
         #[cfg(windows)]
         if apart { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000 | 0x0100_0000); }
@@ -164,24 +183,31 @@ fn own(app: &AppHandle) -> Result<Arc<Link>, String> {
 }
 
 /// Sessions that went on without a window, which this one takes over.
-#[tauri::command(async)]
-pub fn adopt_tabs(app: AppHandle) -> Vec<Value> {
+#[tauri::command]
+pub async fn adopt_tabs(app: AppHandle, first: bool) -> Vec<Value> { crate::apart(move || adopt(app, first)).await }
+fn adopt(app: AppHandle, first: bool) -> Vec<Value> {
+    // A host that starts now is ours already.
+    let Ok(_one) = STARTING.try_lock() else { return vec![] };
     let Ok(dir) = data_dir(&app) else { return vec![] };
     let mut out = vec![];
     for file in std::fs::read_dir(dir.join("run")).into_iter().flatten().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "json")) {
         let Some(about) = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { continue };
         if about["v"] != wire::VERSION || about["config"] != json!(crate::config_dir()) { continue }
+        // Another window has just started it, and is about to connect.
+        let new = std::fs::metadata(&file).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < Duration::from_secs(20)));
+        if new && about["by"].as_u64().is_some_and(|p| p as u32 != std::process::id() && alive(p as u32, "mtn")) { continue }
+        if app.state::<Sessions>().links.lock().unwrap().iter().any(|l| about["port"] == l.port) { continue }
         // The window before this one may still be closing.
-        for i in 0..8 {
+        for i in if first { 0..8 } else { 7..8 } {
             match connect(&app, &about) {
                 Ok((_, tabs)) => { out.extend(tabs); break }
-                Err(false) => { let _ = std::fs::remove_file(&file); break }
-                Err(true) if i < 7 => std::thread::sleep(Duration::from_millis(150)),
-                Err(true) => {}
+                Err(No::Gone) => { let _ = std::fs::remove_file(&file); break }
+                Err(No::Busy) if i < 7 => std::thread::sleep(Duration::from_millis(150)),
+                Err(_) => break,
             }
         }
     }
-    let _ = std::thread::Builder::new().spawn(move || tidy(&dir));
+    if first { let _ = std::thread::Builder::new().spawn(move || tidy(&dir)); }
     out
 }
 
@@ -196,8 +222,12 @@ pub fn follow_tab(app: AppHandle, sessions: State<'_, Sessions>, tab: String, on
     if ended { tabs.remove(&tab); }
 }
 
-#[tauri::command(async)]
-pub fn open_tab(app: AppHandle, sessions: State<'_, Sessions>, plugin: State<'_, Plugin>, tab: String, start: Value, cols: u16, rows: u16, on_data: Channel<InvokeResponseBody>) -> Result<(), String> {
+#[tauri::command]
+pub async fn open_tab(app: AppHandle, tab: String, start: Value, cols: u16, rows: u16, on_data: Channel<InvokeResponseBody>) -> Result<(), String> {
+    crate::apart(move || open(app, tab, start, cols, rows, on_data)).await
+}
+fn open(app: AppHandle, tab: String, start: Value, cols: u16, rows: u16, on_data: Channel<InvokeResponseBody>) -> Result<(), String> {
+    let (sessions, plugin) = (app.state::<Sessions>(), app.state::<Plugin>());
     if !start["cwd"].as_str().is_some_and(is_dir) { return Err(format!("The folder {} no longer exists.", start["cwd"].as_str().unwrap_or_default())) }
     let link = own(&app)?;
     sessions.tabs.lock().unwrap().insert(tab.clone(), Tab { link: link.clone(), pid: None, sink: Sink::Live(on_data) });

@@ -17,7 +17,7 @@
   let { cell, i, hover }: { cell: Cell | null; i: number; hover: { x: number; y: number; keys?: boolean } | null } = $props()
   let w = $state(0), h = $state(0), el = $state<HTMLElement>()
   let zone = $state<Side | 'middle' | null>(null)
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined, rest = { x: 0, y: 0 }
   let form = $state(false), name = $state(''), command = $state('')
 
   const alone = $derived(store.slots.length === 1)
@@ -35,21 +35,29 @@
   })
   const asked = $derived(s?.turns.findLast((t) => t.role === 'user'))
 
-  const lift = (pinned: boolean) => { clearTimeout(timer); if (cell) store.openPeek(cell, pinned, el?.getBoundingClientRect()) }
+  const lift = (pinned: boolean) => { stop(); if (cell) store.openPeek(cell, pinned, el?.getBoundingClientRect()) }
   /** After Esc, the pane under the pointer waits until the pointer has been elsewhere. */
   let left = $state.raw<typeof hover>(null)
   const under = (p: { x: number; y: number }) => { const r = el!.getBoundingClientRect(); return p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom }
   /** Opens after the pointer rests here, but never while you are typing elsewhere. */
   function move(e: PointerEvent) {
-    clearTimeout(timer)
+    // A hand is never quite still.
+    if (timer && Math.hypot(e.clientX - rest.x, e.clientY - rest.y) < 14) return
+    stop()
+    if (!document.hasFocus()) return
+    if (store.back === true) store.back = { x: e.clientX, y: e.clientY }
+    if (store.back && Math.hypot(e.clientX - store.back.x, e.clientY - store.back.y) < 60) return
+    store.back = null
+    rest = { x: e.clientX, y: e.clientY }
     if (e.pointerType !== 'mouse' || e.buttons || !cell || alone || store.peek || prefs.hover === 'off' || (prefs.hover === 'small' && !small && store.slots.length < 3) || getSelection()?.toString()) return
     // Right after a pane closes, the pointer must travel before another can open.
     if (hover && hover !== left && (hover.keys ? under(hover) : Math.hypot(e.clientX - hover.x, e.clientY - hover.y) < 40)) return
     const t = document.activeElement
     if ((t instanceof HTMLTextAreaElement && t.value.trim()) || t?.closest('.cm-editor, .xterm')) return
-    timer = setTimeout(() => { if (!store.peek && !store.switcher && store.settings === null) lift(false) }, prefs.hoverDelay)
+    timer = setTimeout(() => { timer = undefined; if (document.hasFocus() && (store.at === i || Date.now() - store.touched > 1200) && !store.peek && !store.switcher && store.settings === null) lift(false) }, prefs.hoverDelay)
   }
-  $effect(() => () => clearTimeout(timer))
+  function stop() { clearTimeout(timer); timer = undefined }
+  $effect(() => stop)
 
   const dragged = (e: DragEvent) => !!e.dataTransfer?.types.some((t) => t === 'application/x-pane' || t === 'application/x-cell')
   /** Near an edge the pane is split there; in the middle the two panes swap. */
@@ -80,13 +88,13 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section class={['pane', { alone, on: store.at === i && !alone }]} aria-label={title || 'Empty pane'} bind:this={el} bind:clientWidth={w} bind:clientHeight={h}
-  onpointerdown={() => { store.at = i; if (s && !small) store.markRead(s.id) }} onfocusin={() => (store.at = i)}
+  onpointerdown={() => { stop(); store.at = i; if (s && !small) store.markRead(s.id) }} onfocusin={() => (store.at = i)}
   oncontextmenu={(e) => { if (s && !s.parent) store.openPanel(e, s.id) }}
-  onpointermove={move} onpointerleave={() => { clearTimeout(timer); if (!store.peek) left = hover }}
+  onpointermove={move} onpointerleave={() => { stop(); if (!store.peek) left = hover }}
   ondragover={(e) => { if (dragged(e)) { e.preventDefault(); zone = aim(e) } }} ondragleave={(e) => { if (!el?.contains(e.relatedTarget as Node)) zone = null }} ondrop={drop}>
   {#if cell}
     {#if !alone}
-      <div class="bar" role="group" aria-label="{title} controls" draggable="true" ondragstart={(e) => { clearTimeout(timer); e.dataTransfer?.setData('application/x-pane', String(i)) }}>
+      <div class="bar" role="group" aria-label="{title} controls" draggable="true" ondragstart={(e) => { stop(); e.dataTransfer?.setData('application/x-pane', String(i)) }}>
         <b>{title}{#if model}<small>{model}</small>{/if}</b>
         {#if s}<Badges session={s.id} />{#if !small}<Status {s} />{/if}<SessionMenu {s} />{/if}
         <button class="icon" aria-label="Change what this pane shows" title="Show another session here" onclick={() => { store.at = i; store.switcher = 'replace' }}><Icon name="swap" /></button>
@@ -102,7 +110,7 @@
         {:else}<span class="a">{s.blocked ?? (gist || (s.unreadable ? 'Muntin can’t read this conversation. The terminal still works.' : store.driver && s.path && !s.loaded ? 'Reading the conversation' : s.turns.length ? '' : 'No messages yet'))}</span>{/if}
         <Status {s} />
       </button>
-    {:else if s}<SessionView {s} center={alone} dense={!alone} front={alone || store.front === i} />
+    {:else if s}{#key s.id}<SessionView {s} center={alone} dense={!alone} front={alone || store.front === i} />{/key}
     {:else if cell.kind === 'monitor'}<Monitor {cell} />
     {:else if cell.kind === 'file'}<Editor {cell} />
     {:else if cell.kind === 'changes'}<Changes {cell} />{/if}
