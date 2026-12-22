@@ -11,8 +11,9 @@ import { prefs, savePrefs, sessionChoices } from './settings.svelte'
 import { unsaved } from './files.svelte'
 import { grid, SLOTS, validTree } from './layout'
 import { about, store, type WorkTab } from './store.svelte'
-import { asking, glance, createTerminal, dropTerminal } from './terminals'
+import { asking, busyNow, glance, menuLines, typed, createTerminal, dropTerminal } from './terminals'
 import { runTool } from './tools'
+import { pointed, readMenu, standsFor, type Screen } from './menus'
 import { toolBlock, Transcript } from './transcript'
 import type { Ask, Block, Cell, Driver, Options, Session, VerifyDraft } from './types'
 
@@ -265,6 +266,72 @@ async function afterCommand(s: Session, tab: string, text: string) {
   if (!/^\/(compact|clear|rename|goal)\b/.test(text)) store.raw[s.id] = true
 }
 
+/** Sessions whose menu Muntin shows in its own window. */
+const driving = new Set<string>()
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const key = { up: '\x1b[A', down: '\x1b[B', enter: '\r', esc: '\x1b' }
+const press = (id: string, data: string) => { const tab = tabs[id]; if (!tab) throw 'This session has ended.'; return invoke('write_tab', { tab, data }) }
+const lines = (id: string) => (tabs[id] ? menuLines(tabs[id]) : [])
+const menuNow = (id: string) => { const l = lines(id); return l.length ? readMenu(l) : null }
+/** Presses a key and waits until the terminal has drawn the answer. */
+async function act(id: string, data: string, ms = 1500): Promise<boolean> {
+  const was = lines(id).join('\n'), end = Date.now() + ms
+  await press(id, data)
+  let now = was
+  while (Date.now() < end) {
+    await pause(35)
+    now = lines(id).join('\n')
+    // Drawn in several parts, so it must hold still.
+    if (now !== was) { await pause(45); if (lines(id).join('\n') === now) return true }
+  }
+  // Some menus never hold still, such as while servers connect.
+  return now !== was
+}
+async function openMenu(s: Session, command: string): Promise<Screen> {
+  if (s.ask || s.blocked) throw 'Answer Claude first.'
+  if (s.run === 'elsewhere') throw 'This session is open in another terminal.'
+  if (!tabs[s.id]) await start(s)
+  for (let i = 0; i < 150 && s.run === 'starting' && !s.blocked; i++) await pause(200)
+  const tab = tabs[s.id]
+  if (!tab || s.run !== 'ready' || s.blocked) throw 'Claude Code didn’t start.'
+  for (let i = 0; i < 20 && !glance(tab).ready; i++) await pause(150)
+  if (s.status !== 'idle' || !glance(tab).ready) throw 'This is available when the reply has finished.'
+  driving.add(s.id)
+  try {
+    // Just after a start, keys can get lost. So Enter waits until the command stands in the box.
+    for (let go = 0; go < 4 && typed(tab) !== command; go++) {
+      if (typed(tab)) { await press(s.id, '\x0b\x15'.repeat(6)); await pause(150) }
+      await press(s.id, command)
+      for (let i = 0; i < 20 && typed(tab) !== command; i++) await pause(80)
+    }
+    if (typed(tab) !== command) throw 'Claude Code didn’t take the command. Try again.'
+    await pause(200)
+    for (let i = 0; i < 90; i++) {
+      if (i % 25 === 0 && typed(tab) === command) await press(s.id, key.enter)
+      await pause(80)
+      if (menuNow(s.id)) { await pause(60); const m = menuNow(s.id); if (m) return m }
+    }
+    throw 'Claude Code didn’t open this menu.'
+  } catch (e) { await closeMenu(s.id); throw e }
+}
+async function closeMenu(id: string) {
+  const tab = tabs[id]
+  for (let i = 0; tab && i < 6 && asking(tab); i++) await act(id, key.esc, 700)
+  driving.delete(id)
+}
+/** Finds a line with the arrow keys. `is` gets the line under the cursor. */
+async function seek(id: string, is: (line: string) => boolean, way: string, most: number): Promise<boolean> {
+  const first = pointed(lines(id))
+  for (let i = 0; i <= most; i++) {
+    const l = pointed(lines(id))
+    if (l === undefined) return false
+    if (is(l)) return true
+    if (!(await act(id, way, 500)) || (i && pointed(lines(id)) === first && !is(first ?? ''))) return false
+  }
+  return false
+}
+const messageOf = (s: Session, turn: string) => { const t = s.turns.find((x) => x.id === turn); return t?.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])).join('\n') ?? '' }
+
 const seen = new Map<string, { asks: number; clear: number; next?: boolean }>()
 /** Reads the terminals for what no hook reports: the permission mode, and menus or questions nobody sees. */
 function watch() {
@@ -281,7 +348,7 @@ function watch() {
       now.next = false
     }
     // A request held for Muntin's buttons is in the terminal too.
-    if (now.asks >= 3 && !s.ask && !s.blocked && !store.raw[id] && Date.now() - (s.askedAt ?? 0) > 2500) needTerminal(s, 'Claude Code is asking something')
+    if (now.asks >= 3 && !driving.has(id) && !s.ask && !s.blocked && !store.raw[id] && Date.now() - (s.askedAt ?? 0) > 2500) needTerminal(s, 'Claude Code is asking something')
     if (now.clear >= 2 && lent.has(id)) {
       lent.delete(id)
       if (s.blocked) { s.blocked = undefined; if (s.status === 'waiting') s.status = g.canBack || s.queued?.length ? 'running' : 'idle' }
@@ -372,6 +439,63 @@ const driver: Driver = {
   },
   sleep(id) { const tab = tabs[id]; if (tab) void invoke('close_tab', { tab }) },
   stop(id) { const tab = tabs[id]; if (tab) void invoke('write_tab', { tab, data: '\x1b' }) },
+  async openMenu(id, command) {
+    const s = store.get(id)!
+    let m = await openMenu(s, command)
+    // A long list shows a part at a time.
+    if (m.kind === 'servers' && m.servers.length < m.total) {
+      const all = new Map(m.servers.map((x) => [x.name, x])), total = m.total
+      for (let i = 0; i < total + 5 && all.size < total; i++) { await act(id, key.down, 250); const n = menuNow(id); if (n?.kind === 'servers') for (const x of n.servers) all.set(x.name, { ...x, group: x.group || (all.get(x.name)?.group ?? '') }) }
+      m = { ...m, servers: [...all.values()] }
+    }
+    return m
+  },
+  look: (id) => menuNow(id),
+  async choose(id, line) {
+    const m = menuNow(id), is = (l: string) => { const t = l.replace(/^\d+\.\s+/, ''); return t === line || (m?.kind === 'servers' && t.replace(/^\S+ /, '').split(/\s{2,}/)[0] === line) }
+    if (!(await seek(id, is, key.down, 220)) && !(await seek(id, is, key.up, 220))) throw 'Claude Code’s menu has changed. Open it again.'
+    await act(id, key.enter, 2500)
+    // Connecting to a server can take a while, with neither a menu nor the message box on show.
+    for (let i = 0; i < 200 && tabs[id] && !menuNow(id) && !glance(tabs[id]).ready; i++) await pause(100)
+    return menuNow(id)
+  },
+  async menuBack(id) { await act(id, key.esc, 900); return menuNow(id) },
+  closeMenu,
+  showMenu(id) { driving.delete(id); lent.set(id, 'menu'); store.raw[id] = true },
+  async rewindTo(id, turn) {
+    const s = store.get(id)!, text = messageOf(s, turn)
+    // The same words can have been sent more than once.
+    const same = s.turns.filter((t) => t.role === 'user' && standsFor(messageOf(s, t.id), text)), nth = same.length - same.findIndex((t) => t.id === turn)
+    await openMenu(s, '/rewind')
+    try {
+      let met = 0
+      if (!(await seek(id, (l) => standsFor(l, text) && ++met === nth, key.up, 120))) throw 'Claude Code keeps no point to go back to for this message.'
+      await act(id, key.enter, 2500)
+      const m = menuNow(id)
+      if (m?.kind !== 'options' || !m.options.some((o) => /^(Restore|Summarize)/.test(o))) throw 'Claude Code’s rewind menu looks different in this version. Use it in the terminal.'
+      return m
+    } catch (e) { await closeMenu(id); throw e }
+  },
+  async rewind(id, turn, option) {
+    const s = store.get(id)!, tab = tabs[id], text = messageOf(s, turn), r = readers.get(id), cuts = r?.t.cuts ?? 0
+    try {
+      if (!tab || !(await seek(id, (l) => { const t = l.replace(/^\d+\.\s+/, ''); return t === option || (option.startsWith('Summarize') && t.startsWith(option)) }, key.down, 8))) throw 'Claude Code’s menu has changed. Nothing was rewound.'
+      await act(id, key.enter, 4000)
+      if (option.startsWith('Summarize')) {
+        s.status = 'running'
+        for (let i = 0, still = 0; i < 1200 && tabs[id] === tab && still < 12; i++) { await pause(250); await read(s); if ((readers.get(id)?.t.cuts ?? 0) > cuts) break; still = i > 12 && glance(tab).ready && !busyNow(tab) ? still + 1 : 0 }
+        s.status = 'idle'
+      }
+      for (let i = 0; i < 40 && !glance(tab).ready; i++) await pause(100)
+      await pause(200)
+      if (/conversation/i.test(option) && !option.startsWith('Summarize') && r) { r.t.cut(turn); s.turns = [...r.t.turns]; s.files = [...r.t.files] }
+      // Claude Code puts the message back into its own box. It belongs in Muntin's.
+      if (typed(tab)) {
+        await press(id, '\x0b'.repeat(text.split('\n').length + 3) + '\x15'.repeat(text.split('\n').length * 2 + 4) + '\x7f')
+        store.drafts[id] = [text, store.drafts[id]].filter(Boolean).join('\n')
+      }
+    } finally { await closeMenu(id) }
+  },
   signIn(id) {
     driver.command(id, '/login')
   },

@@ -110,7 +110,7 @@
     if (e.key === 'b' && e.ctrlKey && s?.canBack) { e.preventDefault(); store.driver?.background(session); return }
     if (e.key === 'Escape' && !store.peek && !store.panel) {
       if (s?.status === 'running' && store.driver) { e.preventDefault(); store.driver.stop(session); return }
-      if (!text && !held && store.driver && s?.turns.length) { if (Date.now() - escaped < 700) { escaped = 0; store.driver.command(session, '/rewind') } else escaped = Date.now(); e.preventDefault(); return }
+      if (!text && !held && store.driver && s?.turns.length) { if (Date.now() - escaped < 700) { escaped = 0; store.ownMenu(session, '/rewind') } else escaped = Date.now(); e.preventDefault(); return }
     }
     if (e.key === 'ArrowUp' && s?.waiting && !box.selectionStart && !box.selectionEnd && !e.shiftKey) { e.preventDefault(); store.takeBack(session); return }
     const plain = !e.shiftKey && !e.ctrlKey && !e.altKey

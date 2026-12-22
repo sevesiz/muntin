@@ -6,6 +6,8 @@
   import Compare from './lib/ui/Compare.svelte'
   import SessionPanel from './lib/ui/SessionPanel.svelte'
   import SelectionMenu from './lib/ui/SelectionMenu.svelte'
+  import Mcp from './lib/ui/Mcp.svelte'
+  import Rewind from './lib/ui/Rewind.svelte'
   import Settings from './lib/ui/Settings.svelte'
   import Switcher from './lib/ui/Switcher.svelte'
   import Page from './Page.svelte'
@@ -30,6 +32,7 @@
     if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented) {
       // One layer at a time, topmost first.
       if (store.panel) store.panel = null
+      else if (store.menu) store.menu = null
       else if (store.compare) store.compare = null
       else if (store.switcher) store.switcher = null
       else if (store.settings !== null) store.settings = null
@@ -66,6 +69,7 @@
     <!-- Keyed, so that one opened again while it is still leaving starts afresh. -->
     {#if store.switcher}{#key store.switcher && {}}<Switcher />{/key}{/if}
     {#if settingsOpen}{#key settingsOpen && {}}<Settings />{/key}{/if}
+    {#if store.menu}{#key store.menu}{#if store.menu?.what === 'mcp'}<Mcp />{:else}<Rewind />{/if}{/key}{/if}
     {#if store.compare}{#key store.compare}<Compare />{/key}{/if}
     {#if store.panel}{#key store.panel}<SessionPanel at={store.panel} />{/key}{/if}
   </div></div>

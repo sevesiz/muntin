@@ -112,6 +112,11 @@ export class Transcript {
     return last.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])).join('\n\n')
   }
 
+  /** Leaves out a message and what followed. In the file they stay, until the next message goes another way. */
+  cut(id: string) { const i = this.turns.findIndex((t) => t.id === id); if (i >= 0) this.turns.length = i }
+  /** How often the conversation was summarized. */
+  get cuts() { return this.turns.filter((t) => t.compact).length }
+
   private put(i: number, t: Turn) { this.turns[i] = new LiveTurn(t) }
   private push(role: Turn['role'], blocks: Block[], r: Json, images?: string[]) {
     const id = String(r.uuid ?? `${role}-${this.turns.length}-${this.seen}`)

@@ -1,6 +1,7 @@
 import { grid, insertSlot, mainAndSide, moveSlot, place, removeSlot, shape, SLOTS, slotsOf, type Side, type Tree } from './layout'
 import { sample, sampleAgents } from './sample'
 import { prefs, savePrefs } from './settings.svelte'
+import { sampleMenus } from './sampleMenus'
 import { base, cellKey, monitorLabel, type monitorKinds, type Block, type Cell, type Driver, type Reply, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Options, type Session, type Suggestion, type Todo, type VerifyDraft } from './types'
 
 const uid = () => crypto.randomUUID()
@@ -24,7 +25,7 @@ const blankTab = (name = ''): WorkTab => ({ id: uid(), name, tree: grid(1), cell
 const session = (id: string): Cell => ({ kind: 'session', id })
 
 /** All UI state. In the desktop app a driver runs Claude Code; in a browser, timers here play sample replies. */
-class Store {
+export class Store {
   sessions = $state<Session[]>(sample())
   agents = $state<Session[]>(sampleAgents())
   /** What each slot holds. The layout says which slots are on screen, and where. */
@@ -44,6 +45,17 @@ class Store {
   peek = $state<null | { cell: Cell; pinned: boolean; from?: DOMRect; back?: Cell }>(null)
   /** The session whose settings are open, and where. */
   panel = $state<null | { id: string; x: number; y: number }>(null)
+  /** Rewind or MCP servers, for one session. */
+  menu = $state<null | { id: string; what: 'rewind' | 'mcp'; turn?: string }>(null)
+  private sampled?: ReturnType<typeof sampleMenus>
+  get menus() { return this.driver ?? (this.sampled ??= sampleMenus(this)) }
+  /** Opens Muntin's own window for a command that has one. */
+  ownMenu(id: string, text: string): boolean {
+    const what = /^\/(rewind|checkpoint|undo)$/.test(text) ? 'rewind' : text === '/mcp' ? 'mcp' : null, s = this.get(id)
+    if (!what || !s || s.status !== 'idle' || s.blocked || s.run === 'elsewhere') return false
+    this.menu = { id, what }
+    return true
+  }
   compare = $state<null | { folder: string; text: string }>(null)
   switcher = $state<null | 'replace' | 'split'>(null)
   settings = $state<null | string>(null)
@@ -459,6 +471,7 @@ class Store {
     Object.assign(s, { queued: [], waiting: 0 })
   }
   send(id: string, text: string, images: string[], now = false) {
+    if (this.ownMenu(id, text)) return
     if (this.driver) { if (this.peek) this.peek.pinned = false; this.driver.send(id, text, images, now); return }
     const s = this.get(id)!
     if (s.status === 'running' && !now) { s.queued = [...(s.queued ?? []), text]; s.waiting = s.queued.length; return }
