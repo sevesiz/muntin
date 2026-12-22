@@ -16,6 +16,8 @@ const defaults = {
   workspaces: [] as { name: string; tree: Tree; cells: (Cell | null)[] }[],
   /** What to show when Muntin opens. */
   launch: 'choose' as 'choose' | 'last',
+  /** What happens to Claude Code's sessions when the window closes. */
+  closing: 'finish' as 'finish' | 'stop',
   /** Where the side bar is, the tab that is open in it, and how wide that tab is. */
   rail: 'left' as 'left' | 'right' | 'off',
   side: 'open' as SideTab | '',

@@ -6,10 +6,13 @@ mod config;
 mod files;
 mod home;
 mod hook;
+mod host;
+mod link;
 mod pty;
 mod tools;
 mod transcripts;
 mod update;
+mod wire;
 
 use std::path::{Path, PathBuf};
 use tauri::Manager;
@@ -140,6 +143,14 @@ fn main() {
         hook::client();
         return;
     }
+    if let (Some("--host"), Some(file)) = (std::env::args().nth(1).as_deref(), std::env::args_os().nth(2)) {
+        host::run(&PathBuf::from(file));
+        return;
+    }
+    if let (Some("--stop"), Some(dir)) = (std::env::args().nth(1).as_deref(), std::env::args_os().nth(2)) {
+        host::stop_all(&PathBuf::from(dir));
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--tools") {
         tools::serve();
         return;
@@ -148,17 +159,15 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(pty::Tabs::default())
+        .manage(link::Sessions::default())
         .manage(codex::Codex::default())
         .manage(update::Ready::default())
         .manage(transcripts::Cache::default())
         .manage(transcripts::History::default())
         .setup(|app| {
-            let server = hook::Server::start(app.handle().clone())?;
-            app.manage(server);
             // Without the skills, sessions still work.
-            let plugin = app.path().app_local_data_dir().map(|d| d.join("plugin")).ok().filter(|d| tools::write_plugin(d).inspect_err(|e| eprintln!("{e}")).is_ok());
-            app.manage(pty::Plugin(plugin));
+            let plugin = link::data_dir(app.handle()).map(|d| d.join("plugin")).ok().filter(|d| tools::write_plugin(d).inspect_err(|e| eprintln!("{e}")).is_ok());
+            app.manage(link::Plugin(plugin));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -169,7 +178,7 @@ fn main() {
             home::home_folder, home::read_settings, home::write_settings, home::new_workspace, home::starts_with_windows, home::start_with_windows,
             update::this_copy, update::update_check, update::update_install,
             commands::list_commands, config::read_config, config::write_config,
-            pty::open_tab, pty::write_tab, pty::resize_tab, pty::close_tab, hook::answer_permission, hook::answer_call
+            link::adopt_tabs, link::follow_tab, link::open_tab, link::write_tab, link::resize_tab, link::close_tab, link::stop_tabs, link::answer_permission, link::answer_call
         ])
         .build(tauri::generate_context!())
         .expect("Muntin could not start")
@@ -178,8 +187,8 @@ fn main() {
         });
 }
 
-/// Ends what Muntin runs.
-pub fn close(app: &tauri::AppHandle) { app.state::<pty::Tabs>().close_all(); app.state::<codex::Codex>().close() }
+/// Ends what this window runs by itself. Claude Code's sessions go on in their host.
+pub fn close(app: &tauri::AppHandle) { app.state::<codex::Codex>().close() }
 
 pub fn config_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(".claude"))
