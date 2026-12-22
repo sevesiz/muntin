@@ -14,7 +14,7 @@
   import SessionView from './SessionView.svelte'
   import Status from './Status.svelte'
 
-  let { cell, i, hover }: { cell: Cell | null; i: number; hover: { x: number; y: number } | null } = $props()
+  let { cell, i, hover }: { cell: Cell | null; i: number; hover: { x: number; y: number; keys?: boolean } | null } = $props()
   let w = $state(0), h = $state(0), el = $state<HTMLElement>()
   let zone = $state<Side | 'middle' | null>(null)
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -36,12 +36,15 @@
   const asked = $derived(s?.turns.findLast((t) => t.role === 'user'))
 
   const lift = (pinned: boolean) => { clearTimeout(timer); if (cell) store.openPeek(cell, pinned, el?.getBoundingClientRect()) }
+  /** After Esc, the pane under the pointer waits until the pointer has been elsewhere. */
+  let left = $state.raw<typeof hover>(null)
+  const under = (p: { x: number; y: number }) => { const r = el!.getBoundingClientRect(); return p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom }
   /** Opens after the pointer rests here, but never while you are typing elsewhere. */
   function move(e: PointerEvent) {
     clearTimeout(timer)
     if (e.pointerType !== 'mouse' || e.buttons || !cell || alone || store.peek || prefs.hover === 'off' || (prefs.hover === 'small' && !small && store.slots.length < 3) || getSelection()?.toString()) return
     // Right after a pane closes, the pointer must travel before another can open.
-    if (hover && Math.hypot(e.clientX - hover.x, e.clientY - hover.y) < 40) return
+    if (hover && hover !== left && (hover.keys ? under(hover) : Math.hypot(e.clientX - hover.x, e.clientY - hover.y) < 40)) return
     const t = document.activeElement
     if ((t instanceof HTMLTextAreaElement && t.value.trim()) || t?.closest('.cm-editor, .xterm')) return
     timer = setTimeout(() => { if (!store.peek && !store.switcher && store.settings === null) lift(false) }, prefs.hoverDelay)
@@ -79,7 +82,7 @@
 <section class={['pane', { alone, on: store.at === i && !alone }]} aria-label={title || 'Empty pane'} bind:this={el} bind:clientWidth={w} bind:clientHeight={h}
   onpointerdown={() => { store.at = i; if (s && !small) store.markRead(s.id) }} onfocusin={() => (store.at = i)}
   oncontextmenu={(e) => { if (s && !s.parent) store.openPanel(e, s.id) }}
-  onpointermove={move} onpointerleave={() => clearTimeout(timer)}
+  onpointermove={move} onpointerleave={() => { clearTimeout(timer); if (!store.peek) left = hover }}
   ondragover={(e) => { if (dragged(e)) { e.preventDefault(); zone = aim(e) } }} ondragleave={(e) => { if (!el?.contains(e.relatedTarget as Node)) zone = null }} ondrop={drop}>
   {#if cell}
     {#if !alone}

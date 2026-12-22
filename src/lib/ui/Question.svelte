@@ -1,7 +1,7 @@
 <!-- Claude's own questions, answered here instead of in the terminal. -->
 <script lang="ts">
   import { store } from '../store.svelte'
-  import type { Question } from '../types'
+  import { nameOf, type Question } from '../types'
   let { questions, session }: { questions: Question[]; session: string } = $props()
   const key = $props.id()
   let picked = $state<Record<number, string[]>>({}), other = $state<Record<number, string>>({}), own = $state<Record<number, boolean>>({})
@@ -19,7 +19,7 @@
   }
 </script>
 
-<form class="ask" aria-label="Claude’s question" onsubmit={submit}>
+<form class="ask" aria-label="{nameOf(store.get(session))}’s question" onsubmit={submit}>
   {#each questions as q, i}
     <fieldset>
       <legend>{q.question}</legend>

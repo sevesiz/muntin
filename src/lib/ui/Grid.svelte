@@ -5,7 +5,7 @@
   import { even, moveLines, place, type Line } from '../layout'
   import { store } from '../store.svelte'
   import Pane from './Pane.svelte'
-  let { hover, inert }: { hover: { x: number; y: number } | null; inert: boolean } = $props()
+  let { hover, inert }: { hover: { x: number; y: number; keys?: boolean } | null; inert: boolean } = $props()
   let el = $state<HTMLElement>()
   let held = $state<string[]>([])
   const p = $derived(place(store.tree))

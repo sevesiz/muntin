@@ -2,6 +2,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { fade, lift } from '../motion'
+  import { prefs } from '../settings.svelte'
   import { store } from '../store.svelte'
   import { unsaved } from '../files.svelte'
   import { cellKey, type Cell } from '../types'
@@ -14,7 +15,7 @@
   import Status from './Status.svelte'
   import Verify from './Verify.svelte'
 
-  let { peek: opened, onclosed }: { peek: { cell: Cell; pinned: boolean; from?: DOMRect }; onclosed: (at: { x: number; y: number }) => void } = $props()
+  let { peek: opened, onclosed }: { peek: { cell: Cell; pinned: boolean; from?: DOMRect }; onclosed: (at: { x: number; y: number } | null) => void } = $props()
   // Kept from when it opened: the store lets go of it before the closing animation ends.
   const peek = untrack(() => opened)
   const s = $derived(peek.cell.kind === 'session' ? store.get(peek.cell.id) : undefined)
@@ -22,15 +23,18 @@
   let entered = false
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  function close(e: PointerEvent | MouseEvent) { clearTimeout(timer); store.closePeek(); onclosed({ x: e.clientX, y: e.clientY }) }
+  // Closed with the keyboard, the pointer may still rest on a pane. That one must not grow again at once.
+  let clicked = false
+  $effect(() => () => { if (!clicked) onclosed(null) })
+  function close(e: PointerEvent | MouseEvent) { clearTimeout(timer); clicked = true; store.closePeek(); onclosed({ x: e.clientX, y: e.clientY }) }
   function margin(e: PointerEvent) {
-    if (e.target !== e.currentTarget || !entered || timer) return
+    if (e.target !== e.currentTarget || !entered || timer || prefs.leaveDelay < 0) return
     timer = setTimeout(() => {
       timer = undefined
       const { cell } = peek
       const unsent = s ? (store.drafts[s.id] ?? '').trim() : cell.kind === 'file' && unsaved().some((b) => b.folder === cell.folder && b.path === cell.path)
       if (!store.peek?.pinned && !unsent && !store.verify && !store.switcher && store.settings === null) close(e)
-    }, 220)
+    }, prefs.leaveDelay)
   }
   function inside() { entered = true; clearTimeout(timer); timer = undefined }
   $effect(() => () => clearTimeout(timer))

@@ -2,7 +2,7 @@
 <script lang="ts">
   import { changed, clock, parts, span, tally, type Exchange, type Step } from '../exchange'
   import { store } from '../store.svelte'
-  import type { Block, Session } from '../types'
+  import { nameOf, type Block, type Session } from '../types'
   import Blocks from './Blocks.svelte'
   import Icon from './Icon.svelte'
   import Said from './Said.svelte'
@@ -14,7 +14,7 @@
 
   const p = $derived(parts(e.rest))
   const files = $derived(changed(p.steps))
-  const text = $derived(e.ask?.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])) ?? [])
+  const text = $derived(e.ask?.blocks.flatMap((b) => (b.t === 'p' && !b.pasted ? [b.text] : [])) ?? [])
   const long = $derived(text.join('\n').length > 900 || text.join('\n').split('\n').length > 14)
   const took = $derived(span((e.rest.at(-1)?.end ?? 0) - (e.ask?.at ?? Infinity)))
   const key = $derived(`work ${e.id}`)
@@ -46,7 +46,7 @@
       </div>
     {/if}
     {#if e.rest.length}
-      <div class="who claude"><b>Claude</b>{#if took && !live}<span>{took}</span>{/if}</div>
+      <div class="who claude"><b>{nameOf(s)}</b>{#if took && !live}<span>{took}</span>{/if}</div>
       {#if p.steps.length}
         <div class={['work', { shown: work }]}>
           <button class="sum" aria-expanded={work} onclick={() => (store.opened[key] = !work)}><Icon name={work ? 'down' : 'right'} />{live ? 'Work so far' : 'Work'}: {tally(p.steps)}</button>
@@ -59,7 +59,7 @@
       {#if p.answer.length}<TurnActions turn={{ id: e.id, role: 'claude', blocks: p.answer }} session={s.id} />{/if}
     {/if}
   </section>
-{#if p.compacted}<p class="cut-here">Claude summarized everything above to free up context. You can still read all of it here.</p>{/if}
+{#if p.compacted}<p class="cut-here">{nameOf(s)} summarized everything above to free up context. You can still read all of it here.</p>{/if}
 
 <style>
   .open { padding: 10px 0 22px; scroll-margin-top: 8px; }

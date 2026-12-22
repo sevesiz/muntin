@@ -14,7 +14,9 @@ import { about, store, type WorkTab } from './store.svelte'
 import { asking, busyNow, glance, menuLines, typed, createTerminal, dropTerminal } from './terminals'
 import { runTool } from './tools'
 import { pointed, readMenu, standsFor, type Screen } from './menus'
-import { toolBlock, Transcript } from './transcript'
+import { keystrokes, marked, plain, saidIn } from './pastes'
+import { blankCodex, codex, connectCodex, perSession, working } from './codex.svelte'
+import { readPrompt, toolBlock, Transcript } from './transcript'
 import type { Ask, Block, Cell, Driver, Options, Session, VerifyDraft } from './types'
 
 type Meta = { id: string; path: string; title: string; cwd: string; modified: number; size: number; used?: string }
@@ -57,7 +59,7 @@ async function refreshList() {
 async function refreshLive() {
   const live = new Map((await invoke<{ id: string; mb: number; ours: boolean }[]>('live_sessions')).map((l) => [l.id, l]))
   for (const s of store.sessions) {
-    if (closing.has(s.id)) continue
+    if (s.agent || closing.has(s.id)) continue
     const l = live.get(s.id), mine = !!tabs[s.id]
     s.awake = !!l || mine
     s.mb = l?.mb ?? 0
@@ -243,7 +245,7 @@ async function takeBack(s: Session) {
   const n = r.t.back.length, back = () => readers.get(s.id)?.t.back.slice(n) ?? []
   await invoke('write_tab', { tab, data: '\x1b[A' })
   for (let i = 0; i < 12 && (!back().length || readers.get(s.id)?.t.queue.some((q) => !q.startsWith('<'))); i++) { await new Promise((d) => setTimeout(d, 120)); await read(s) }
-  const text = back().join('\n')
+  const text = back().map((t) => { const p = readPrompt(t); return p && 'text' in p ? p.text : t }).join('\n')
   // Ctrl+K and Ctrl+U clear to both sides of the cursor, a line at a time. Ctrl+C could stop the reply.
   const lines = Math.max(4, (text || (s.queued ?? []).join('\n')).split('\n').length + 2)
   await invoke('write_tab', { tab, data: '\x0b'.repeat(lines * 2) + '\x15'.repeat(lines * 2) })
@@ -365,11 +367,15 @@ async function type(s: Session, text: string, now = false) {
   if (!(await free(s, tab))) { s.queued = s.queued?.filter((q) => q !== text); store.drafts[s.id] ||= text; return }
   const clean = text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
   const slash = /^\/\S/.test(clean) && !clean.includes('\n')
-  await invoke('write_tab', { tab, data: slash ? clean : `\x1b[200~${clean.replaceAll('\n', '\r')}\x1b[201~` })
+  if (slash) await invoke('write_tab', { tab, data: plain(clean) })
+  else for (const [i, part] of keystrokes(clean).entries()) {
+    if (i) await new Promise((r) => setTimeout(r, 25))
+    await invoke('write_tab', { tab, data: `\x1b[200~${part.replaceAll('\n', '\r')}\x1b[201~` })
+  }
   await new Promise((r) => setTimeout(r, 180))
   await invoke('write_tab', { tab, data: now && !slash ? SEND_NOW : '\r' })
   // Most commands open a menu, which only the terminal can show.
-  if (slash) return void afterCommand(s, tab, clean)
+  if (slash) return void afterCommand(s, tab, plain(clean))
   if (s.status === 'idle') {
     s.status = 'running'
     setTimeout(() => { if (s.queued?.includes(text) && !s.ask && tabs[s.id] === tab) { store.raw[s.id] = true; store.notify('needs', 'Your message may not have been sent. Check the terminal.', s.id); s.queued = [] } }, 15_000)
@@ -394,7 +400,8 @@ const driver: Driver = {
       if (!/^\/\S/.test(full)) s.queued = [...(s.queued ?? []), full]
       if (!tabs[id]) {
         // The command line has a length limit, so a very long message waits until the session is ready.
-        if (full.length < 8000) await start(s, { prompt: full })
+        // One with a paste waits too, so that Claude Code knows which part was pasted.
+        if (full.length < 8000 && !marked(full)) await start(s, { prompt: full })
         else { waiting.set(id, full); await start(s) }
       } else if (s.run === 'starting') waiting.set(id, [waiting.get(id), full].filter(Boolean).join('\n\n'))
       else await type(s, full, now)
@@ -477,7 +484,7 @@ const driver: Driver = {
     } catch (e) { await closeMenu(id); throw e }
   },
   async rewind(id, turn, option) {
-    const s = store.get(id)!, tab = tabs[id], text = messageOf(s, turn), r = readers.get(id), cuts = r?.t.cuts ?? 0
+    const s = store.get(id)!, tab = tabs[id], text = messageOf(s, turn), back = saidIn(s.turns.find((t) => t.id === turn)), r = readers.get(id), cuts = r?.t.cuts ?? 0
     try {
       if (!tab || !(await seek(id, (l) => { const t = l.replace(/^\d+\.\s+/, ''); return t === option || (option.startsWith('Summarize') && t.startsWith(option)) }, key.down, 8))) throw 'Claude Code’s menu has changed. Nothing was rewound.'
       await act(id, key.enter, 4000)
@@ -492,7 +499,7 @@ const driver: Driver = {
       // Claude Code puts the message back into its own box. It belongs in Muntin's.
       if (typed(tab)) {
         await press(id, '\x0b'.repeat(text.split('\n').length + 3) + '\x15'.repeat(text.split('\n').length * 2 + 4) + '\x7f')
-        store.drafts[id] = [text, store.drafts[id]].filter(Boolean).join('\n')
+        store.drafts[id] = [back, store.drafts[id]].filter(Boolean).join('\n')
       }
     } finally { await closeMenu(id) }
   },
@@ -529,20 +536,23 @@ const driver: Driver = {
     void start(store.get(c.id)!, { copyOf: id })
   },
   async earlier(id) { const s = store.get(id); if (s) await earlier(s).catch((e) => fail(id, e)) },
-  create(folder, beside, options?: Options) {
-    const id = blankIn(folder)
+  create(folder, beside, options, agent) {
+    const id = agent === 'codex' ? blankCodex(folder) : blankIn(folder)
     if (options) { prefs.options[id] = options; savePrefs() }
     store.show(id, beside ? 'split' : (store.switcher ?? 'replace'))
     return id
   },
   attention(urgent) { void getCurrentWindow().requestUserAttention(urgent ? UserAttentionType.Critical : UserAttentionType.Informational) },
-  async chooseFolder() {
+  async chooseFolder(agent) {
     const folder = await open({ directory: true, title: 'Start a session in' })
-    if (folder) driver.create(folder)
+    if (folder) driver.create(folder, false, undefined, agent)
     else store.switcher = null
   },
   link: (url) => void openUrl(url),
 }
+/** Sends each request to the program that runs the session. */
+const both = { ...driver }
+for (const k of perSession) (both as any)[k] = (id: string, ...rest: unknown[]) => ((store.get(id)?.agent === 'codex' ? codex : driver) as any)[k](id, ...rest)
 const waiting = new Map<string, string>()
 const forks = new Map<string, string>()
 
@@ -682,6 +692,8 @@ function onStatus(s: Session, e: Hook) {
 // Starting up
 
 const PLACE = 'muntin.window'
+/** The sessions that were on screen last time. */
+const lastTime = (): string[] => [...(localStorage.getItem(PLACE) ?? '').matchAll(/"kind":"session","id":"([^"]+)"/g)].map((m) => m[1]!)
 function restore() {
   try {
     const p = JSON.parse(localStorage.getItem(PLACE) ?? '{}')
@@ -694,6 +706,7 @@ function restore() {
     if (tabs.length) store.useTabs(tabs, p.tab)
     store.start = start
     for (const [id, d] of Object.entries(p.drafts ?? {})) if (typeof d === 'string') store.drafts[id] = d
+    for (const [id, d] of Object.entries(p.pasted ?? {})) if (Array.isArray(d) && d.every((x) => typeof x === 'string')) store.pasted[id] = d
   } catch { /* Start empty. */ }
 }
 
@@ -708,7 +721,7 @@ async function paintIcon(dark: boolean) {
 }
 
 export async function connect() {
-  store.goLive(driver)
+  store.goLive(both)
   setInterval(watch, 400)
   const dark = matchMedia('(prefers-color-scheme: dark)')
   const paint = () => void paintIcon(dark.matches).catch(console.error)
@@ -742,6 +755,9 @@ export async function connect() {
   if (prefs.launch === 'choose') store.start = { folder }
   await refreshList().catch((e) => fail(undefined, e))
   await refreshLive().catch(() => {})
+  // The layout from last time can hold Codex sessions, so it waits for their list, but not for long.
+  const others = connectCodex().catch((e) => fail(undefined, e))
+  if (prefs.codex && lastTime().some((id) => !store.get(id))) await Promise.race([others, pause(5000)])
   restore()
   store.ready = true
   if (prefs.launch === 'last' && folder) store.openMany([blankIn(folder)], false)
@@ -765,7 +781,7 @@ export async function connect() {
   $effect.root(() => {
     $effect(() => {
       const tabs = store.allTabs().map((t) => ({ ...t, cells: t.cells.map((c) => (c?.kind === 'session' && store.get(c.id)?.fresh ? null : c)) }))
-      localStorage.setItem(PLACE, JSON.stringify({ tabs, tab: store.tab, drafts: Object.fromEntries(Object.entries(store.drafts).filter(([, d]) => d)) }))
+      localStorage.setItem(PLACE, JSON.stringify({ tabs, tab: store.tab, drafts: Object.fromEntries(Object.entries(store.drafts).filter(([, d]) => d)), pasted: Object.fromEntries(Object.entries(store.pasted).filter(([id]) => store.drafts[id]?.includes('[Pasted text #'))) }))
     })
   })
   const every = (ms: number, job: () => Promise<unknown>) => { const run = () => void job().catch(console.error).finally(() => setTimeout(run, ms)); run() }
@@ -778,7 +794,7 @@ export async function connect() {
   await getCurrentWindow().onCloseRequested(async (e) => {
     const files = unsaved().length
     if (files && !(await ask(`${files === 1 ? 'A file has' : `${files} files have`} unsaved changes. Closing Muntin discards them.`, { title: 'Close Muntin?', kind: 'warning', okLabel: 'Discard', cancelLabel: 'Keep open' }))) return e.preventDefault()
-    const n = store.sessions.filter((s) => tabs[s.id] && s.status !== 'idle').length
+    const n = store.sessions.filter((s) => tabs[s.id] && s.status !== 'idle').length + working()
     if (n && !(await ask(`${n === 1 ? 'A session is' : `${n} sessions are`} still working. Closing Muntin stops ${n === 1 ? 'it' : 'them'}.`, { title: 'Close Muntin?', kind: 'warning', okLabel: 'Close', cancelLabel: 'Keep open' }))) e.preventDefault()
   })
 }

@@ -1,7 +1,7 @@
 import type { Screen } from './menus'
 
 export type Block =
-  | { t: 'p'; text: string }
+  | { t: 'p'; text: string; pasted?: true }
   | { t: 'list'; items: string[] }
   | { t: 'table'; head: string[]; rows: string[][] }
   | { t: 'code'; lang: string; text: string }
@@ -23,7 +23,12 @@ export type Turn = { id: string; role: 'user' | 'claude' | 'note'; blocks: Block
   compact?: boolean }
 export type Status = 'running' | 'waiting' | 'idle'
 export type Ask = { request: string; blocks: Block[]; rules?: unknown; input?: Record<string, unknown> }
+export type Agent = 'claude' | 'codex'
 export type Session = {
+  /** Which program runs it. Without one, Claude Code does. */
+  agent?: 'codex'
+  /** A name that was chosen, which no list may replace. */
+  named?: string
   id: string; title: string; folder: string; when: string; status: Status; turns: Turn[]
   /** Set on verification sessions: the session the excerpt came from. */
   source?: string
@@ -129,13 +134,13 @@ export type Driver = {
   copy(id: string): void
   earlier(id: string): Promise<void>
   /** `beside` keeps what is open and splits. */
-  create(folder: string, beside?: boolean, options?: Options): string
+  create(folder: string, beside?: boolean, options?: Options, agent?: Agent): string
   /** Runs one of Claude Code's slash commands in the session. */
   command(id: string, text: string): void
   setOptions(id: string, options: Options): void
   /** Flashes the taskbar button. */
   attention(urgent: boolean): void
-  chooseFolder(): void
+  chooseFolder(agent?: Agent): void
   link(url: string): void
 }
 export type VerifyDraft = { source: string; excerpt: string; instruction: string; claudeMd: boolean; memory: boolean }
@@ -189,4 +194,6 @@ export function cellKey(c: Cell): string {
   if (c.kind === 'monitor') return c.view === 'command' ? `command:${c.name}` : c.view
   return `${c.kind}:${c.folder}`
 }
+/** What to call the one who answers. */
+export const nameOf = (s?: Session) => (s?.agent === 'codex' ? 'Codex' : 'Claude')
 export const base = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path

@@ -1,3 +1,4 @@
+import { blocksOf } from './pastes'
 import { grid, insertSlot, mainAndSide, moveSlot, place, removeSlot, shape, SLOTS, slotsOf, type Side, type Tree } from './layout'
 import { sample, sampleAgents } from './sample'
 import { prefs, savePrefs } from './settings.svelte'
@@ -52,7 +53,7 @@ export class Store {
   /** Opens Muntin's own window for a command that has one. */
   ownMenu(id: string, text: string): boolean {
     const what = /^\/(rewind|checkpoint|undo)$/.test(text) ? 'rewind' : text === '/mcp' ? 'mcp' : null, s = this.get(id)
-    if (!what || !s || s.status !== 'idle' || s.blocked || s.run === 'elsewhere') return false
+    if (!what || !s || (what === 'mcp' && s.agent) || s.status !== 'idle' || s.blocked || s.run === 'elsewhere') return false
     this.menu = { id, what }
     return true
   }
@@ -70,6 +71,8 @@ export class Store {
   tabs = $state.raw<WorkTab[]>([blankTab()])
   tab = $state(this.tabs[0]!.id)
   drafts = $state<Record<string, string>>({})
+  /** Long texts that stand as one line in those drafts. */
+  pasted = $state<Record<string, string[]>>({})
   notices = $state<Notice[]>([
     { id: 'n1', kind: 'needs', session: 'auth', text: 'npm test -- src/auth', at: ago(1), read: false },
     { id: 'n2', kind: 'conflict', session: 'retry', text: 'src/http/client.ts was also changed by “Cache dependencies in CI”', at: ago(3), read: false },
@@ -78,6 +81,8 @@ export class Store {
   ])
   toasts = $state<string[]>([])
   usage = $state<{ fiveHour: number | null; fiveHourReset: string; week: number | null; weekReset: string }>({ fiveHour: 62, fiveHourReset: 'today 14:20', week: 41, weekReset: 'Friday 09:00' })
+  /** `on`: Codex is installed and shown. */
+  codex = $state<{ on: boolean; version: string; limits: { name: string; used: number; reset: string }[] }>({ on: false, version: '', limits: [] })
   driver = $state.raw<Driver | null>(null)
   ready = $state(true)
   /** The start screen, over the layout from last time. `folder` is where Muntin was opened. */
@@ -95,6 +100,21 @@ export class Store {
   unread = $derived(this.notices.filter((n) => !n.read).length)
 
   /** Clears the sample data and hands control to Claude Code. */
+  /** A new session can start under another id than the one it was made with. */
+  moveId(from: string, to: string) {
+    const swap = (c: Cell | null): Cell | null => (c?.kind === 'session' && c.id === from ? { kind: 'session', id: to } : c)
+    this.cells = this.cells.map(swap)
+    this.tabs = this.tabs.map((t) => ({ ...t, cells: t.cells.map(swap) }))
+    if (this.peek) this.peek = { ...this.peek, cell: swap(this.peek.cell)! }
+    if (this.panel?.id === from) this.panel = null
+    for (const map of [this.drafts, this.pasted, this.raw, prefs.options] as Record<string, unknown>[]) if (from in map) { map[to] = map[from]; delete map[from] }
+    prefs.pinned = prefs.pinned.map((p) => (p === from ? to : p))
+    for (const t of prefs.todos) if (t.session === from) t.session = to
+    for (const n of this.notices) if (n.session === from) n.session = to
+    const s = this.sessions.find((x) => x.id === from)
+    if (s) s.id = to
+    savePrefs()
+  }
   goLive(driver: Driver) {
     this.driver = driver
     this.ready = false
@@ -352,7 +372,7 @@ export class Store {
     this.at = this.slots[0]!
   }
   newSession(folder: string) {
-    if (this.driver) { this.driver.create(folder); return }
+    if (this.driver) { this.driver.create(folder, false, undefined, this.codex.on ? prefs.agent : 'claude'); return }
     const id = uid()
     this.sessions.unshift({ id, title: 'New session', folder, when: 'now', status: 'idle', turns: [], context: 0, awake: false, mb: 0, files: [], fresh: true })
     this.openMany([id], false)
@@ -467,7 +487,7 @@ export class Store {
     const s = this.get(id)
     if (!s?.waiting) return
     if (this.driver) return this.driver.sendNow(id)
-    for (const text of s.queued ?? []) s.turns.push({ id: uid(), role: 'user', blocks: [{ t: 'p', text }] })
+    for (const text of s.queued ?? []) s.turns.push({ id: uid(), role: 'user', blocks: blocksOf(text) })
     Object.assign(s, { queued: [], waiting: 0 })
   }
   send(id: string, text: string, images: string[], now = false) {
@@ -476,7 +496,7 @@ export class Store {
     const s = this.get(id)!
     if (s.status === 'running' && !now) { s.queued = [...(s.queued ?? []), text]; s.waiting = s.queued.length; return }
     s.when = 'now'
-    s.turns.push({ id: uid(), role: 'user', blocks: text ? [{ t: 'p', text }] : [], images })
+    s.turns.push({ id: uid(), role: 'user', blocks: blocksOf(text), images })
     if (this.peek) this.peek.pinned = false
     this.reply(id, [{ t: 'p', text: 'This preview uses sample data, so no real reply comes back.' }], 'reply', 1800)
   }
