@@ -170,7 +170,7 @@ export function source(b: Block): string {
 export const turnText = (t: Turn) => t.blocks.filter((b) => t.role === 'user' || !isWork(b)).map(source).join('\n\n')
 
 /** A small editor for files in one folder. */
-export type FileCell = { kind: 'file'; folder: string; path: string; pick?: boolean; at?: { line?: number; note?: string; n: number } }
+export type FileCell = { kind: 'file'; folder: string; path: string; pick?: boolean; /** Markdown is shown as a page. */ read?: boolean; at?: { line?: number; note?: string; n: number } }
 export type ChangesCell = { kind: 'changes'; folder: string }
 export type MonitorKind = 'overview' | 'agents' | 'todo' | 'history' | 'usage' | 'activity' | 'files' | 'processes' | 'command'
 export type Cell =

@@ -175,7 +175,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app_info, start_folder, signed_in, install_claude, save_image, save_copy,
             transcripts::list_sessions, transcripts::live_sessions, transcripts::read_transcript, transcripts::find_transcript, transcripts::search_sessions, transcripts::list_agents, transcripts::usage_history,
-            files::list_files, files::read_file, files::write_file, files::file_modified, files::git_changes, files::run_command,
+            files::list_files, files::find_files, files::read_file, files::write_file, files::file_modified, files::git_changes, files::run_command,
             codex::codex_found, codex::codex_start, codex::codex_send,
             home::home_folder, home::read_settings, home::write_settings, home::new_workspace, home::starts_with_windows, home::start_with_windows,
             update::this_copy, update::update_check, update::update_install,

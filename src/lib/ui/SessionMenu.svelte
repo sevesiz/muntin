@@ -1,12 +1,13 @@
 <script lang="ts">
   import { fill, plain } from '../pastes'
+  import { copy } from '../copy'
   import { store } from '../store.svelte'
   import { prefs } from '../settings.svelte'
   import { turnText, type Session } from '../types'
   import Menu from './Menu.svelte'
   let { s }: { s: Session } = $props()
-  const copy = () => navigator.clipboard.writeText(s.turns.filter((t) => t.role !== 'note').map((t) => (t.role === 'user' ? `## ${turnText(t)}` : turnText(t))).filter(Boolean).join('\n\n'))
-  const items = $derived(s.parent ? [{ label: 'Copy conversation', run: () => void copy() }] : [
+  const copyAll = () => copy(s.turns.filter((t) => t.role !== 'note').map((t) => (t.role === 'user' ? `## ${turnText(t)}` : turnText(t))).filter(Boolean).join('\n\n'))
+  const items = $derived(s.parent ? [{ label: 'Copy conversation', run: () => void copyAll() }] : [
     { label: 'Session settings', keys: 'Right-click', run: () => { const r = document.activeElement?.getBoundingClientRect(); store.panel = { id: s.id, x: r?.right ?? 0, y: r?.bottom ?? 0 } } },
     { label: 'Ask several models', run: () => { store.compare = { folder: s.folder, text: plain(fill(store.drafts[s.id] ?? '', store.pasted[s.id])) } } },
     null,
@@ -15,7 +16,7 @@
     ...(s.agent ? [] : [{ label: store.raw[s.id] ? 'Conversation' : 'Terminal', keys: 'Ctrl `', run: () => store.toggleTerminal(s.id) }]),
     null,
     { label: prefs.pinned.includes(s.id) ? 'Unpin from the top of the list' : 'Pin to the top of the list', run: () => store.togglePin(s.id) },
-    { label: s.more ? 'Copy loaded messages' : 'Copy conversation', run: () => void copy() },
+    { label: s.more ? 'Copy loaded messages' : 'Copy conversation', run: () => void copyAll() },
     ...(store.driver ? [{ label: 'New session in this folder', run: () => void store.driver?.create(s.folder, true, undefined, s.agent) }, ...(s.agent ? [] : [{ label: 'New session in its own worktree', run: () => void store.driver?.create(s.folder, true, { worktree: true }) }])] : []),
     ...(s.awake && s.status === 'idle' && s.run !== 'elsewhere' ? [{ label: 'Put to sleep', run: () => store.sleep(s.id) }] : []),
   ])

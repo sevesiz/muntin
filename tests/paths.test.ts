@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { from, named, pieces } from '../src/lib/paths.ts'
+
+const found = (t: string) => pieces(t).flatMap((p) => (typeof p === 'string' ? [] : [p.line ? `${p.name}@${p.line}` : p.name]))
+test('finds file names in running text, also with Korean around them', () => {
+  assert.deepEqual(found('README.md를 고치고 docs/plan.ko.md에 적었습니다.'), ['README.md', 'docs/plan.ko.md'])
+  assert.deepEqual(found('See src/lib/store.svelte.ts:42 and C:\\Nerin\\CLAUDE.md, then ./a.py.'), ['src/lib/store.svelte.ts@42', 'C:\\Nerin\\CLAUDE.md', './a.py'])
+  assert.deepEqual(found('(notes.md)'), ['notes.md'])
+  assert.deepEqual(found('문서/계획.md 참고'), ['문서/계획.md'])
+})
+test('leaves versions and addresses alone', () => {
+  assert.deepEqual(found('Version 0.1.8 costs 3.5 at https://github.com/a/b.md'), [])
+  assert.deepEqual(found('\\\\server\\share\\x.md //server/share/x.md'), [])
+})
+test('nothing of the text gets lost', () => {
+  for (const t of ['README.md를 고치고 docs/a.md', 'a', '', 'x.md', '끝 x.md 끝']) assert.equal(pieces(t).map((p) => (typeof p === 'string' ? p : p.text)).join(''), t)
+})
+test('a whole name may contain spaces and a line', () => {
+  assert.deepEqual(named('My notes/to do.md#L7'), { name: 'My notes/to do.md', line: 7 })
+  assert.deepEqual(named('src/a.ts:10-20'), { name: 'src/a.ts', line: 10 })
+  for (const t of ['npm run dev', '\\\\host\\x.md', '//host/x.md', 'https://a.b/c.md', 'a.b.c()', '*.md', 'file:x.md']) assert.equal(named(t), undefined, t)
+})
+test('a name in a page is found from the folder of that page', () => {
+  assert.equal(from('docs/a', '../plan.md'), 'docs/plan.md')
+  assert.equal(from('docs', './x.md'), 'docs/x.md')
+  assert.equal(from('', '../x.md'), '../x.md')
+  assert.equal(from('docs', 'C:\\x\\y.md'), 'C:\\x\\y.md')
+})

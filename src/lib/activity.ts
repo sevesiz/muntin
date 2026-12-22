@@ -17,3 +17,10 @@ export function activity(s: Session, max = 4): { said: string; log: LogLine[] } 
     log: turn.blocks.slice(at + 1).flatMap((b, key) => { const l = line(b); return l ? [{ ...l, key: at + key }] : [] }).slice(-max),
   }
 }
+
+/** The line worth showing where there is little room: a bold conclusion if there is one, else the last paragraph. */
+export function gist(s: Session): string {
+  const last = s.turns.findLast((t) => t.role === 'claude' && t.blocks.some((b) => b.t === 'p'))
+  const ps = last?.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])) ?? []
+  return (ps.find((p) => p.startsWith('**')) ?? ps.at(-1) ?? '').replaceAll(/[*`]/g, '')
+}

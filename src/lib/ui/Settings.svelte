@@ -9,10 +9,11 @@
   import { type NoticeKind } from '../types'
   import CodexDefaults from './CodexDefaults.svelte'
   import Defaults from './Defaults.svelte'
+  import HoverSettings from './HoverSettings.svelte'
   import Icon from './Icon.svelte'
 
-  const pages = $derived([['claude', 'Claude Code'] as const, ...(store.codex.on ? [['codex', 'Codex'] as const] : []), ['look', 'Appearance'] as const, ['muntin', 'Muntin'] as const, ['prompts', 'Saved prompts'] as const, ['notify', 'Notifications'] as const])
-  let page = $state<'claude' | 'codex' | 'look' | 'muntin' | 'prompts' | 'notify'>('claude')
+  const pages = $derived([['claude', 'Claude Code'] as const, ...(store.codex.on ? [['codex', 'Codex'] as const] : []), ['look', 'Appearance'] as const, ['hover', 'Pointer'] as const, ['muntin', 'Muntin'] as const, ['prompts', 'Saved prompts'] as const, ['notify', 'Notifications'] as const])
+  let page = $state<'claude' | 'codex' | 'look' | 'hover' | 'muntin' | 'prompts' | 'notify'>('claude')
   let name = $state(''), text = $state('')
   function addPrompt(e: SubmitEvent) {
     e.preventDefault()
@@ -52,6 +53,8 @@
         <div class="row"><label for="set-text">Text size</label><select id="set-text" bind:value={prefs.textSize}>{#each [14, 15, 16, 17, 18, 20] as n}<option value={n}>{n} px</option>{/each}</select></div>
         <div class="row"><label for="set-font">Font<small>For everything except code.</small></label><select id="set-font" bind:value={prefs.font}>{#each Object.entries(fonts) as [k, f]}<option value={k}>{f.name}</option>{/each}</select></div>
         <div class="row"><label for="set-motion">Motion<small>Windows’ own setting for animations also applies.</small></label><select id="set-motion" bind:value={prefs.motion}><option value="on">On</option><option value="off">Off</option></select></div>
+      {:else if page === 'hover'}
+        <HoverSettings />
       {:else if page === 'muntin'}
         <div class="row"><label for="set-launch">When Muntin opens</label><select id="set-launch" bind:value={prefs.launch}><option value="choose">Choose sessions</option><option value="last">Open the last layout</option></select></div>
         <div class="row"><label for="set-close">When Muntin closes<small>Claude Code’s sessions can finish what they are doing. Five minutes after the last output they close, and resume when you message them.</small></label><select id="set-close" bind:value={prefs.closing}><option value="finish">Let sessions finish</option><option value="stop">Stop every session</option></select></div>
@@ -59,13 +62,9 @@
           <label class="row chk"><span><span>Start with Windows<small>Opens Muntin when you sign in.{#if autoError} {autoError}{/if}</small></span></span><input id="set-auto" type="checkbox" checked={auto} onchange={(e) => startUp(e.currentTarget.checked)} /></label>
         {/if}
         <div class="row"><label for="set-rail">Side bar<small>What is open, and every dashboard.</small></label><select id="set-rail" bind:value={prefs.rail}><option value="left">On the left</option><option value="right">On the right</option><option value="off">Off</option></select></div>
-        <div class="row"><label for="set-tabs">Tabs at the top<small>Each tab has its own layout.</small></label><select id="set-tabs" bind:value={prefs.tabBar}><option value="hover">When the pointer is near</option><option value="always">Always</option></select></div>
         <div class="row"><label for="set-agents">Agents beside their session<small>In the pane you’re using, when it’s wide enough.</small></label><select id="set-agents" bind:value={prefs.agentSide}><option value="right">On the right</option><option value="left">On the left</option><option value="off">Compact row</option></select></div>
         <label class="row chk"><span><span>Show Codex<small>Runs OpenAI’s Codex next to Claude Code, if it is installed. Applies when Muntin opens again.</small></span></span><input id="set-codex" type="checkbox" bind:checked={prefs.codex} /></label>
         <label class="row chk"><span><span>Let Claude use this window<small>Claude can open files, suggest sessions and add to-dos. Adds /muntin:split, /muntin:handoff and /muntin:tour to sessions you start here. Your Claude Code settings aren’t changed.</small></span></span><input id="set-tools" type="checkbox" bind:checked={prefs.tools} /></label>
-        <div class="row"><label for="set-hover">Enlarge a pane on hover<small>Clicking the enlarge button always works.</small></label><select id="set-hover" bind:value={prefs.hover}><option value="small">With three or more, or when small</option><option value="always">All panes</option><option value="off">Off</option></select></div>
-        <div class="row"><label for="set-delay">Opens after<small>How long the pointer rests on a pane before it grows.</small></label><select id="set-delay" bind:value={prefs.hoverDelay}>{#each [100, 250, 450, 800, 1500, 2500] as n (n)}<option value={n}>{n / 1000} s</option>{/each}</select></div>
-        <div class="row"><label for="set-leave">Closes after<small>How long the pointer rests outside it. Esc closes it right away.</small></label><select id="set-leave" bind:value={prefs.leaveDelay}>{#each [0, 220, 500, 1000, 2000] as n (n)}<option value={n}>{n ? `${n / 1000} s` : 'Right away'}</option>{/each}<option value={-1}>Only with Esc or a click</option></select></div>
         <div class="row"><label for="set-awake">Sessions running at once<small>Each one uses about 250 MB. Past this number, the session idle longest goes to sleep and resumes when you message it.</small></label><select id="set-awake" bind:value={prefs.maxAwake}>{#each [2, 4, 6, 8, 12, 16] as n}<option value={n}>{n}</option>{/each}</select></div>
         {#if store.driver}
           {#if store.update.installed}
@@ -98,7 +97,7 @@
 
 <style>
   .back { position: absolute; inset: 0; z-index: 30; background: rgb(0 0 0 / .32); display: grid; place-items: center; padding: 16px; }
-  .box { width: min(800px, 100%); height: min(580px, 100%); display: flex; background: var(--panel); border-radius: 12px; box-shadow: 0 18px 50px rgb(0 0 0 / .3); overflow: hidden; }
+  .box { outline: 0; width: min(800px, 100%); height: min(580px, 100%); display: flex; background: var(--panel); border-radius: 12px; box-shadow: 0 18px 50px rgb(0 0 0 / .3); overflow: hidden; }
   nav { width: 180px; flex: none; padding: 18px 10px; background: var(--soft); display: flex; flex-direction: column; gap: 2px; }
   h2 { font-size: 18px; margin: 0 10px 10px; }
   nav button { text-align: left; padding: 7px 10px; border-radius: var(--r); font-size: 14.5px; } nav button:hover { background: color-mix(in srgb, var(--panel) 60%, transparent); } nav .on { font-weight: 650; }

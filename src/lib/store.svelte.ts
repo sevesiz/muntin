@@ -80,6 +80,12 @@ export class Store {
   partial = $state<Record<string, { picked: Record<number, string[]>; other: Record<number, string>; own: Record<number, boolean>; change: string }>>({})
   /** The window has just come to the front. Where the pointer happens to be then means nothing. */
   back: { x: number; y: number } | true | null = null
+  /** A word next to the pointer, such as that something was copied. */
+  said = $state<{ text: string; x: number; y: number } | null>(null)
+  pointer = { x: 0, y: 0 }
+  say(text: string) { this.said = { text, ...this.pointer } }
+  /** The tab whose preview is open. */
+  look = $state('')
   /** When a key or button was last pressed. */
   touched = 0
   /** A dialog covers the page. */
@@ -365,11 +371,21 @@ export class Store {
   openFile(folder: string, path = '') {
     const cell: Cell = { kind: 'file', folder, path }
     const old = this.cells.find((c) => c?.kind === 'file' && c.folder === folder)
-    if (old?.kind === 'file') { old.at = undefined; if (path) old.path = path; old.pick = !path; this.peek = null; this.beside(old); return }
+    if (old?.kind === 'file') { old.at = undefined; if (path) { old.path = path; old.read = false } old.pick = !path; this.peek = null; this.beside(old); return }
     this.peek = null
     this.beside(cell)
   }
-  setPath(cell: FileCell, path: string) { cell.path = path; cell.pick = false; cell.at = undefined }
+  /** Opens a file that a conversation names. One editor is enough for that, whatever the folder. */
+  openFound(f: { folder: string; path: string }, line?: number) {
+    const read = !line && /\.(md|markdown)$/i.test(f.path)
+    const i = this.slots.find((i) => this.cells[i]?.kind === 'file' && cellKey(this.cells[i]!) === cellKey({ kind: 'file', ...f })) ?? this.slots.find((i) => this.cells[i]?.kind === 'file')
+    const c = i === undefined ? undefined : this.cells[i]
+    this.peek = null
+    if (c?.kind === 'file') { Object.assign(c, { ...f, read, pick: false, at: line ? { line, n: (c.at?.n ?? 0) + 1 } : undefined }); this.at = i! }
+    else this.beside({ kind: 'file', ...f, read, at: line ? { line, n: 1 } : undefined })
+  }
+  setPath(cell: FileCell, path: string) { cell.path = path; cell.pick = false; cell.read = false; cell.at = undefined }
+  setRead(cell: FileCell, on: boolean) { cell.read = on }
   hideNote(cell: FileCell) { if (cell.at) cell.at.note = undefined }
   pickFile(cell: FileCell, on: boolean) { cell.pick = on }
   openChanges(folder: string) { this.peek = null; this.beside({ kind: 'changes', folder }) }

@@ -2,12 +2,15 @@
   import { buffer, call } from '../files.svelte'
   import { pop } from '../motion'
   import Icon from './Icon.svelte'
+  import Markdown from './Markdown.svelte'
   import { store } from '../store.svelte'
   import type { FileCell } from '../types'
   let { cell }: { cell: FileCell } = $props()
   let q = $state(''), at = $state(0), files = $state<string[] | null>(null), failed = $state('')
   const b = $derived(cell.path ? buffer(cell.folder, cell.path) : undefined)
   const choosing = $derived(cell.pick || !cell.path)
+  /** Markdown can be shown as a page. */
+  const paged = $derived(/\.(md|markdown)$/i.test(cell.path))
   const hits = $derived.by(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean)
     const name = (f: string) => f.slice(f.lastIndexOf('/') + 1).toLowerCase()
@@ -40,6 +43,7 @@
     {#if cell.path}<button class="btn" onclick={() => store.pickFile(cell, false)}>Cancel</button>{/if}
   {:else}
     <button class="path" title="Open another file" onclick={() => store.pickFile(cell, true)}>{cell.path}</button>
+    {#if paged}<button class="btn" onclick={() => store.setRead(cell, !cell.read)}>{cell.read ? 'Edit' : 'Read'}</button>{/if}
     {#if b?.dirty}<button class="btn go" onclick={() => b.save()}>Save <kbd>Ctrl S</kbd></button>{/if}
   {/if}
 </div>
@@ -55,6 +59,7 @@
   {#if b.conflict}<div class="warn"><span>This file changed on disk while you were editing.</span><button class="btn" onclick={() => b.load()}>Discard my edits</button><button class="btn" onclick={() => b.save(true)}>Keep mine</button></div>{/if}
   {#if b.eol === 'mixed'}<div class="warn"><span>This file mixes two kinds of line endings. Saving makes them all LF.</span></div>{/if}
   {#if b.error}<p class="err">{b.error}</p>
+  {:else if b.loaded && paged && cell.read}{#key `${b.path}:${b.loaded}`}<article class="scroll"><Markdown text={b.state?.doc.toString() ?? b.text} folder={cell.folder} near={cell.path.slice(0, Math.max(cell.path.lastIndexOf('/'), 0))} /></article>{/key}
   {:else if b.loaded}{#key `${b.path}:${b.loaded}:${cell.at?.n}`}<div class="code" {@attach mount}></div>{/key}{/if}
 {/if}
 
@@ -68,5 +73,6 @@
   .told { display: flex; align-items: flex-start; gap: 10px; padding: 8px 6px 8px 14px; background: color-mix(in srgb, var(--accent) 12%, var(--bg)); font-size: 14px; line-height: 1.5; flex: none; } .told span { flex: 1; padding-top: 3px; } .told > :global(svg) { margin-top: 7px; color: var(--accent); }
   .code:global(.found .cm-activeLine) { animation: found 1.6s ease-out; }
   @keyframes -global-found { from { background-color: color-mix(in srgb, var(--accent) 45%, transparent); } }
+  article { flex: 1; min-height: 0; padding: 10px 26px 30px; } article > :global(*) { max-width: 780px; margin-inline: auto; }
   .warn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 14px; font-size: 13.5px; background: var(--soft); flex: none; } .warn span { flex: 1 1 200px; }
 </style>

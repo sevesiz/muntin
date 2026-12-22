@@ -201,7 +201,8 @@ function unblock(s: Session) {
 }
 
 function visible() {
-  const cells: (Cell | null | undefined)[] = [...store.shown, store.peek?.cell]
+  const look = store.tabs.find((t) => t.id === store.look)
+  const cells: (Cell | null | undefined)[] = [...store.shown, store.peek?.cell, ...(look ? store.view(look).cells : [])]
   return [...new Set(cells.flatMap((c) => (c?.kind === 'session' ? [c.id] : [])))].flatMap((id) => store.get(id) ?? [])
 }
 

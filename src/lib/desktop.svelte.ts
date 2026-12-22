@@ -17,7 +17,7 @@ export async function connectSettings() {
   store.home = await invoke<string>('home_folder').catch(() => '')
   try {
     const text = await invoke<string | null>('read_settings')
-    if (text !== null) { Object.assign(prefs, fromFile(text, $state.snapshot(prefs), { palette: Object.keys(themes), font: Object.keys(fonts) })); written = text; savePrefs() }
+    if (text !== null) { Object.assign(prefs, fromFile(text, $state.snapshot(prefs), { palette: Object.keys(themes), font: Object.keys(fonts), hoverZone: ['pane', 'middle', 'bar'] })); written = text; savePrefs() }
   } catch (e) {
     // Left as it is, so that whoever edited it can repair it.
     broken = true

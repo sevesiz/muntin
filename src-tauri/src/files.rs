@@ -44,12 +44,13 @@ fn list_files_now(folder: String) -> Result<Vec<String>, String> {
         }
     }
     let root = PathBuf::from(&folder);
-    let (mut out, mut dirs) = (Vec::new(), vec![root.clone()]);
-    while let Some(d) = dirs.pop() {
+    // Nearest first, so that a very large folder leaves out what is deepest.
+    let (mut out, mut dirs) = (Vec::new(), std::collections::VecDeque::from([root.clone()]));
+    while let Some(d) = dirs.pop_front() {
         for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
             let Ok(kind) = e.file_type() else { continue };
             if kind.is_dir() {
-                if !SKIP.contains(&e.file_name().to_string_lossy().as_ref()) { dirs.push(e.path()) }
+                if !SKIP.contains(&e.file_name().to_string_lossy().as_ref()) { dirs.push_back(e.path()) }
             } else if kind.is_file() {
                 if let Ok(p) = e.path().strip_prefix(&root) { out.push(p.to_string_lossy().replace('\\', "/")) }
             }
@@ -59,6 +60,54 @@ fn list_files_now(folder: String) -> Result<Vec<String>, String> {
     out.sort();
     Ok(out)
 }
+
+#[derive(Serialize, Debug, PartialEq, Clone)]
+pub struct Found { folder: String, path: String }
+
+/// The files that `names` from a conversation mean, for each name. `seen` are files its session worked on.
+#[tauri::command]
+pub async fn find_files(folder: String, names: Vec<String>, seen: Vec<String>) -> Vec<Vec<Found>> { crate::apart(move || find_files_now(&folder, names, seen)).await }
+fn find_files_now(folder: &str, names: Vec<String>, seen: Vec<String>) -> Vec<Vec<Found>> {
+    static LISTS: std::sync::Mutex<Vec<(String, Instant, std::sync::Arc<Vec<String>>)>> = std::sync::Mutex::new(vec![]);
+    let mut all: Option<std::sync::Arc<Vec<String>>> = None;
+    let mut list = || all.get_or_insert_with(|| {
+        // One answer asks many times while it is being written.
+        let mut l = LISTS.lock().unwrap();
+        l.retain(|(_, at, _)| at.elapsed() < Duration::from_secs(20));
+        if let Some((.., files)) = l.iter().find(|(f, ..)| f == folder) { return files.clone() }
+        let files = std::sync::Arc::new(list_files_now(folder.into()).unwrap_or_default());
+        l.push((folder.into(), Instant::now(), files.clone()));
+        files
+    }).clone();
+    let here = |path: &str| Found { folder: folder.into(), path: path.into() };
+    let alone = |p: &Path| p.is_file().then(|| Some(Found { folder: p.parent()?.to_string_lossy().replace('/', "\\"), path: p.file_name()?.to_string_lossy().into() })).flatten();
+    names.into_iter().take(500).map(|name| {
+        let name = name.replace('\\', "/");
+        // Looking at a path on another computer would sign in there.
+        if name.len() > 400 || name.starts_with('/') || name.contains('\0') { return vec![] }
+        let full = match name.strip_prefix("~/") { Some(rest) => dirs_home().map(|h| h.join(rest)), None => (name.as_bytes().get(1) == Some(&b':')).then(|| PathBuf::from(&name)) };
+        if let Some(p) = full {
+            // Inside the folder it is the same file as without the folder in front.
+            let root = format!("{}/", folder.replace('\\', "/").trim_end_matches('/')).to_lowercase();
+            let text = p.to_string_lossy().replace('\\', "/");
+            if p.is_file() && text.to_lowercase().starts_with(&root) && text.is_char_boundary(root.len()) { return vec![here(&text[root.len()..])] }
+            return alone(&p).into_iter().collect();
+        }
+        let name = name.trim_start_matches("./");
+        if name.starts_with("../") { return alone(&Path::new(folder).join(name)).into_iter().collect() }
+        if Path::new(folder).join(name).is_file() { return vec![here(name)] }
+        let low = name.to_lowercase();
+        let ends = |f: &str| { let f = f.replace('\\', "/").to_lowercase(); f == low || f.strip_suffix(&low).is_some_and(|r| r.ends_with('/')) };
+        let mut mine: Vec<Found> = seen.iter().filter(|f| ends(f) && !f.starts_with(['/', '\\'])).filter_map(|f| if f.as_bytes().get(1) == Some(&b':') { alone(Path::new(f)) } else { Path::new(folder).join(f).is_file().then(|| here(f)) }).collect();
+        mine.dedup();
+        if !mine.is_empty() { mine.truncate(8); return mine }
+        let mut hits: Vec<Found> = list().iter().filter(|f| ends(f)).map(|f| here(f)).collect();
+        hits.sort_by_key(|f| (f.path.matches('/').count(), f.path.len()));
+        hits.truncate(8);
+        hits
+    }).collect()
+}
+fn dirs_home() -> Option<PathBuf> { std::env::var_os("USERPROFILE").map(PathBuf::from) }
 
 #[derive(Serialize, Debug)]
 pub struct FileText { text: String, modified: String, eol: &'static str, bom: bool }
@@ -223,6 +272,22 @@ mod tests {
         assert_eq!(write_file(f, "a.txt".into(), "x".into(), "lf".into(), false, Some("1".into())).unwrap_err(), "changed");
         assert_eq!(std::fs::read_to_string(d.join("a.txt")).unwrap(), "mine");
         std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn a_name_in_a_conversation_leads_to_its_file() {
+        let d = temp();
+        for f in ["README.md", "docs/plan.md", "a/README.md", "a/notes.md", "b/notes.md"] { let p = d.join(f); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, "x").unwrap() }
+        let root = d.to_string_lossy().to_string();
+        let ask = |name: &str, seen: &[&str]| find_files_now(&root, vec![name.into()], seen.iter().map(|s| s.to_string()).collect()).remove(0).into_iter().map(|f| if f.folder == root { f.path } else { format!("{}|{}", f.folder, f.path) }).collect::<Vec<_>>();
+        assert_eq!(ask("README.md", &[]), ["README.md"], "the one nearest to where the session runs");
+        assert_eq!(ask("plan.md", &[]), ["docs/plan.md"]);
+        assert_eq!(ask("notes.md", &[]), ["a/notes.md", "b/notes.md"]);
+        assert_eq!(ask("notes.md", &["b/notes.md"]), ["b/notes.md"], "the one it worked on");
+        assert_eq!(ask(&format!("{root}\\docs\\plan.md"), &[]), ["docs/plan.md"]);
+        assert!(ask("nothing.md", &[]).is_empty() && ask("//127.0.0.1/c$/x.md", &[]).is_empty() && ask("\\\\127.0.0.1\\c$\\x.md", &[]).is_empty());
+        let out = temp();
+        std::fs::write(out.join("far.md"), "x").unwrap();
+        assert_eq!(ask(&out.join("far.md").to_string_lossy(), &[]), [format!("{}|far.md", out.to_string_lossy())]);
     }
     #[test]
     fn files_outside_the_folder_and_binaries_are_refused() {
