@@ -14,7 +14,7 @@ use std::time::UNIX_EPOCH;
 use tauri::State;
 
 #[derive(Clone, Serialize)]
-pub struct Meta { id: String, path: String, title: String, cwd: String, modified: u64, size: u64 }
+pub struct Meta { id: String, path: String, title: String, cwd: String, modified: u64, size: u64, used: Option<String> }
 #[derive(Default)]
 pub struct Cache(Mutex<HashMap<PathBuf, (u64, u64, Option<Meta>)>>);
 
@@ -45,10 +45,13 @@ fn meta(path: &Path, modified: u64, size: u64) -> Option<Meta> {
         cwd = cwd.take().or_else(|| s("cwd"));
     };
     rows(&tail).rev().for_each(&mut scan);
+    // The last message. Claude Code also touches the file when a session is only opened or closed.
+    let used = rows(&tail).rev().filter(|v| matches!(v["type"].as_str(), Some("user" | "assistant")) && v["isMeta"] != true)
+        .find_map(|v| v["timestamp"].as_str().map(str::to_owned));
     if size > PART { rows(&read_range(path, 0, PART).ok()?).for_each(&mut scan) }
     Some(Meta {
         id: path.file_stem()?.to_string_lossy().into_owned(), path: path.to_string_lossy().into_owned(),
-        title: named.or(generated).or(prompt)?, cwd: cwd?, modified, size,
+        title: named.or(generated).or(prompt)?, cwd: cwd?, modified, size, used,
     })
 }
 
@@ -337,6 +340,22 @@ mod tests {
         let u = used(&f, 0);
         std::fs::remove_file(&f).unwrap();
         assert_eq!((u.len(), u[0].replies, u[0].output, u[0].input, u[0].cached), (1, 1, 30, 2, 7));
+    }
+
+    #[test]
+    fn a_session_was_last_used_at_its_last_message() {
+        let f = std::env::temp_dir().join(format!("muntin-{}.jsonl", uuid::Uuid::new_v4()));
+        let row = |kind: &str, hour: u32, more: &str| format!(r#"{{"type":"{kind}","timestamp":"2026-12-22T{hour:02}:00:00Z","cwd":"C:\\a","customTitle":"t"{more}}}"#);
+        let mut text = [row("user", 1, ""), row("assistant", 2, ""), row("user", 3, r#","isMeta":true"#), row("system", 4, "")].join("\n");
+        std::fs::write(&f, &text).unwrap();
+        let short = meta(&f, 9, text.len() as u64).unwrap().used;
+        // The message is out of reach of the part that is read from the end.
+        text += &format!("\n{}", row("system", 5, &format!(r#","pad":"{}""#, "x".repeat(400_000))));
+        text += &format!("\n{}", row("system", 6, ""));
+        std::fs::write(&f, &text).unwrap();
+        let long = meta(&f, 9, text.len() as u64).unwrap().used;
+        std::fs::remove_file(&f).unwrap();
+        assert_eq!((short.as_deref(), long), (Some("2026-12-22T02:00:00Z"), None));
     }
 
     #[test]

@@ -32,6 +32,8 @@ export type Session = {
   // The rest is only set when connected to Claude Code.
   path?: string
   modified?: number
+  /** When the last message was written. Lists are in this order. */
+  used?: number
   /** `elsewhere`: another terminal has this session open, so Muntin only reads it. */
   run?: 'off' | 'starting' | 'ready' | 'elsewhere'
   /** New options wait for the current work to finish. */

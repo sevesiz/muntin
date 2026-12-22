@@ -13,9 +13,9 @@
   let q = $state(''), chosen = $state<string[]>([])
   const old = $derived(store.sessions.filter((s) => !s.fresh))
   const hits = $derived.by(() => {
+    // Newest first, after the pinned ones.
     const all = old.filter((s) => `${s.title} ${s.folder}`.toLowerCase().includes(q.trim().toLowerCase()))
-    const rank = (s: (typeof all)[number]) => (prefs.pinned.includes(s.id) ? 0 : s.folder === here ? 1 : 2)
-    return all.map((s, i) => [s, i] as const).sort(([a, i], [b, j]) => rank(a) - rank(b) || i - j).map(([s]) => s)
+    return [...all.filter((s) => prefs.pinned.includes(s.id)), ...all.filter((s) => !prefs.pinned.includes(s.id))]
   })
   const recent = $derived([...new Set(old.map((s) => s.folder))].filter((f) => f !== here).slice(0, 6))
   /** Sessions in the layout from last time, which waits underneath. */

@@ -16,7 +16,7 @@ import { runTool } from './tools'
 import { terminalTools, toolBlock, Transcript } from './transcript'
 import type { Ask, Block, Cell, Driver, Options, Session, VerifyDraft } from './types'
 
-type Meta = { id: string; path: string; title: string; cwd: string; modified: number; size: number }
+type Meta = { id: string; path: string; title: string; cwd: string; modified: number; size: number; used?: string }
 type Hook = Record<string, any>
 const FIRST = 1_500_000
 
@@ -38,7 +38,7 @@ function when(ms: number) {
   if (d.toDateString() === new Date().toDateString()) return d.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: false })
   return d.toLocaleDateString('en', { month: 'short', day: 'numeric' })
 }
-const blank = (id: string, folder: string, title: string): Session => ({ id, folder, title, when: 'now', modified: Date.now(), status: 'idle', turns: [], context: 0, awake: false, mb: 0, files: [], run: 'off', queued: [] })
+const blank = (id: string, folder: string, title: string): Session => ({ id, folder, title, when: 'now', modified: Date.now(), used: Date.now(), status: 'idle', turns: [], context: 0, awake: false, mb: 0, files: [], run: 'off', queued: [] })
 
 // Reading
 
@@ -46,10 +46,11 @@ async function refreshList() {
   const seen = new Map(store.sessions.map((s) => [s.id, s]))
   for (const m of await invoke<Meta[]>('list_sessions')) {
     const s = seen.get(m.id)
-    if (!s) store.sessions.push({ ...blank(m.id, m.cwd, m.title), path: m.path, modified: m.modified, when: when(m.modified) })
-    else { s.path = m.path; s.modified = m.modified; s.when = when(m.modified); s.fresh = false; if (!s.source) s.title = m.title }
+    const used = Date.parse(m.used ?? '') || m.modified
+    if (!s) store.sessions.push({ ...blank(m.id, m.cwd, m.title), path: m.path, modified: m.modified, used, when: when(used) })
+    else { s.path = m.path; s.modified = m.modified; s.used = used; s.when = when(used); s.fresh = false; if (!s.source) s.title = m.title }
   }
-  store.sessions.sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0))
+  store.sessions.sort((a, b) => (b.used ?? 0) - (a.used ?? 0))
 }
 
 async function refreshLive() {
@@ -209,7 +210,7 @@ function restart(s: Session) {
 function rest() {
   const mine = store.sessions.filter((s) => tabs[s.id])
   if (mine.length < prefs.maxAwake) return
-  const idle = mine.filter((s) => s.run === 'ready' && s.status === 'idle' && !store.raw[s.id]).sort((a, b) => (a.modified ?? 0) - (b.modified ?? 0))[0]
+  const idle = mine.filter((s) => s.run === 'ready' && s.status === 'idle' && !store.raw[s.id]).sort((a, b) => (a.used ?? 0) - (b.used ?? 0))[0]
   if (idle) driver.sleep(idle.id)
 }
 
@@ -382,7 +383,7 @@ function onHook(tab: string, e: Hook, request?: string) {
   }
   if (!e.hook_event_name && e.version) return onStatus(s, e)
   switch (e.hook_event_name) {
-    case 'UserPromptSubmit': s.signedOut = false; doing(s, 'running'); s.modified = Date.now(); break
+    case 'UserPromptSubmit': s.signedOut = false; doing(s, 'running'); s.modified = s.used = Date.now(); s.when = 'now'; break
     case 'PermissionRequest':
       if (terminalTools.includes(e.tool_name) || !request) { needTerminal(s, e.tool_name === 'ExitPlanMode' ? 'Claude’s plan is ready for you to approve' : 'Claude has a question for you'); break }
       {
