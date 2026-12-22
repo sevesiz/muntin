@@ -16,6 +16,7 @@ import { runTool } from './tools'
 import { pointed, readMenu, standsFor, type Screen } from './menus'
 import { keystrokes, marked, plain, saidIn } from './pastes'
 import { blankCodex, codex, connectCodex, perSession, working } from './codex.svelte'
+import { arrived, type Await } from './sent'
 import { backFromUpdate, connectSettings, connectUpdates, saveNow } from './desktop.svelte'
 import { readPrompt, toolBlock, Transcript } from './transcript'
 import type { Ask, Block, Cell, Driver, Options, Session, VerifyDraft } from './types'
@@ -25,7 +26,7 @@ type Hook = Record<string, any>
 const FIRST = 1_500_000
 
 /** Reading position in each transcript. */
-const readers = new Map<string, { t: Transcript; end: number; tail: number; prompts: number }>()
+const readers = new Map<string, { t: Transcript; end: number; tail: number }>()
 const checks = new Map<string, VerifyDraft>()
 const tabs = $state<Record<string, string>>({}) // session id -> tab
 /** Terminals of sessions that ended before they started, kept so their last output can be read. */
@@ -93,8 +94,14 @@ async function refreshAgents() {
   for (const s of store.sessions) if (s.restart) restart(s)
 }
 
-const created = new Set<string>()
 const busy = new Set<string>()
+const coming = new Map<string, Await>()
+/** Shows messages as sent until the transcript has them. */
+function queue(s: Session, text: string) {
+  if (!s.queued?.length) coming.set(s.id, { since: Date.now(), done: new Set() })
+  s.queued = [...(s.queued ?? []), text]
+}
+function arrive(s: Session, t: Transcript) { const w = coming.get(s.id); if (w && s.queued?.length) s.queued = arrived(s.queued, t.said, w) }
 async function read(s: Session) {
   if (!s.path || busy.has(s.id)) return
   busy.add(s.id)
@@ -102,8 +109,7 @@ async function read(s: Session) {
     let r = readers.get(s.id)
     const c = await invoke<{ rows: Hook[]; start: number; end: number; bad: number }>('read_transcript', { path: s.path, from: r?.end ?? null, tail: r?.tail ?? FIRST })
     if (r && c.start !== r.end) { readers.delete(s.id); return } // Replaced by a shorter file: start over.
-    const first = !r
-    if (!r) { r = { t: new Transcript(s.folder), end: 0, tail: FIRST, prompts: 0 }; readers.set(s.id, r); s.more = c.start > 0 }
+    if (!r) { r = { t: new Transcript(s.folder), end: 0, tail: FIRST }; readers.set(s.id, r); s.more = c.start > 0 }
     r.end = c.end
     if (!c.rows.length && !c.bad) return
     r.t.feed(c.rows, c.bad)
@@ -113,9 +119,7 @@ async function read(s: Session) {
     s.waiting = r.t.queue.filter((q) => !q.startsWith('<')).length
     s.unreadable = r.t.unreadable
     if (r.t.title && !s.source) s.title = r.t.title
-    // Every prompt in a session that Muntin created was sent from here, even on the first read.
-    if ((!first || created.has(s.id)) && r.t.prompts > r.prompts) s.queued?.splice(0, r.t.prompts - r.prompts)
-    r.prompts = r.t.prompts
+    arrive(s, r.t)
     if (tabs[s.id]) {
       if (r.t.stopped) s.status = 'idle'
       if (!r.t.question && s.blocked && s.run === 'ready' && terminalReason === s.id) { s.blocked = undefined; terminalReason = '' }
@@ -141,8 +145,9 @@ async function earlier(s: Session) {
     const c = await invoke<{ rows: Hook[]; start: number; end: number; bad: number }>('read_transcript', { path: s.path, from: null, tail })
     const t = new Transcript(s.folder)
     t.feed(c.rows, c.bad)
-    readers.set(s.id, { t, end: c.end, tail, prompts: t.prompts })
+    readers.set(s.id, { t, end: c.end, tail })
     s.turns = [...t.turns]
+    arrive(s, t)
     s.files = [...t.files].filter(Boolean)
     s.remote = t.remote || undefined
     s.more = c.start > 0
@@ -187,7 +192,6 @@ async function start(s: Session, o: { prompt?: string; copyOf?: string } = {}) {
   s.run = 'starting'
   s.awake = true
   if (o.prompt) s.status = 'running'
-  if (s.fresh) created.add(s.id)
   const v = checks.get(s.id)
   try {
     await invoke('open_tab', { tab, cols: term.cols, rows: term.rows, onData, start: {
@@ -398,7 +402,7 @@ const driver: Driver = {
     try {
       const paths = await Promise.all(images.map(async (src) => invoke<string>('save_image', await (await fetch(src)).arrayBuffer())))
       const full = [text, ...paths].filter(Boolean).join('\n')
-      if (!/^\/\S/.test(full)) s.queued = [...(s.queued ?? []), full]
+      if (!/^\/\S/.test(full)) queue(s, full)
       if (!tabs[id]) {
         // The command line has a length limit, so a very long message waits until the session is ready.
         // One with a paste waits too, so that Claude Code knows which part was pasted.
@@ -441,7 +445,7 @@ const driver: Driver = {
     const s = store.get(id)!
     checks.set(id, draft)
     const prompt = `${draft.instruction}\n\n${draft.excerpt}`
-    s.queued = [prompt]
+    queue(s, prompt)
     if (prompt.length < 8000) void start(s, { prompt })
     else { waiting.set(id, prompt); void start(s) }
   },

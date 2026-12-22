@@ -77,8 +77,9 @@ export class Transcript {
   title = ''
   private named = false
   files = new Set<string>()
-  /** Counts messages typed by the user, so a sent message can be matched to its line here. */
-  prompts = 0
+  /** Messages typed by the user, so a sent message can be matched to its line here. */
+  said: { id: string; at?: number; text: string }[] = []
+  get prompts() { return this.said.length }
   /** The tool that waits for a choice only the terminal shows, if any. */
   question = ''
   stopped = false
@@ -195,8 +196,9 @@ export class Transcript {
     if (blocks.length || images.length) {
       this.rewind(r)
       this.stopped = false
-      this.prompts++
       this.push('user', blocks, r, images)
+      const t = this.turns.at(-1)!
+      this.said.push({ id: t.id, at: t.at, text: saidIn(t) })
     } else if (note) this.push('note', [{ t: 'p', text: note }], r)
   }
 
