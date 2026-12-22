@@ -3,6 +3,7 @@
  * The format is undocumented and changes, so: unknown content is shown as it is, never dropped,
  * and `unreadable` tells the window to fall back to the terminal.
  */
+import { REPORT, reportLine } from './manager.ts'
 import { blocksOf, mark, saidIn } from './pastes.ts'
 import type { Block, Turn } from './types'
 
@@ -61,6 +62,7 @@ export function readPrompt(raw: string): { text: string } | { note: string } | n
   const tag = (n: string) => text.match(new RegExp(`<${n}>([\\s\\S]*?)</${n}>`))?.[1]?.trim()
   if (text.startsWith('<command-name>') || text.startsWith('<command-message>')) return { text: [tag('command-name'), tag('command-args')].filter(Boolean).join(' ') }
   if (text.startsWith('<bash-input>')) return { text: `! ${tag('bash-input') ?? ''}` }
+  if (text.startsWith(REPORT)) return { note: `Report: ${reportLine(text)}` }
   if (text.startsWith('<task-notification>')) return { note: tag('summary') ?? 'A background task finished' }
   if (/^<(local-command|bash)-(stdout|stderr)>/.test(text)) {
     const out = text.replace(/<\/?[a-z-]+>/g, '').replace(/\x1b\[[\d;]*m/g, '').trim()

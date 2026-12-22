@@ -14,7 +14,7 @@ use std::time::UNIX_EPOCH;
 use tauri::{Manager, State};
 
 #[derive(Clone, Serialize)]
-pub struct Meta { id: String, path: String, title: String, cwd: String, modified: u64, size: u64, used: Option<String> }
+pub struct Meta { id: String, path: String, title: String, cwd: String, modified: u64, size: u64, used: Option<String>, /** The folder no longer exists. */ gone: bool }
 #[derive(Default)]
 pub struct Cache(Mutex<HashMap<PathBuf, (u64, u64, Option<Meta>)>>);
 
@@ -54,7 +54,7 @@ fn meta(path: &Path, modified: u64, size: u64) -> Option<Meta> {
     let title = named.or(generated).or(prompt).or_else(first)?;
     Some(Meta {
         id: path.file_stem()?.to_string_lossy().into_owned(), path: path.to_string_lossy().into_owned(),
-        title, cwd: cwd?, modified, size, used,
+        title, cwd: cwd?, modified, size, used, gone: false,
     })
 }
 
@@ -77,6 +77,9 @@ fn list(cache: &Cache) -> Vec<Meta> {
     // A session that moved to another folder has a transcript in both. The newest is the one in use.
     let mut seen = std::collections::HashSet::new();
     out.retain(|m| seen.insert(m.id.clone()));
+    let mut there: HashMap<String, bool> = HashMap::new();
+    // A folder on another computer can take long to answer, so those aren't looked at.
+    for m in &mut out { m.gone = !m.cwd.starts_with(['\\', '/']) && !*there.entry(m.cwd.clone()).or_insert_with(|| crate::is_dir(&m.cwd)) }
     out
 }
 

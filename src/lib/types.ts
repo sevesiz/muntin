@@ -81,6 +81,8 @@ export type Session = {
   /** The last message failed because Claude Code is signed out. */
   signedOut?: boolean
   unreadable?: boolean
+  /** Its folder no longer exists. */
+  gone?: boolean
   /** Its address on claude.ai while Remote Control is on. */
   remote?: string
   /** The transcript has been read at least once. */
@@ -145,6 +147,8 @@ export type Driver = {
   /** Flashes the taskbar button. */
   attention(urgent: boolean): void
   chooseFolder(agent?: Agent): void
+  /** Asks for a folder and gives its path. */
+  pickFolder(title: string): Promise<string | null>
   link(url: string): void
 }
 export type VerifyDraft = { source: string; excerpt: string; instruction: string; claudeMd: boolean; memory: boolean }

@@ -32,6 +32,14 @@ pub fn write_settings(app: AppHandle, text: String) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn new_workspace(app: AppHandle, name: String) -> Result<String, String> { Ok(make(&home(&app)?, &name)?.to_string_lossy().into_owned()) }
 
+/// Where a manager session runs that wasn't something else before.
+#[tauri::command(async)]
+pub fn manager_folder(app: AppHandle) -> Result<String, String> {
+    let dir = home(&app)?.join("Manager");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.to_string_lossy().into_owned())
+}
+
 /// Never reuses a folder that exists, since it may hold something else.
 fn make(home: &Path, name: &str) -> Result<PathBuf, String> {
     std::fs::create_dir_all(home).map_err(|e| e.to_string())?;

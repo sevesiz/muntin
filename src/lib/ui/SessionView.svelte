@@ -16,6 +16,8 @@
   import Doing from './Doing.svelte'
   import Said from './Said.svelte'
   import Raw from './Raw.svelte'
+  import Gone from './Gone.svelte'
+  import Work from './Work.svelte'
   import Suggest from './Suggest.svelte'
   import Status from './Status.svelte'
   /** `front`: this is the pane in use. The others show what is going on in them instead of a message box. */
@@ -99,6 +101,8 @@
     {:else if s.run === 'elsewhere'}<div class="other"><span>This session is open in another terminal. New messages appear here as they’re saved.</span><button class="btn" onclick={() => store.driver?.copy(s.id)}>Continue in a copy</button></div>
     {:else}
       {#if s.signedOut}<div class="other out"><span>{about.signedOut ? 'Claude Code is signed out, so your message wasn’t answered.' : 'You’re signed in again.'}</span><span class="acts">{#if about.signedOut}<button class="btn go" onclick={() => store.driver?.signIn(s.id)}>Sign in</button>{/if}{#if last}<button class="btn" onclick={() => store.driver?.send(s.id, turnText(last), [])}>Send again</button>{/if}</span></div>{/if}
+      {#if s.gone}<Gone {s} />{/if}
+      {#if prefs.manager === s.id}<Work />{/if}
       <Composer session={s.id} {autofocus} />{/if}
   </div>
 </div>

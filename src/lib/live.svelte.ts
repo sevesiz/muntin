@@ -15,14 +15,16 @@ import { asking, busyNow, glance, menuLines, typed, createTerminal, dropTerminal
 import { runTool } from './tools'
 import { pointed, readMenu, standsFor, type Screen } from './menus'
 import { keystrokes, marked, plain, saidIn } from './pastes'
-import { blankCodex, codex, connectCodex, perSession, working } from './codex.svelte'
+import { read as readCodex, blankCodex, codex, connectCodex, perSession, working } from './codex.svelte'
+import { moved } from './manager'
+import { asked, connectManager, followManager, managerTools, runManagerTool } from './manager.svelte'
 import { clashes, edits, fileKey } from './clash'
 import { arrived, type Await } from './sent'
 import { backFromUpdate, connectSettings, connectUpdates, saveNow } from './desktop.svelte'
 import { readPrompt, toolBlock, Transcript } from './transcript'
 import type { Ask, Block, Cell, Driver, Options, Session, VerifyDraft } from './types'
 
-type Meta = { id: string; path: string; title: string; cwd: string; modified: number; size: number; used?: string }
+type Meta = { id: string; path: string; title: string; cwd: string; modified: number; size: number; used?: string; gone?: boolean }
 type Hook = Record<string, any>
 const FIRST = 1_500_000
 
@@ -60,7 +62,10 @@ async function refreshList() {
   for (const m of await invoke<Meta[]>('list_sessions')) {
     const s = seen.get(m.id)
     const used = Date.parse(m.used ?? '') || m.modified
-    if (!s) store.sessions.push({ ...blank(m.id, m.cwd, m.title), path: m.path, modified: m.modified, used, when: when(used) })
+    // Until its next message, a conversation still names the folder that was moved.
+    const folder = m.gone ? moved(m.cwd, prefs.moved) : m.cwd, gone = m.gone && folder === m.cwd
+    if (s && s.gone !== gone) Object.assign(s, { gone, folder })
+    if (!s) store.sessions.push({ ...blank(m.id, folder, m.title), gone, path: m.path, modified: m.modified, used, when: when(used) })
     else { s.path = m.path; s.modified = m.modified; s.used = used; s.when = when(used); s.fresh = false; if (!s.source) s.title = m.title }
   }
   store.sessions.sort((a, b) => (b.used ?? 0) - (a.used ?? 0))
@@ -280,7 +285,7 @@ async function begin(s: Session, o: { prompt?: string }) {
   const v = checks.get(s.id)
   try {
     await invoke('open_tab', { tab, cols: term.cols, rows: term.rows, onData, start: {
-      cwd: s.folder, prompt: o.prompt, fork: !!copyOf, resume: copyOf ?? (s.fresh ? undefined : s.id), sessionId: s.fresh ? s.id : undefined, verify: v && { claudeMd: v.claudeMd, memory: v.memory }, options: optionsFor(s.id), tools: prefs.tools,
+      cwd: s.folder, prompt: o.prompt, fork: !!copyOf, resume: copyOf ?? (s.fresh ? undefined : s.id), sessionId: s.fresh ? s.id : undefined, verify: v && { claudeMd: v.claudeMd, memory: v.memory }, options: optionsFor(s.id), tools: prefs.tools, manager: prefs.manager === s.id ? prefs.managerNotes : undefined,
     } })
   } catch (e) { delete tabs[s.id]; dropTerminal(tab); s.run = 'off'; s.awake = false; s.status = 'idle'; giveBack(s); return fail(s.id, e) }
   if (about.signedOut) return needTerminal(s, 'Sign in to Claude Code here to start')
@@ -311,7 +316,9 @@ function restart(s: Session) {
 function rest() {
   const mine = store.sessions.filter((s) => tabs[s.id])
   if (mine.length < prefs.maxAwake) return
-  const idle = mine.filter(free).sort((a, b) => (a.used ?? 0) - (b.used ?? 0))[0]
+  // A manager that sleeps can't be told what came of its work.
+  const waits = prefs.work.some((w) => w.state === 'working' || w.state === 'needs')
+  const idle = mine.filter((s) => free(s) && !(waits && s.id === prefs.manager)).sort((a, b) => (a.used ?? 0) - (b.used ?? 0))[0]
   if (idle) driver.sleep(idle.id)
 }
 
@@ -663,6 +670,7 @@ const driver: Driver = {
     if (folder) driver.create(folder, false, undefined, agent)
     else store.switcher = null
   },
+  pickFolder: (title) => open({ directory: true, title }),
   link: (url) => void openUrl(url),
 }
 /** Sends each request to the program that runs the session. */
@@ -684,6 +692,7 @@ function replace(from: string, to: string) {
 /** What belongs to a session follows it when it goes on under another id. */
 function follow(from: Session, to: Session) {
   for (const map of [store.drafts, store.pasted, store.pictures] as Record<string, unknown>[]) if (from.id in map) { map[to.id] = map[from.id]; delete map[from.id] }
+  followManager(from.id, to.id)
   if (prefs.options[from.id]) { prefs.options[to.id] = { ...$state.snapshot(prefs.options[from.id]) }; savePrefs() }
   for (const map of [waiting, coming] as Map<string, any>[]) if (map.has(from.id)) { map.set(to.id, map.get(from.id)); map.delete(from.id) }
   Object.assign(to, { queued: from.queued, waiting: from.waiting, status: from.status })
@@ -701,6 +710,8 @@ function describe(e: Hook, s: Session): { blocks: Block[]; line: string } {
   if (name === 'AskUserQuestion' && Array.isArray(input.questions)) return { line: String(input.questions[0]?.question ?? 'Claude has a question for you'), blocks: [{ t: 'question', questions: input.questions }] }
   if (name === 'ExitPlanMode') return { line: 'Claude’s plan is ready for you to approve', blocks: [{ t: 'plan', text: String(input.plan ?? ''), auto: autoSeen }] }
   if (name === 'Bash' || name === 'PowerShell') return { line: String(input.command), blocks: [{ t: 'ask', command: String(input.command), reason: input.description ?? `Runs in ${s.folder}`, noAlways: rule }] }
+  const own = name.startsWith('mcp__muntin__') && asked(name.slice(13), input)
+  if (own) return { line: own, blocks: [{ t: 'ask', command: own, reason: 'Asked by the manager', noAlways: rule }] }
   if (shown.t === 'diff') return { line: `Edit ${shown.file}`, blocks: [shown, { t: 'ask', command: `Edit ${shown.file}`, reason: `In ${s.folder}${alsoChanged(s, input.file_path)}`, noAlways: rule }] }
   if (name === 'Write' && shown.t === 'tool') return { line: `Write ${shown.arg}`, blocks: [{ t: 'code', lang: shown.arg, text: String(input.content ?? '') }, { t: 'ask', command: `Write ${shown.arg}`, reason: `In ${s.folder}${alsoChanged(s, input.file_path)}`, noAlways: rule }] }
   return { line: name, blocks: [{ t: 'ask', command: `${name}\n${JSON.stringify(input, null, 2)}`, reason: `In ${s.folder}`, noAlways: rule }] }
@@ -891,8 +902,11 @@ export async function connect() {
     listen<{ tab: string; call: { name?: string; arguments?: Record<string, unknown> }; request: string }>('call', ({ payload: p }) => {
       const s = sessionOf(p.tab)
       let ok = false, text = 'This session is no longer open in Muntin.'
-      if (s) try { text = runTool(store, s, String(p.call.name), p.call.arguments ?? {}); ok = true } catch (e) { text = String(e) }
-      void invoke('answer_call', { request: p.request, ok, text })
+      const name = String(p.call.name), args = p.call.arguments ?? {}
+      void (async () => {
+        if (s) try { text = managerTools.includes(name) ? await runManagerTool(s, name, args) : runTool(store, s, name, args); ok = true } catch (e) { text = String(e) }
+        await invoke('answer_call', { request: p.request, ok, text })
+      })().catch(console.error)
     }),
     listen<{ tab: string; request: string }>('hook-closed', ({ payload: p }) => {
       const s = sessionOf(p.tab)
@@ -959,6 +973,14 @@ export async function connect() {
   every(500, () => {
     const now = watched(), ids = new Set(now.map((s) => s.id))
     return Promise.all([...new Set([...visible(), ...now, ...store.agents.filter((a) => a.recent && ids.has(a.parent!))])].map(read))
+  })
+  connectManager({
+    create(folder, options) { const id = blankIn(folder); prefs.options[id] = options; savePrefs(); return id },
+    send: (id, text) => both.send(id, text, []),
+    stop: (id) => both.stop(id),
+    load: (s) => (s.agent ? readCodex(s) : read(s)),
+    tell(s, text) { if (!tabs[s.id] || s.run !== 'ready' || s.status !== 'idle' || s.ask || s.blocked || s.queued?.length || driving.has(s.id) || store.raw[s.id]) return false; void type(s, text).catch((e) => fail(s.id, e)); return true },
+    folder: () => invoke('manager_folder'),
   })
   // Agents come and go only while something works.
   let turn = 0

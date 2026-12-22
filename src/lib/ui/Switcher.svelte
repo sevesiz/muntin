@@ -6,6 +6,7 @@
   import { prefs } from '../settings.svelte'
   import { store } from '../store.svelte'
   import { base, monitorKinds, monitorLabel } from '../types'
+  import { openManager } from '../manager.svelte'
   import AgentChoice from './AgentChoice.svelte'
   import Icon from './Icon.svelte'
   import Status from './Status.svelte'
@@ -66,7 +67,7 @@
   <div class="box" transition:pop|global role="dialog" aria-modal="true" aria-label="Sessions">
     <input id="sw-q" {@attach focus} bind:value={q} oninput={() => { at = 0; inside = null; most = 100 }} onkeydown={key} aria-label="Search sessions"
       placeholder={store.switcher === 'split' ? 'Open beside this session' : 'Search sessions in every folder'} />
-    {#if store.driver && !q}<div class="new"><AgentChoice />{#if folder}<button class="btn" onclick={() => store.newSession(folder)}>New session in {base(folder)}</button>{/if}<button class="btn" onclick={() => store.driver?.chooseFolder(prefs.agent)}>New session in another folder</button></div>{/if}
+    {#if store.driver && !q}<div class="new"><AgentChoice />{#if folder}<button class="btn" onclick={() => store.newSession(folder)}>New session in {base(folder)}</button>{/if}<button class="btn" onclick={() => store.driver?.chooseFolder(prefs.agent)}>New session in another folder</button><button class="btn" onclick={() => { store.switcher = null; openManager() }}>Manager</button></div>{/if}
     {#if boards.length}<div class="boards"><span>Dashboards</span>{#each boards as v (v)}<button onclick={() => store.showBoard(v)}>{monitorLabel[v]}</button>{/each}</div>{/if}
     <div class="list scroll" bind:this={list}>
       {#each hits.slice(0, most) as s, i (s.id)}

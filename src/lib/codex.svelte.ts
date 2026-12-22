@@ -122,7 +122,7 @@ async function refresh() {
   store.sessions.sort((a, b) => (b.used ?? 0) - (a.used ?? 0))
 }
 /** Reads a conversation that isn't running here, and again when it has grown. */
-async function read(s: Session) {
+export async function read(s: Session) {
   const h = held(s.id)
   if (s.fresh || h.live || h.opening || (h.read && (s.modified ?? 0) <= h.read)) return
   h.read = Date.now()

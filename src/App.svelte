@@ -3,6 +3,7 @@
   import { tick } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { prefs } from './lib/settings.svelte'
+  import { openManager } from './lib/manager.svelte'
   import { layouts, store, type LayoutName } from './lib/store.svelte'
   import { fonts, themeStyle } from './lib/themes'
   import Compare from './lib/ui/Compare.svelte'
@@ -50,6 +51,7 @@
     if (e.key === 'Tab') { e.preventDefault(); store.stepTab(e.shiftKey ? -1 : 1) }
     else if (k === 't' && !e.shiftKey && !inTerminal) { e.preventDefault(); store.addTab() }
     else if (k === 't' && e.shiftKey) { e.preventDefault(); store.reopenTab() }
+    else if (k === 'm' && !e.shiftKey && !inTerminal) { e.preventDefault(); openManager() }
     // In the terminal, Claude Code starts a new line with it.
     else if (k === 'j' && !e.shiftKey && !inTerminal) { e.preventDefault(); store.nextNeedy() }
     else if (k === 'k') { e.preventDefault(); store.switcher = 'replace' }

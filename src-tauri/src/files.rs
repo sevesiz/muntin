@@ -109,6 +109,64 @@ fn find_files_now(folder: &str, names: Vec<String>, seen: Vec<String>) -> Vec<Ve
 }
 fn dirs_home() -> Option<PathBuf> { std::env::var_os("USERPROFILE").map(PathBuf::from) }
 
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Moved { folder: String, found: usize }
+
+/// Where a folder may have gone that was renamed or moved: near its old place, with files that its sessions worked on, or with its name.
+#[tauri::command]
+pub async fn find_moved(folder: String, files: Vec<String>) -> Vec<Moved> { crate::apart(move || find_moved_now(&folder, &files)).await }
+fn find_moved_now(folder: &str, files: &[String]) -> Vec<Moved> {
+    let old = Path::new(folder);
+    if folder.starts_with(['/', '\\']) || old.is_dir() { return vec![] }
+    // The part that is missing can be further up: `old/app` when `old` was renamed.
+    let Some(top) = old.ancestors().skip(1).find(|p| p.is_dir()) else { return vec![] };
+    let Ok(rest) = old.strip_prefix(top) else { return vec![] };
+    let mut parts = rest.components();
+    let Some(name) = parts.next() else { return vec![] };
+    let below = parts.as_path();
+    let dirs = |p: &Path| std::fs::read_dir(p).into_iter().flatten().flatten().take(2000).filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).filter(|p| !p.file_name().is_some_and(|n| ["node_modules", ".git"].iter().any(|x| n == *x))).collect::<Vec<_>>();
+    let beside = dirs(top);
+    // Moved into a folder beside it, or into one beside its parent.
+    let mut places: Vec<PathBuf> = beside.iter().flat_map(|d| dirs(d)).filter(|d| d.file_name() == Some(name.as_os_str())).collect();
+    if top.parent().is_some_and(|p| p.parent().is_some()) { for d in dirs(top.parent().unwrap()) { let p = d.join(name); if p.is_dir() { places.push(p) } } }
+    places.extend(beside);
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<(bool, Moved)> = places.into_iter().map(|p| if below.as_os_str().is_empty() { p } else { p.join(below) }).filter(|p| p.is_dir() && seen.insert(p.clone())).filter_map(|p| {
+        let found = files.iter().take(200).filter(|f| !f.starts_with(['/', '\\']) && f.as_bytes().get(1) != Some(&b':') && !f.contains("..") && p.join(f).is_file()).count();
+        let named = p.file_name() == old.file_name() && below.as_os_str().is_empty();
+        (found > 0 || named).then(|| (named, Moved { folder: p.to_string_lossy().into_owned(), found }))
+    }).collect();
+    out.sort_by_key(|(named, m)| (std::cmp::Reverse(m.found), !named));
+    out.into_iter().take(5).map(|(_, m)| m).collect()
+}
+
+#[tauri::command(async)]
+pub fn is_folder(path: String) -> bool { crate::is_dir(&path) }
+
+/// Claude Code's name for the folder that holds what belongs to a project.
+fn project(folder: &str) -> Option<PathBuf> {
+    let name: String = folder.encode_utf16().map(|c| char::from_u32(c.into()).filter(char::is_ascii_alphanumeric).unwrap_or('-')).collect();
+    // It shortens longer names in a way of its own.
+    (name.len() <= 200).then(|| crate::config_dir().join("projects").join(name))
+}
+/// Notes that Claude Code kept for a folder go along when the folder has moved. Nothing is replaced, and the old ones stay.
+#[tauri::command(async)]
+pub fn move_memory(from: String, to: String) -> Result<u32, String> {
+    if Path::new(&from).is_dir() { return Err(format!("{from} still exists.")) }
+    if !Path::new(&to).is_dir() { return Err(format!("There is no folder {to}.")) }
+    let (Some(a), Some(b)) = (project(&from), project(&to)) else { return Ok(0) };
+    Ok(copy_notes(&a.join("memory"), &b.join("memory")))
+}
+fn copy_notes(a: &Path, b: &Path) -> u32 {
+    // Notes about the new place already exist, and a mix of both could be wrong.
+    if std::fs::read_dir(b).is_ok_and(|mut d| d.next().is_some()) { return 0 }
+    let mut n = 0;
+    for f in std::fs::read_dir(a).into_iter().flatten().flatten().filter(|f| f.file_type().is_ok_and(|t| t.is_file())) {
+        if std::fs::create_dir_all(b).is_ok() && std::fs::copy(f.path(), b.join(f.file_name())).is_ok() { n += 1 }
+    }
+    n
+}
+
 #[derive(Serialize, Debug)]
 pub struct FileText { text: String, modified: String, eol: &'static str, bom: bool }
 
@@ -288,6 +346,30 @@ mod tests {
         let out = temp();
         std::fs::write(out.join("far.md"), "x").unwrap();
         assert_eq!(ask(&out.join("far.md").to_string_lossy(), &[]), [format!("{}|far.md", out.to_string_lossy())]);
+    }
+    #[test]
+    fn a_renamed_or_moved_folder_is_found_by_its_files() {
+        let d = temp();
+        let (all, d) = (d.clone(), d.join("dev"));
+        let make = |p: &str| { let f = d.join(p); std::fs::create_dir_all(f.parent().unwrap()).unwrap(); std::fs::write(f, "x").unwrap() };
+        for f in ["new-name/src/a.ts", "new-name/src/b.ts", "other/src/a.ts", "empty/readme", "group/old/x", "new-name/sub/c.ts"] { make(f) }
+        let at = |p: &str| d.join(p).to_string_lossy().into_owned();
+        let ask = |p: &str, files: &[&str]| find_moved_now(&at(p), &files.iter().map(|f| f.to_string()).collect::<Vec<_>>()).into_iter().map(|m| (m.folder.replace(&at(""), "").replace('\\', "/"), m.found)).collect::<Vec<_>>();
+        assert_eq!(ask("old", &["src/a.ts", "src/b.ts", "../secret", "C:/x"]), [("new-name".into(), 2), ("other".into(), 1), ("group/old".into(), 0)]);
+        assert_eq!(ask("gone/sub", &["c.ts"]), [("new-name/sub".into(), 1)]);
+        assert!(ask("other", &["src/a.ts"]).is_empty(), "it is still there");
+        assert!(find_moved_now("//127.0.0.1/c$/x", &[]).is_empty());
+        std::fs::remove_dir_all(all).unwrap();
+    }
+    #[test]
+    fn notes_follow_a_folder_but_replace_nothing() {
+        let d = temp(); let (a, b) = (d.join("a"), d.join("b"));
+        std::fs::create_dir_all(&a).unwrap(); std::fs::write(a.join("MEMORY.md"), "old").unwrap();
+        assert_eq!(copy_notes(&a, &b), 1);
+        std::fs::write(b.join("MEMORY.md"), "new").unwrap();
+        assert_eq!((copy_notes(&a, &b), std::fs::read_to_string(b.join("MEMORY.md")).unwrap()), (0, "new".into()));
+        assert!(project("C:\\dev\\my app_이름").unwrap().ends_with("C--dev-my-app---"));
+        std::fs::remove_dir_all(d).unwrap();
     }
     #[test]
     fn files_outside_the_folder_and_binaries_are_refused() {
