@@ -19,7 +19,8 @@ const defaults = {
   /** The session that passes work on to the others, what the user added to its instructions, and what it gave out. */
   manager: '',
   managerNotes: '',
-  managerReports: true,
+  /** What it is told about: every session, only what it passed on, or nothing. */
+  managerReports: 'all' as 'all' | 'given' | 'off',
   work: [] as Work[],
   /** Folders that were renamed or moved, and where they are now. */
   moved: {} as Record<string, string>,

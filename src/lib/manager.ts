@@ -1,12 +1,14 @@
 /** What the manager session may pass on, and how it reads. The rest is in manager.svelte.ts. */
 import { source, type Turn } from './types.ts'
 
-/** One piece of work that the manager gave to a session. */
+/** What a session was last asked to do. */
 export type Work = {
   session: string; title: string; folder: string
   /** The start of what the user said. */
   words: string
   at: number
+  /** The user asked for it in the session itself, not through the manager. */
+  own?: boolean
   state: 'working' | 'needs' | 'done' | 'stopped'
   said?: string
   /** The state that the manager was told about. */
@@ -26,7 +28,7 @@ export const compose = (words: string[], note: string) => [...words.map((w) => w
 
 const label = { working: 'is working', needs: 'needs the user', done: 'finished', stopped: 'stopped without an answer' }
 /** One message for everything that changed, so the manager is woken once. */
-export const report = (list: Work[]) => `${REPORT}\n${list.map((w) => `“${w.title}” (${w.session}) ${label[w.state]}.${w.said ? `\n${w.said.replaceAll('<', '‹')}` : ''}`).join('\n\n')}\n</muntin-report>`
+export const report = (list: Work[]) => `${REPORT}\n${list.map((w) => `“${w.title}” (${w.session}) ${label[w.state]}.${w.words ? `\nAsked${w.own ? ' there by the user' : ' through you'}: ${w.words.replaceAll('<', '‹')}` : ''}${w.said ? `\nIt says: ${w.said.replaceAll('<', '‹')}` : ''}`).join('\n\n')}\n</muntin-report>`
 /** The report as one line in the conversation. */
 export const reportLine = (text: string) => [...text.matchAll(/^“(.+)” \([\w-]+\) (.+)\.$/gm)].map((m) => `${m[1]} ${m[2] === label.needs ? 'needs you' : m[2]}`).join(', ') || 'Report'
 

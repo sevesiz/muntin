@@ -974,12 +974,19 @@ export async function connect() {
     const now = watched(), ids = new Set(now.map((s) => s.id))
     return Promise.all([...new Set([...visible(), ...now, ...store.agents.filter((a) => a.recent && ids.has(a.parent!))])].map(read))
   })
+  let woken = 0
   connectManager({
     create(folder, options) { const id = blankIn(folder); prefs.options[id] = options; savePrefs(); return id },
     send: (id, text) => both.send(id, text, []),
     stop: (id) => both.stop(id),
     load: (s) => (s.agent ? readCodex(s) : read(s)),
-    tell(s, text) { if (!tabs[s.id] || s.run !== 'ready' || s.status !== 'idle' || s.ask || s.blocked || s.queued?.length || driving.has(s.id) || store.raw[s.id]) return false; void type(s, text).catch((e) => fail(s.id, e)); return true },
+    tell(s, text) {
+      // It isn't running, such as after the computer was restarted. The report goes once it is.
+      if (!tabs[s.id] && s.run === 'off' && !s.gone && Date.now() - woken > 600_000) { woken = Date.now(); void start(s) }
+      if (!tabs[s.id] || s.run !== 'ready' || s.status !== 'idle' || s.ask || s.blocked || s.queued?.length || driving.has(s.id) || store.raw[s.id]) return false
+      void type(s, text).catch((e) => fail(s.id, e))
+      return true
+    },
     folder: () => invoke('manager_folder'),
   })
   // Agents come and go only while something works.

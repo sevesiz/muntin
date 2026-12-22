@@ -4,7 +4,7 @@ import { findMoved, isFolder, moveFolder } from './folders.svelte'
 import { compose, notSaid, report, tail, userSaid, type Work } from './manager'
 import { prefs, savePrefs } from './settings.svelte'
 import { store } from './store.svelte'
-import type { Options, Session } from './types'
+import { source, type Options, type Session } from './types'
 
 /** What the window can do with sessions. Set when it is connected to Claude Code. */
 export type Hands = {
@@ -75,8 +75,8 @@ export async function runManagerTool(m: Session, name: string, args: Record<stri
     case 'find_sessions': {
       const q = str(args.query, 200).toLowerCase().split(/\s+/).filter(Boolean), limit = Math.min(60, Number(args.limit) || 20)
       const all = store.sessions.filter((s) => s.id !== m.id && (!s.fresh || s.awake) && q.every((w) => `${s.title} ${s.folder}`.toLowerCase().includes(w)))
-      const work = prefs.work.slice(-15).map((w) => `- “${w.title}” | id ${w.session} | ${w.state === 'needs' ? 'waits for the user' : w.state} | asked: ${w.words}`)
-      return [all.length ? all.slice(0, limit).map(line).join('\n') + (all.length > limit ? `\n${all.length - limit} more. Search with query.` : '') : 'No session matches.', work.length && `Work given out by the manager, the newest last:\n${work.join('\n')}`].filter(Boolean).join('\n\n')
+      const work = prefs.work.slice(-15).map((w) => `- “${w.title}” | id ${w.session} | ${w.state === 'needs' ? 'waits for the user' : w.state} | asked ${w.own ? 'there by the user' : 'through the manager'}: ${w.words}`)
+      return [all.length ? all.slice(0, limit).map(line).join('\n') + (all.length > limit ? `\n${all.length - limit} more. Search with query.` : '') : 'No session matches.', work.length && `What sessions were last asked to do, the newest last:\n${work.join('\n')}`].filter(Boolean).join('\n\n')
     }
     case 'read_session': {
       const s = target()
@@ -125,11 +125,19 @@ function note(w: Work) {
 }
 export function dropWork(session: string) { prefs.work = prefs.work.filter((w) => w.session !== session); savePrefs() }
 
+const lastAsked = (s: Session) => (s.turns.findLast((t) => t.role === 'user')?.blocks.map(source).join(' ') ?? '').replaceAll(/\s+/g, ' ').slice(0, 200)
 const idle = new Map<string, number>()
 let changed = 0
 /** Follows the work that was given out, and tells the manager what came of it. */
 export async function watchWork(now = Date.now()) {
   if (!hands) return
+  // What the user starts in a session itself also counts. One message gives one entry.
+  if (store.get(prefs.manager) && prefs.managerReports === 'all') for (const s of store.sessions) {
+    if (s.id === prefs.manager || !s.awake || s.run !== 'ready' || (s.status !== 'running' && s.status !== 'waiting')) continue
+    const old = prefs.work.find((w) => w.session === s.id)
+    if (old && (old.state === 'working' || old.state === 'needs')) continue
+    note({ session: s.id, title: s.title, folder: s.folder, words: lastAsked(s), at: s.used ?? now, state: 'working', own: true })
+  }
   for (const w of prefs.work) {
     if (w.state === 'done' || w.state === 'stopped') continue
     const s = store.get(w.session)
@@ -147,13 +155,17 @@ export async function watchWork(now = Date.now()) {
     }
     if (next === w.state) continue
     Object.assign(w, { state: next, said, title: s.title })
+    // The message may not have been on disk yet when the work began.
+    if (w.own) w.words = lastAsked(s)
     if (next === 'working') w.told = undefined
     changed = now
     savePrefs()
   }
-  const m = store.get(prefs.manager), news = prefs.work.filter((w) => w.state !== 'working' && w.told !== w.state && w.session !== prefs.manager)
+  const m = store.get(prefs.manager), news = prefs.work.filter((w) => w.state !== 'working' && w.told !== w.state && w.session !== prefs.manager && (!w.own || prefs.managerReports === 'all'))
+  // What the user is looking at needs no telling.
+  if (document.hasFocus() && !store.peek) for (const w of news) if (w.own && w.session === store.current?.id) { w.told = w.state; news.splice(news.indexOf(w), 1); break }
   // A moment to answer a request before the manager hears of it, and for several to come together.
-  if (!m || !prefs.managerReports || !news.length || now - changed < (news.some((w) => w.state === 'needs') ? 5000 : 1500)) return
+  if (!m || prefs.managerReports === 'off' || !news.length || now - changed < (news.some((w) => w.state === 'needs') ? 5000 : 1500)) return
   if (!hands.tell(m, report($state.snapshot(news)))) return
   for (const w of news) w.told = w.state
   savePrefs()

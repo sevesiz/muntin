@@ -109,7 +109,7 @@ pub fn run(start: &Start, plugin: Option<&std::path::Path>, hooks: &str, (cols, 
     if start.verify.is_some() { cmd.arg("--disallowedTools=Edit,Write,NotebookEdit"); }
     if let (Some(extra), Some(_)) = (&start.manager, plugin) {
         // It passes work on, so it gets nothing to do the work with, and only one way to reach other sessions.
-        cmd.arg("--disallowedTools=Edit,Write,NotebookEdit,Bash,PowerShell,Monitor,Agent,Workflow,SendMessage,CronCreate,RemoteTrigger,EnterWorktree");
+        cmd.arg("--disallowedTools=Edit,Write,NotebookEdit,Bash,PowerShell,Monitor,Agent,Workflow,SendMessage,ListAgents,CronCreate,RemoteTrigger,EnterWorktree");
         cmd.args(["--append-system-prompt", &tools::manager_prompt(extra)]);
         // Claude Code keeps the prompt of a conversation's first request. The role comes and goes later.
         cmd.args(["--system-prompt-snapshot", "off"]);

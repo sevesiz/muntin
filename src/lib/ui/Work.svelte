@@ -1,4 +1,4 @@
-<!-- What the manager gave out, above its message box. -->
+<!-- What the sessions are working on, above its message box. -->
 <script lang="ts">
   import { flip } from 'svelte/animate'
   import { dropWork, newManager } from '../manager.svelte'
@@ -9,17 +9,17 @@
   import Icon from './Icon.svelte'
   import Panes from './Panes.svelte'
   const order = { needs: 0, working: 1, stopped: 2, done: 3 }, label = { needs: 'Needs you', working: 'Working', stopped: 'Stopped', done: 'Done' }
-  const list = $derived(prefs.work.filter((w) => store.get(w.session)).toSorted((a, b) => order[a.state] - order[b.state] || b.at - a.at).slice(0, 12))
+  const list = $derived(prefs.work.filter((w) => store.get(w.session) && !(w.own && w.state === 'done' && w.told)).toSorted((a, b) => order[a.state] - order[b.state] || b.at - a.at).slice(0, 12))
   const asks = $derived(list.flatMap((w) => { const s = store.get(w.session); return w.state === 'needs' && s?.ask?.blocks.some((b) => b.t === 'ask') ? [s] : [] }))
 </script>
 
-<section aria-label="Work given out">
+<section aria-label="Work in progress">
   {#each asks.slice(0, 2) as s (s.id)}<div class="need" transition:pop><small>{s.title}</small><Allow {s} /></div>{/each}
   <div class="list scroll">
     {#each list as w (w.session)}
       <span class={['one', w.state]} animate:flip={glide()} in:pop><button title={w.said ?? w.words} onclick={(e) => store.openPeek({ kind: 'session', id: w.session }, true, e.currentTarget.getBoundingClientRect())}>{#if w.state === 'working'}<Panes />{/if}<b>{store.get(w.session)?.title}</b><i>{label[w.state]}</i></button>
         {#if w.state !== 'working'}<button class="x" aria-label="Remove {w.title} from this list" title="Remove from this list. The session stays." onclick={() => dropWork(w.session)}><Icon name="close" /></button>{/if}</span>
-    {:else}<p>Say what you need. The manager passes your words on to the right session, or starts one, and reports back.</p>{/each}
+    {:else}<p>The manager tells you when a session finishes or needs you. Say what should happen next, and it passes that on.</p>{/each}
     <button class="new" title="Its successor sees the list of sessions and work, but not this conversation" onclick={() => newManager()}>Fresh manager</button>
   </div>
 </section>
