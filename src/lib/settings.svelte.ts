@@ -1,6 +1,6 @@
 import type { Tree } from './layout'
 import type { FontName, ThemeName } from './themes'
-import type { Cell, NoticeKind, Options, Todo } from './types'
+import type { Cell, NoticeKind, Options, SideTab, Todo } from './types'
 
 /** Muntin's own settings, kept on this computer. */
 const defaults = {
@@ -16,6 +16,10 @@ const defaults = {
   workspaces: [] as { name: string; tree: Tree; cells: (Cell | null)[] }[],
   /** What to show when Muntin opens. */
   launch: 'choose' as 'choose' | 'last',
+  /** Where the side bar is, the tab that is open in it, and how wide that tab is. */
+  rail: 'left' as 'left' | 'right' | 'off',
+  side: 'open' as SideTab | '',
+  sideWidth: 270,
   agentSide: 'right' as 'right' | 'left' | 'off',
   options: {} as Record<string, Options>,
   todos: [] as Todo[],

@@ -2,7 +2,7 @@
   import { store } from '../store.svelte'
   import { prefs, sessionChoices } from '../settings.svelte'
   import type { Side } from '../layout'
-  import { cellKey, monitorLabel, turnText, type Cell, type MonitorKind } from '../types'
+  import { cellKey, monitorKinds, monitorLabel, turnText, type Cell, type MonitorKind } from '../types'
   import Badges from './Badges.svelte'
   import Changes from './Changes.svelte'
   import Doing from './Doing.svelte'
@@ -48,7 +48,7 @@
   }
   $effect(() => () => clearTimeout(timer))
 
-  const dragged = (e: DragEvent) => !!e.dataTransfer?.types.includes('application/x-pane')
+  const dragged = (e: DragEvent) => !!e.dataTransfer?.types.some((t) => t === 'application/x-pane' || t === 'application/x-cell')
   /** Near an edge the pane is split there; in the middle the two panes swap. */
   function aim(e: DragEvent): Side | 'middle' {
     const r = el!.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height
@@ -59,9 +59,10 @@
     if (!dragged(e)) return
     e.preventDefault()
     zone = null
+    const to = aim(e), cell = e.dataTransfer?.getData('application/x-cell')
+    if (cell) return store.drop(JSON.parse(cell), i, to)
     const from = Number(e.dataTransfer?.getData('application/x-pane'))
     if (!Number.isInteger(from) || from === i) return
-    const to = aim(e)
     if (to === 'middle') store.swap(from, i)
     else store.move(from, i, to)
   }
@@ -85,6 +86,7 @@
       <div class="bar" role="group" aria-label="{title} controls" draggable="true" ondragstart={(e) => { clearTimeout(timer); e.dataTransfer?.setData('application/x-pane', String(i)) }}>
         <b>{title}{#if model}<small>{model}</small>{/if}</b>
         {#if s}<Badges session={s.id} />{#if !small}<Status {s} />{/if}<SessionMenu {s} />{/if}
+        <button class="icon" aria-label="Change what this pane shows" title="Show another session here" onclick={() => { store.at = i; store.switcher = 'replace' }}><Icon name="swap" /></button>
         <button class="icon" aria-label="Enlarge {title}" onclick={() => lift(true)}><Icon name="expand" /></button>
         <button class="icon" aria-label="Close {title}" title="Close" onclick={() => store.put(i, null)}><Icon name="close" /></button>
       </div>
@@ -111,7 +113,7 @@
     <div class="add scroll">
       {#if h > 260}<Mark size={44} />{/if}
       {#if store.ready}<button class="btn go" onclick={() => { store.at = i; store.switcher = 'replace' }}>Open a session</button>{:else}<span>Finding your sessions</span>{/if}
-      <div class="kinds">{#each ['overview', 'agents', 'todo', 'history', 'usage', 'activity', 'files', 'processes'] as const as v}<button onclick={() => add(v)}>{monitorLabel[v]}</button>{/each}<button onclick={() => (form = true)}>Custom command</button></div>
+      <div class="kinds">{#each monitorKinds as v}<button onclick={() => add(v)}>{monitorLabel[v]}</button>{/each}<button onclick={() => (form = true)}>Custom command</button></div>
       {#if store.current}{const folder = $derived(store.current.folder)}<div class="kinds"><button onclick={() => { store.at = i; store.openFile(folder) }}>Edit a file</button><button onclick={() => { store.at = i; store.openChanges(folder) }}>Git changes</button></div>{/if}
       {#if !alone}<button class="icon shut" aria-label="Remove this empty pane" title="Remove this pane" onclick={() => store.closeSlot(i)}><Icon name="close" /></button>{/if}
     </div>

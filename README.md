@@ -19,7 +19,8 @@ A muntin is one of the bars that divide a window into panes.
 - **All sessions in one list** (`Ctrl+K`), from every folder. Tick several to open them together, pin the ones you return to, or search inside conversations.
 - **Agents beside their session**, as small live chats. Click one to read its whole conversation.
 - **Current work at a glance.** Panes you aren't using show the last thing Claude said it was doing, with its latest steps below.
-- **Dashboards as panes:** all sessions sorted by who needs you, agents, to-dos you can hand to a new session, token history, limits, changed files, memory use, and your own commands.
+- **A side bar like an editor's.** Its first tab lists what is open: drag to reorder, change what a pane shows, or bring in a session that's running off screen. The other tabs are dashboards.
+- **Dashboards in the side bar or as panes:** all sessions sorted by who needs you, agents, to-dos you can hand to a new session, token history, limits, changed files, memory use, and your own commands.
 - **Permission requests as buttons**, with a log, pop-ups and a badge on each pane.
 
 **Steer it without typing commands**
@@ -44,14 +45,14 @@ The tools only change what is on screen, so they run without a permission prompt
 
 **Make the window yours**
 
-- **Layouts you shape yourself.** Drag borders to resize, drag a pane onto another's edge to split it or onto its middle to swap. Save an arrangement as a workspace.
+- **Layouts you shape yourself.** Drag borders to resize, drag a pane, session or dashboard onto another's edge to split it or onto its middle to swap. Save an arrangement as a workspace.
 - **A small editor** (`Ctrl+E`) that follows Claude's edits and never overwrites a file that changed on disk, and **Git changes** (`Ctrl+Shift+D`).
 - **Clean copying**, without the terminal's line breaks, pasted images, and saved prompts, found by typing `/`.
 - Eleven themes, each light and dark. Motion can be turned off, and follows Windows' setting for animations.
 
 | | |
 |---|---|
-| ![A session with two agents beside it](docs/agents.png) | ![Dashboards for sessions, agents, tokens and to-dos](docs/dashboards.png) |
+| ![A session with two agents beside it](docs/agents.png) | ![The side bar with what is open, next to four dashboards](docs/dashboards.png) |
 | ![The start screen, with three sessions ticked](docs/start.png) | ![The editor](docs/editor.png) |
 
 ## Install

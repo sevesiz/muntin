@@ -19,7 +19,13 @@
   const dark = new MediaQuery('prefers-color-scheme: dark')
   const theme = $derived((url.get('theme') ?? (prefs.theme === 'system' ? (dark.current ? 'dark' : 'light') : prefs.theme)) as 'light' | 'dark')
 
+  /** The browser engine's own menu offers things like sharing or saving the page. It stays only where it can copy or paste. */
+  function menu(e: MouseEvent) {
+    if (live && !getSelection()?.toString() && !(e.target as Element).closest('input, textarea, .cm-editor, .xterm')) e.preventDefault()
+  }
   function key(e: KeyboardEvent) {
+    // Reloading or printing the page makes no sense in an app.
+    if (live && (e.key === 'F5' || (e.ctrlKey && !e.altKey && ['r', 'p', 'u', 'g'].includes(e.key.toLowerCase())))) e.preventDefault()
     if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented) {
       // One layer at a time, topmost first.
       if (store.panel) store.panel = null
@@ -42,7 +48,7 @@
   const settingsOpen = $derived(store.settings !== null)
 </script>
 
-<svelte:window onkeydown={key} />
+<svelte:window onkeydown={key} oncontextmenu={menu} />
 
 <div class="frame">
   <!-- Review bar: only in the browser preview. -->

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { store } from './lib/store.svelte'
+  import { prefs } from './lib/settings.svelte'
   import { side } from './lib/motion'
   import Badges from './lib/ui/Badges.svelte'
   import Icon from './lib/ui/Icon.svelte'
@@ -10,6 +11,7 @@
   import Peek from './lib/ui/Peek.svelte'
   import Setup from './lib/ui/Setup.svelte'
   import SessionMenu from './lib/ui/SessionMenu.svelte'
+  import Side from './lib/ui/Side.svelte'
   import Start from './lib/ui/Start.svelte'
   import Toasts from './lib/ui/Toasts.svelte'
   import Verify from './lib/ui/Verify.svelte'
@@ -18,6 +20,8 @@
   const tight = $derived((store.usage.week ?? 0) > (store.usage.fiveHour ?? 0) ? { name: 'Weekly', used: store.usage.week! } : { name: '5-hour', used: store.usage.fiveHour })
   /** Nothing is current while the start screen covers the panes. */
   const current = $derived(store.start ? undefined : store.current)
+  /** The side bar holds what the buttons at the top right do without it. */
+  const rail = $derived(prefs.rail !== 'off' && !store.start)
   let closedAt = $state<{ x: number; y: number } | null>(null)
 </script>
 
@@ -28,14 +32,18 @@
   {#if tight.used !== null}<button class={['use', { high: tight.used >= 80 }]} title="Usage limits" onclick={() => store.openMonitor('usage')}>{tight.name} {tight.used}%</button>{/if}
   <button class="icon" aria-label="Terminal" title="Terminal (Ctrl `)" aria-pressed={!!store.raw[current?.id ?? '']} disabled={!current} onclick={() => store.toggleTerminal()}><Icon name="terminal" /></button>
   {#if current}<SessionMenu s={current} />{/if}
-  <button class="icon" aria-label="All sessions" title="All sessions" onclick={() => store.openMonitor('overview')}><Icon name="overview" /></button>
+  {#if !rail}<button class="icon" aria-label="All sessions" title="All sessions" onclick={() => store.openMonitor('overview')}><Icon name="overview" /></button>{/if}
   <LayoutPicker />
-  <button class="icon bell" aria-label="Activity log, {store.unread} unread" title="Activity log" aria-expanded={store.log} onclick={() => (store.log = !store.log)}>{#key store.unread}<span class={{ ring: store.unread }}><Icon name="bell" /></span>{#if store.unread}<i>{store.unread}</i>{/if}{/key}</button>
-  <button class="icon" aria-label="Settings" title="Settings" onclick={() => (store.settings = '')}><Icon name="gear" /></button>
+  {#if !rail}
+    <button class="icon bell" aria-label="Activity log, {store.unread} unread" title="Activity log" aria-expanded={store.log} onclick={() => (store.log = !store.log)}>{#key store.unread}<span class={{ ring: store.unread }}><Icon name="bell" /></span>{#if store.unread}<i>{store.unread}</i>{/if}{/key}</button>
+    <button class="icon" aria-label="Settings" title="Settings" onclick={() => (store.settings = '')}><Icon name="gear" /></button>
+  {/if}
   <WindowButtons />
 </header>
 <Setup />
 
+<div class="work">
+{#if rail}<Side />{/if}
 <main>
   <Grid hover={closedAt} inert={!!store.peek || !!store.start} />
   {#if store.start}<Start />{/if}
@@ -45,6 +53,7 @@
   {#if store.peek}{#key store.peek}<Peek peek={store.peek} onclosed={(p) => (closedAt = p)} />{/key}{/if}
   <Toasts />
 </main>
+</div>
 
 <style>
   header { display: flex; align-items: center; gap: 2px; height: 42px; flex: none; }
@@ -57,7 +66,8 @@
   .use { font-size: 13.5px; color: var(--dim); padding: 0 10px; height: 30px; border-radius: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; } .use:hover { background: var(--soft); color: var(--ink); } .use { transition: background .12s, color .3s; } .high { color: var(--wait); font-weight: 650; }
   .bell { position: relative; } .bell i { position: absolute; top: 0; right: -1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; font: 700 11px/16px var(--font); background: var(--accent); color: var(--accent-ink); text-align: center; transition: scale .3s cubic-bezier(.3,1.8,.5,1); @starting-style { scale: .4; } }
   .ring { transform-origin: 50% 10%; animation: ring .5s ease-out; } @keyframes ring { 20% { rotate: 14deg; } 45% { rotate: -11deg; } 70% { rotate: 6deg; } }
-  main { flex: 1; min-height: 0; display: flex; position: relative; }
+  .work { flex: 1; min-height: 0; display: flex; }
+  main { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
   aside { width: 370px; flex: none; border-left: 1px solid var(--line); background: var(--panel); }
   .logs { display: flex; flex-direction: column; border-top: 1px solid var(--line); } .lh { display: flex; justify-content: space-between; align-items: center; padding: 8px 8px 0 14px; }
   @media (max-width: 820px) {

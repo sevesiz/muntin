@@ -4,7 +4,7 @@
   import { SLOTS } from '../layout'
   import { prefs } from '../settings.svelte'
   import { store } from '../store.svelte'
-  import { base } from '../types'
+  import { base, monitorKinds, monitorLabel } from '../types'
   import Icon from './Icon.svelte'
   import Status from './Status.svelte'
   let q = $state(''), at = $state(0)
@@ -21,6 +21,7 @@
     return [...all.filter((s) => prefs.pinned.includes(s.id)), ...all.filter((s) => !prefs.pinned.includes(s.id))]
   })
   const searchable = $derived(q.trim().length >= 2 && !inside)
+  const boards = $derived(inside ? [] : monitorKinds.filter((v) => monitorLabel[v].toLowerCase().includes(q.trim().toLowerCase())))
   const pick = (id: string) => store.show(id, store.switcher ?? 'replace')
   function toggle(i: number, range = false) {
     const id = hits[i]!.id
@@ -49,6 +50,7 @@
       if (e.ctrlKey) { if (hits[at]) toggle(at) }
       else if (chosen.length) store.openMany(chosen, store.switcher === 'split')
       else if (hits[at]) pick(hits[at]!.id)
+      else if (q.trim() && boards[0]) store.showBoard(boards[0])
       else if (searchable && !looking) void search()
     }
   }
@@ -61,6 +63,7 @@
     <input id="sw-q" {@attach focus} bind:value={q} oninput={() => { at = 0; inside = null }} onkeydown={key} aria-label="Search sessions"
       placeholder={store.switcher === 'split' ? 'Open beside this session' : 'Search sessions in every folder'} />
     {#if store.driver && !q}<div class="new">{#if folder}<button class="btn" onclick={() => store.driver?.create(folder)}>New session in {base(folder)}</button>{/if}<button class="btn" onclick={() => store.driver?.chooseFolder()}>New session in another folder</button></div>{/if}
+    {#if boards.length}<div class="boards"><span>Dashboards</span>{#each boards as v (v)}<button onclick={() => store.showBoard(v)}>{monitorLabel[v]}</button>{/each}</div>{/if}
     <div class="list scroll" bind:this={list}>
       {#each hits as s, i (s.id)}
         <div class={['item', { on: i === at, sel: chosen.includes(s.id) }]} role="group" aria-label={s.title} oncontextmenu={(e) => store.openPanel(e, s.id)} onpointermove={() => (at = i)}>
@@ -89,6 +92,7 @@
   #sw-q { border: 0; outline: 0; background: none; padding: 16px 18px; font-size: 17px; border-bottom: 1px solid var(--line); flex: none; }
   #sw-q::placeholder { color: var(--dim); opacity: 1; }
   .new { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px 4px; }
+  .boards { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 9px 18px 2px; font-size: 13.5px; flex: none; } .boards span { color: var(--dim); } .boards button:hover { text-decoration: underline; }
   .list { padding: 6px; flex: 1; min-height: 0; }
   .item { display: flex; align-items: center; border-radius: var(--r); padding-left: 12px; }
   .item input { width: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--accent); }

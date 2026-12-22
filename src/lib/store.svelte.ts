@@ -1,7 +1,7 @@
 import { grid, insertSlot, mainAndSide, moveSlot, place, removeSlot, shape, SLOTS, slotsOf, type Side, type Tree } from './layout'
 import { sample, sampleAgents } from './sample'
 import { prefs, savePrefs } from './settings.svelte'
-import { base, cellKey, monitorLabel, type Block, type Cell, type Driver, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Options, type Session, type Suggestion, type Todo, type VerifyDraft } from './types'
+import { base, cellKey, monitorLabel, type monitorKinds, type Block, type Cell, type Driver, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Options, type Session, type Suggestion, type Todo, type VerifyDraft } from './types'
 
 const uid = () => crypto.randomUUID()
 const ago = (min: number) => new Date(Date.now() - min * 60_000)
@@ -203,6 +203,33 @@ class Store {
     if (was >= 0 && was !== i) this.cells[was] = null
     this.cells[i] = cell
   }
+  /** A slot that isn't on screen, or nothing when all are. */
+  private spare(cell: Cell): number | undefined {
+    const off = Array.from({ length: SLOTS }, (_, i) => i).filter((i) => !this.slots.includes(i))
+    return off.find((i) => { const c = this.cells[i]; return !c || cellKey(c) === cellKey(cell) }) ?? off[0]
+  }
+  /** Puts something that was dragged in on one side of a pane, or in its place. */
+  drop(cell: Cell, target: number, to: Side | 'middle') {
+    const here = this.slotOf(cellKey(cell))
+    if (here === target) return
+    if (here >= 0) return to === 'middle' ? this.swap(here, target) : this.move(here, target, to)
+    const slot = to === 'middle' ? undefined : this.spare(cell)
+    if (slot !== undefined) this.tree = insertSlot(this.tree, target, to as Side, slot)
+    this.put(slot ?? target, cell)
+    this.at = slot ?? target
+    if (cell.kind === 'session') this.markRead(cell.id)
+  }
+  /** Moves a pane to another place in reading order. The layout keeps its shape. */
+  reorder(from: number, to: number) {
+    const slots = this.slots
+    if (from === to || !(from in slots) || !(to in slots)) return
+    const cells = slots.map((i) => this.cells[i] ?? null)
+    cells.splice(to, 0, ...cells.splice(from, 1))
+    slots.forEach((slot, i) => { this.cells[slot] = cells[i]! })
+    this.at = slots[to]!
+  }
+  /** Takes a pane off the screen. The last one stays, empty. */
+  closePane(i: number) { this.put(i, null); this.closeSlot(i) }
   /** Shows a cell in an empty pane, or splits the focused one. */
   beside(cell: Cell) {
     this.start = null
@@ -210,8 +237,7 @@ class Store {
     if (here >= 0) { this.at = here; return }
     let slot = this.slots.find((i) => !this.cells[i]) ?? -1
     if (slot < 0) {
-      const off = Array.from({ length: SLOTS }, (_, i) => i).filter((i) => !this.slots.includes(i))
-      const free = off.find((i) => { const c = this.cells[i]; return !c || cellKey(c) === cellKey(cell) }) ?? off[0]
+      const free = this.spare(cell)
       if (free === undefined) { this.peek = { cell, pinned: true }; return }
       const r = place(this.tree).panes.find((p) => p.slot === this.at)
       this.tree = insertSlot(this.tree, r ? this.at : this.slots[0]!, r && r.w * this.area.w < r.h * this.area.h ? 'bottom' : 'right', free)
@@ -270,6 +296,14 @@ class Store {
       if (this.peek) this.peek = { cell, pinned: true }
     }
     this.markRead(id)
+  }
+  /** A dashboard chosen in the session list goes where a session would. */
+  showBoard(view: (typeof monitorKinds)[number]) {
+    const cell: Cell = { kind: 'monitor', view }, split = this.switcher === 'split'
+    this.start = null
+    this.switcher = null
+    if (split || this.slotOf(view) >= 0) this.beside(cell)
+    else this.put(this.at, cell)
   }
   openPeek(cell: Cell, pinned: boolean, from?: DOMRect) {
     this.start = null

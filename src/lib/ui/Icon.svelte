@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import type { SideTab } from '../types'
   export const icons = {
     needs: 'M8 1.5 14.5 13.5h-13zM8 6v3.6M8 11.4v.4', reply: 'M2 3h12v8H7.5L4.5 13.8V11H2z', done: 'M2.5 8.5 6.3 12.2 13.5 4',
     failed: 'M3.5 3.5l9 9M12.5 3.5l-9 9', conflict: 'M4 2v5l4 3 4-3V2M8 10v4', limit: 'M2 12a6 6 0 1 1 12 0M8 12l3-4',
@@ -6,12 +7,17 @@
     grid: 'M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z', expand: 'M9.5 2H14v4.5M6.5 14H2V9.5M14 2 9.5 6.5M2 14l4.5-4.5', close: 'M4 4l8 8M12 4l-8 8',
     terminal: 'M2 3h12v10H2zM4.5 6l2 2-2 2M8.5 10.2h3',
     note: 'M8 2l1.5 4.5L14 8l-4.5 1.500L8 14l-1.500-4.500L2 8l4.500-1.500z',
+    panes: 'M2 2.5h12v11H2zM9.5 2.500v11M9.500 8.500H14', swap: 'M3 5.500h9.500L10 3M13 10.500H3.500L6 13', sleep: 'M13.500 9.500A6 6 0 0 1 6.500 2.500a6 6 0 1 0 7 7z',
+    agents: 'M5 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM1.700 13c0-2 1.500-3.500 3.300-3.500S8.300 11 8.300 13M11 8.300a1.600 1.600 0 1 0 0-3.200 1.600 1.600 0 0 0 0 3.200zM10.800 10.500c2-.1 3.500 1 3.500 2.500',
+    todo: 'M2 4.200l1.200 1.200L5.500 3M8 4.200h6M2 11.200l1.200 1.200 2.300-2.400M8 11.200h6', files: 'M3.500 1.800H9l3.500 3.500v8.900h-9zM9 1.800v3.500h3.500M6 8.500h4M6 11h4',
+    history: 'M2.500 13.500V9M6.200 13.500V5M9.800 13.500V7.500M13.500 13.500V2.500', processes: 'M4.500 4.500h7v7h-7zM6.500 2v2.500M9.500 2v2.500M6.500 11.500V14M9.500 11.500V14M2 6.500h2.500M2 9.500h2.500M11.500 6.500H14M11.500 9.500H14',
     more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
     pin: 'M5.5 2h5l-.7 5 2.2 2.2H4L6.2 7zM8 9.2V14',
     overview: 'M2 3.5h2M6.5 3.5H14M2 8h2M6.5 8H14M2 12.5h2M6.5 12.5H14',
     plus: 'M8 3v10M3 8h10',
   }
   export type IconName = keyof typeof icons
+  export const tabIcon: Record<SideTab, IconName> = { open: 'panes', overview: 'overview', agents: 'agents', todo: 'todo', files: 'files', usage: 'limit', history: 'history', processes: 'processes', activity: 'bell' }
 </script>
 
 <script lang="ts">

@@ -24,7 +24,7 @@
           <button class={{ on: store.layout === k }} aria-pressed={store.layout === k} onclick={() => { store.setLayout(k as LayoutName); open = false }}>{@render pic(l.tree)}{l.label}</button>
         {/each}
       </div>
-      <p>Drag a border to resize. Drag a pane’s title to the middle of another pane to swap them, or to its edge to split it.</p>
+      <p>Drag a border to resize. Drag a pane’s title, or a row in the side bar, to the middle of another pane to swap them, or to its edge to split it.</p>
       <h3>Workspaces</h3>
       {#each prefs.workspaces as w (w.name)}
         <div class="space"><button onclick={() => { store.openWorkspace(w.name); open = false }}>{@render pic(w.tree)}<b>{w.name}</b></button><button class="icon" aria-label="Delete workspace {w.name}" onclick={() => { prefs.workspaces = prefs.workspaces.filter((x) => x.name !== w.name); savePrefs() }}><Icon name="close" /></button></div>
