@@ -18,6 +18,9 @@ export const layouts = {
 } satisfies Record<string, { label: string; tree: Tree }>
 export const about = $state({ version: '', tested: '', build: 0, missing: false, signedOut: false })
 export type LayoutName = keyof typeof layouts
+/** A tab along the top, with a layout of its own. The tab in use keeps its layout in the store itself. */
+export type WorkTab = { id: string; name: string; tree: Tree; cells: (Cell | null)[]; at: number }
+const blankTab = (name = ''): WorkTab => ({ id: uid(), name, tree: grid(1), cells: Array(SLOTS).fill(null), at: 0 })
 const session = (id: string): Cell => ({ kind: 'session', id })
 
 /** All UI state. In the desktop app a driver runs Claude Code; in a browser, timers here play sample replies. */
@@ -47,6 +50,10 @@ class Store {
   log = $state(false)
   verify = $state<VerifyDraft | null>(null)
   raw = $state<Record<string, boolean>>({})
+  /** Questions, and the work behind answers, that were opened or folded by hand. */
+  opened = $state<Record<string, boolean>>({})
+  tabs = $state.raw<WorkTab[]>([blankTab()])
+  tab = $state(this.tabs[0]!.id)
   drafts = $state<Record<string, string>>({})
   notices = $state<Notice[]>([
     { id: 'n1', kind: 'needs', session: 'auth', text: 'npm test -- src/auth', at: ago(1), read: false },
@@ -146,6 +153,60 @@ class Store {
     this.send(t.session, t.text, [])
   }
   noticesFor = (id: string) => this.notices.filter((n) => !n.read && n.session === id)
+
+  // Tabs
+  view = (t: WorkTab): Pick<WorkTab, 'tree' | 'cells'> => (t.id === this.tab ? { tree: this.tree, cells: this.cells } : t)
+  tabTitle(t: WorkTab): string {
+    if (t.name) return t.name
+    const v = this.view(t), cells = slotsOf(v.tree).flatMap((i) => v.cells[i] ?? [])
+    const names = [...cells.filter((c) => c.kind === 'session'), ...cells.filter((c) => c.kind !== 'session')].map((c) => this.title(c)).filter(Boolean)
+    return names.length ? names[0]! + (names.length > 1 ? ` +${names.length - 1}` : '') : 'New tab'
+  }
+  /** Every tab as it is now, for saving. */
+  allTabs = (): WorkTab[] => this.tabs.map((t) => (t.id === this.tab ? { ...t, tree: this.tree, cells: $state.snapshot(this.cells), at: this.at } : t))
+  /** Shows one of `tabs`, which hold every layout as it should be. */
+  useTabs(tabs: WorkTab[], id: string) {
+    const t = tabs.find((x) => x.id === id) ?? tabs[0]!
+    this.tabs = tabs
+    this.start = null
+    this.peek = null
+    this.verify = null
+    this.tab = t.id
+    this.tree = t.tree
+    this.cells = structuredClone(t.cells)
+    this.at = slotsOf(t.tree).includes(t.at) ? t.at : slotsOf(t.tree)[0]!
+    const c = this.cells[this.at]
+    if (c?.kind === 'session') this.markRead(c.id)
+  }
+  goTab(id: string) { if (id !== this.tab) this.useTabs(this.allTabs(), id) }
+  stepTab(by: number) { const i = this.tabs.findIndex((t) => t.id === this.tab), n = this.tabs.length; this.goTab(this.tabs[(i + by + n) % n]!.id) }
+  addTab(name = '') { const t = blankTab(name); this.useTabs([...this.allTabs(), t], t.id) }
+  /** Only the layout goes. The sessions in it keep running. */
+  closeTab(id: string) {
+    const all = this.allTabs(), i = all.findIndex((t) => t.id === id), rest = all.filter((t) => t.id !== id)
+    if (i < 0) return
+    if (!rest.length) rest.push(blankTab())
+    if (id === this.tab) this.useTabs(rest, rest[Math.min(i, rest.length - 1)]!.id)
+    else this.tabs = rest
+  }
+  renameTab(id: string, name: string) { this.tabs = this.tabs.map((t) => (t.id === id ? { ...t, name } : t)) }
+  reorderTab(id: string, onto: string) {
+    const list = [...this.tabs], from = list.findIndex((t) => t.id === id), to = list.findIndex((t) => t.id === onto)
+    if (from < 0 || to < 0) return
+    list.splice(to, 0, ...list.splice(from, 1))
+    this.tabs = list
+  }
+  /** Moves a pane, or shows something else, in another tab. Without a tab, it gets a new one. */
+  sendTo(id: string | null, what: number | Cell) {
+    if (typeof what === 'number' && id === this.tab) return
+    const cell = typeof what === 'number' ? $state.snapshot(this.cells[what]) : what
+    if (!cell) return
+    if (typeof what === 'number') this.closePane(what)
+    if (id) this.goTab(id); else this.addTab()
+    this.beside(cell)
+  }
+  /** Another tab that has this session on screen. */
+  tabOf = (id: string) => (this.slotOf(id) >= 0 ? undefined : this.tabs.find((t) => t.id !== this.tab && slotsOf(t.tree).some((i) => { const c = t.cells[i]; return c?.kind === 'session' && c.id === id })))
 
   // Layout
   /** The slot on screen that holds this, or -1. */
@@ -267,6 +328,8 @@ class Store {
   openWorkspace(name: string) {
     const w = $state.snapshot(prefs.workspaces).find((x) => x.name === name)
     if (!w) return
+    // A tab in use keeps what it shows.
+    if (this.shown.some((c) => c)) this.addTab(name); else this.renameTab(this.tab, name)
     this.start = null
     this.peek = null
     this.tree = w.tree
@@ -283,6 +346,8 @@ class Store {
     // On the start screen, one chosen session opens on its own.
     if (this.start) return this.openMany([id], false)
     this.switcher = null
+    const other = this.tabOf(id)
+    if (other) this.goTab(other.id)
     const cell = session(id)
     if (mode === 'split') this.beside(cell)
     else {
@@ -344,6 +409,8 @@ class Store {
     this.dropToast(n.id)
     this.log = false
     if (n.session) {
+      const other = this.tabOf(n.session)
+      if (other) { this.show(n.session); return }
       const i = this.slotOf(n.session)
       if (i >= 0) this.at = i
       if (this.slots.length === 1 && i >= 0) this.markRead(n.session)

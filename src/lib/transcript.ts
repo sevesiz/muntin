@@ -9,12 +9,15 @@ type Json = Record<string, any>
 
 /** A class instance, so Svelte leaves long conversations unproxied. Never changed after creation. */
 export class LiveTurn implements Turn {
-  id: string; role: Turn['role']; blocks: Block[]; images?: string[]
-  constructor(t: Turn) { this.id = t.id; this.role = t.role; this.blocks = t.blocks; this.images = t.images }
+  id: string; role: Turn['role']; blocks: Block[]; images?: string[]; at?: number; end?: number; compact?: boolean
+  constructor(t: Turn) { this.id = t.id; this.role = t.role; this.blocks = t.blocks; this.images = t.images; this.at = t.at; this.end = t.end; this.compact = t.compact }
 }
 
 export const terminalTools = ['AskUserQuestion', 'ExitPlanMode']
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+const time = (r: Json) => Date.parse(r.timestamp ?? '') || undefined
+/** Only a session page on claude.ai is ever opened from a transcript. */
+const address = (url: unknown) => (typeof url === 'string' && /^https:\/\/claude\.ai\/code\/session_\w+$/.test(url) ? url : '')
 const firstLine = (s: string) => s.trim().split('\n')[0] ?? ''
 const lines = (s: string) => (s ? s.replace(/\n$/, '').split('\n') : [])
 
@@ -75,6 +78,8 @@ export class Transcript {
   /** The tool that waits for a choice only the terminal shows, if any. */
   question = ''
   stopped = false
+  /** The session's address on claude.ai while Remote Control is on. */
+  remote = ''
   private seen = 0
   private bad = 0
   private parent = new Map<string, string>()
@@ -105,7 +110,8 @@ export class Transcript {
   private put(i: number, t: Turn) { this.turns[i] = new LiveTurn(t) }
   private push(role: Turn['role'], blocks: Block[], r: Json, images?: string[]) {
     const id = String(r.uuid ?? `${role}-${this.turns.length}-${this.seen}`)
-    this.turns.push(new LiveTurn({ id, role, blocks, images }))
+    const at = time(r)
+    this.turns.push(new LiveTurn({ id, role, blocks, images, at, end: at, compact: r.subtype === 'compact_boundary' }))
     if (r.uuid) this.home.set(r.uuid, id)
   }
 
@@ -131,6 +137,8 @@ export class Transcript {
       this.user(a.prompt, r, a.origin?.kind ?? (a.commandMode === 'task-notification' ? a.commandMode : undefined))
       return
     }
+    if (r.type === 'bridge-session') { this.remote = r.bridgeSessionId ? this.remote || address(`https://claude.ai/code/${String(r.bridgeSessionId).replace(/^cse_/, 'session_')}`) : ''; return }
+    if (r.subtype === 'bridge_status') { this.remote = address(r.url); return }
     if (r.type === 'system') { if (r.subtype === 'compact_boundary') this.push('note', [{ t: 'p', text: 'Earlier messages were summarized to free up context' }], r); return }
     if (r.type !== 'user' && r.type !== 'assistant') return
     this.seen++
@@ -151,7 +159,7 @@ export class Transcript {
       else if (p) note = p.note
     }
     if (note.startsWith('You stopped')) this.stopped = true
-    if (origin && origin !== 'human' && blocks.length) { note ||= 'Message from another session'; blocks.length = 0 }
+    if (origin && origin !== 'human' && blocks.length) { note ||= origin === 'auto-continuation' ? 'Claude Code continued by itself' : origin === 'task-notification' ? 'A background task finished' : 'Message from another session'; blocks.length = 0 }
     if (blocks.length || images.length) {
       this.rewind(r)
       this.stopped = false
@@ -174,7 +182,7 @@ export class Transcript {
       const n = lines(output).length
       now = was.name === 'Write' && !b.is_error ? was : { ...was, result: b.is_error ? 'Failed' : n > 1 ? `${n} lines` : n ? 'Done' : 'No output', output: output || undefined }
     } else if (was.t === 'diff' && b.is_error) now = { ...was, failed: clip(output, 400) }
-    this.put(i, { ...turn, blocks: turn.blocks.with(tool.at, now) })
+    this.put(i, { ...turn, blocks: turn.blocks.with(tool.at, now), end: time(r) ?? turn.end })
   }
 
   private assistant(r: Json) {
@@ -191,7 +199,7 @@ export class Transcript {
         if (terminalTools.includes(b.name)) this.question = b.name
         if (['Edit', 'Write', 'NotebookEdit'].includes(b.name)) this.files.add(shortPath(String(b.input?.file_path ?? b.input?.notebook_path ?? ''), this.folder))
       } else block = unknown(b)
-      this.put(this.turns.length - 1, { ...last, blocks: [...last.blocks, block] })
+      this.put(this.turns.length - 1, { ...last, blocks: [...last.blocks, block], end: time(r) ?? last.end })
       last = this.turns.at(-1)!
     }
     if (last && r.uuid) this.home.set(r.uuid, last.id)

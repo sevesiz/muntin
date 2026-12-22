@@ -16,17 +16,23 @@ A muntin is one of the bars that divide a window into panes.
 **Keep track of the work**
 
 - **Pick up where you left off.** When Muntin opens, tick the sessions to load, or start a new one in this folder or another.
+- **Conversations you can scan.** Each question stands apart from its answer, and earlier ones fold to a line with what came of them. The commands and edits behind an answer are one click away.
+- **Nothing disappears after a summary.** When Claude Code compacts a conversation, the terminal can stop showing what came before. Muntin still shows all of it: keep scrolling up.
 - **All sessions in one list** (`Ctrl+K`), from every folder. Tick several to open them together, pin the ones you return to, or search inside conversations.
+- **Tabs along the top** (`Ctrl+T`), each with its own layout, to keep related sessions together. Drag a pane onto a tab to move it there.
 - **Agents beside their session**, as small live chats. Click one to read its whole conversation.
 - **Current work at a glance.** Panes you aren't using show the last thing Claude said it was doing, with its latest steps below.
 - **A side bar like an editor's.** Its first tab lists what is open: drag to reorder, change what a pane shows, or bring in a session that's running off screen. The other tabs are dashboards.
 - **Dashboards in the side bar or as panes:** all sessions sorted by who needs you, agents, to-dos you can hand to a new session, token history, limits, changed files, memory use, and your own commands.
 - **Permission requests as buttons**, with a log, pop-ups and a badge on each pane.
 
+![Earlier questions folded to a line, one opened with its answer and changed file](docs/talk.png)
+
 **Steer it without typing commands**
 
 - **Right-click a session** to choose its model, effort and permission mode. The choice is for that session only and leaves your defaults alone. Compact, rewind, branch, review and other commands are there too.
 - **Set Claude Code's defaults** in Settings, for every folder or just one: model, effort, permissions, reply language and more.
+- **Remote Control.** Turn it on from a session's menu to continue on your phone, and see which sessions have it on.
 - **Ask several models** the same thing and read the answers side by side.
 - **Start a session in its own Git worktree**, so sessions don't edit the same files.
 - **Verify in a new session.** Send part of a reply to a fresh session that has none of the context, then send its finding back.

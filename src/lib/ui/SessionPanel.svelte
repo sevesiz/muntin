@@ -50,6 +50,7 @@
       <small>{s.restart ? 'Applies when the current work finishes.' : 'Only for this session, from your next message.'}{#if s.model} Now using {s.model}{s.effort ? `, ${s.effort} effort` : ''}.{/if}{#if own.model === 'haiku' && own.mode === 'plan'} {haikuPlans}{/if}</small>
       <div class="row ctx"><span>Context</span><div class="track" role="meter" aria-label="Context used" aria-valuenow={s.context} aria-valuemin="0" aria-valuemax="100"><i class={{ high: s.context >= 80 }} style:width="{s.context}%"></i></div><em>{s.context}%</em>
         <button class="btn" disabled={!!why} title="Summarize the conversation to free up context" onclick={() => run('/compact')}>Compact</button><button class="btn" disabled={!!why} title="Start with an empty context. This conversation stays in the list." onclick={() => run('/clear')}>Clear</button></div>
+      <div class="row"><span>Remote</span>{#if s.remote && s.awake}<p>On. Continue on your phone or at claude.ai.</p><button class="btn" onclick={() => { store.driver?.link(s.remote!); store.panel = null }}>Open</button><button class="btn" disabled={!!why} title="Opens Claude Code’s own panel in the terminal" onclick={() => run('/remote-control')}>QR code or turn off</button>{:else}<p>Continue this session on your phone.</p><button class="btn" disabled={!!why} title="/remote-control" onclick={() => run('/remote-control')}>Turn on</button>{/if}</div>
       <div class="cmds">{#each commands as [command, label, needs] (command)}<button disabled={!!why} title={command} onclick={() => { if (needs) { ask = { command, label: needs }; text = '' } else run(command) }}>{label}</button>{/each}</div>
       {#if why}<small>{why}</small>{/if}
     </div>
@@ -57,6 +58,7 @@
 {/if}
 
 <style>
+  .row p { flex: 1; margin: 0; color: var(--dim); }
   .back { position: fixed; inset: 0; z-index: 30; }
   .box { position: fixed; width: min(510px, calc(100vw - 16px)); max-height: calc(100vh - 16px); padding: 14px 16px; display: grid; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 50px rgb(0 0 0 / .28); font-size: 14px; outline: 0; }
   .head { display: flex; gap: 12px; align-items: baseline; } .head b { flex: 1; font-size: 15px; font-weight: 680; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

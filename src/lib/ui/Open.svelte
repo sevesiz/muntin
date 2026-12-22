@@ -41,8 +41,9 @@
 </script>
 
 {#snippet other(s: Session)}
+  {const elsewhere = $derived(store.tabOf(s.id))}
   <div class="row" role="group" aria-label={s.title} draggable="true" ondragstart={(e) => e.dataTransfer?.setData('application/x-cell', JSON.stringify({ kind: 'session', id: s.id }))} oncontextmenu={(e) => store.openPanel(e, s.id)}>
-    <button class="main" title="Open in a new pane" onclick={() => store.show(s.id)}><b>{s.title}</b><small>{base(s.folder)}, {s.when}</small></button>
+    <button class="main" title={elsewhere ? 'Go to its tab' : 'Open in a new pane'} onclick={() => store.show(s.id)}><b>{s.title}</b><small>{base(s.folder)}, {elsewhere ? `in “${store.tabTitle(elsewhere)}”` : s.when}</small></button>
     <Status {s} />
     <span class="acts">
       <button class="icon" aria-label="Show {s.title} in the current pane" title="Show in the current pane" onclick={() => store.show(s.id, 'replace')}><Icon name="swap" /></button>

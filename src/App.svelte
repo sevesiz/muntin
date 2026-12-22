@@ -38,7 +38,10 @@
       else store.start = null
     }
     if (!e.ctrlKey || e.altKey) return
-    if (e.key === 'k') { e.preventDefault(); store.switcher = 'replace' }
+    const inTerminal = (e.target as Element).closest?.('.xterm')
+    if (e.key === 'Tab') { e.preventDefault(); store.stepTab(e.shiftKey ? -1 : 1) }
+    else if (e.key === 't' && !inTerminal) { e.preventDefault(); store.addTab() }
+    else if (e.key === 'k') { e.preventDefault(); store.switcher = 'replace' }
     else if (e.key === '\\') { e.preventDefault(); store.switcher = 'split' }
     else if (e.key === ',') { e.preventDefault(); store.settings = '' }
     else if (e.key === '`') { e.preventDefault(); store.toggleTerminal() }

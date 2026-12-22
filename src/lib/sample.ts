@@ -1,11 +1,21 @@
 import type { Session } from './types'
 
+const ago = (min: number) => Date.now() - min * 60_000
 export const sample = (): Session[] => [
   {
     id: 'auth', context: 46, awake: true, mb: 284, files: ['src/auth/refresh.ts'], title: 'Fix token refresh race', folder: '~/dev/atlas-api', when: 'now', status: 'waiting',
     turns: [
-      { id: 'a1', role: 'user', blocks: [{ t: 'p', text: 'Users get logged out when two requests hit an expired token at the same time. Find out why and fix it.' }] },
-      { id: 'a2', role: 'claude', blocks: [
+      { id: 'a01', role: 'user', at: ago(96), blocks: [{ t: 'p', text: 'How does sign-in work in this project?' }] },
+      { id: 'a02', role: 'claude', at: ago(96), end: ago(95), blocks: [
+        { t: 'tool', name: 'Read', arg: 'src/auth/session.ts', result: '131 lines' }, { t: 'tool', name: 'Read', arg: 'src/http/client.ts', result: '88 lines' },
+        { t: 'p', text: 'A short access token goes with every request, and a refresh token replaces it when it expires.' } ] },
+      { id: 'a03', role: 'user', at: ago(71), blocks: [{ t: 'p', text: 'Add a log line whenever a token is refreshed.' }] },
+      { id: 'a04', role: 'claude', at: ago(71), end: ago(69), blocks: [
+        { t: 'diff', file: 'src/auth/session.ts', lines: [[' ', '  await store.save(token)'], ['+', "  log.info('token refreshed', { session: id })"]] }, { t: 'tool', name: 'Bash', arg: 'npm run lint', result: 'Done' },
+        { t: 'p', text: 'Every refresh is logged now, with the session but without the token.' } ] },
+      { id: 'a05', role: 'note', compact: true, blocks: [] },
+      { id: 'a1', role: 'user', at: ago(9), blocks: [{ t: 'p', text: 'Users get logged out when two requests hit an expired token at the same time. Find out why and fix it.' }] },
+      { id: 'a2', role: 'claude', at: ago(9), end: ago(4), blocks: [
         { t: 'tool', name: 'Search', arg: 'refreshToken', result: '6 matches in 3 files', output: 'src/auth/refresh.ts\nsrc/auth/session.ts\nsrc/http/client.ts' },
         { t: 'tool', name: 'Read', arg: 'src/auth/refresh.ts', result: '48 lines' },
         { t: 'p', text: 'Both requests call `refresh()` with the same refresh token. The server rotates it on first use, so the second call sends a token that is already spent. That returns a 401, and the client signs the user out.' },
@@ -21,8 +31,8 @@ export const sample = (): Session[] => [
         { t: 'table', head: ['Case', 'Before', 'After'], rows: [
           ['One request', '1 refresh', '1 refresh'], ['Two at once', '2 refreshes, 401', '1 refresh'], ['Refresh fails', 'Signed out', 'Signed out'] ] },
         { t: 'p', text: '**Concurrent requests now share one refresh**, and the lock clears whether it succeeds or fails.' } ] },
-      { id: 'a3', role: 'user', blocks: [{ t: 'p', text: 'Run the auth tests.' }] },
-      { id: 'a4', role: 'claude', blocks: [
+      { id: 'a3', role: 'user', at: ago(1), blocks: [{ t: 'p', text: 'Run the auth tests.' }] },
+      { id: 'a4', role: 'claude', at: ago(1), end: ago(1), blocks: [
         { t: 'p', text: 'I need your approval to run the test suite.' },
         { t: 'ask', command: 'npm test -- src/auth', reason: 'Runs the auth tests in ~/dev/atlas-api' } ] } ],
   },
@@ -39,7 +49,7 @@ export const sample = (): Session[] => [
         { t: 'code', lang: 'ts', text: 'const inflight = new Map<string, Promise<Token>>()' } ] } ],
   },
   {
-    id: 'docs', context: 31, awake: true, mb: 262, files: ['docs/install.md'], title: 'Rewrite the install guide', folder: '~/dev/handbook', when: '12 min', status: 'running',
+    id: 'docs', remote: 'https://claude.ai/code/session_sample', context: 31, awake: true, mb: 262, files: ['docs/install.md'], title: 'Rewrite the install guide', folder: '~/dev/handbook', when: '12 min', status: 'running',
     turns: [
       { id: 'd1', role: 'user', blocks: [{ t: 'p', text: 'The Windows install steps are out of date. Rewrite them and keep it short.' }] },
       { id: 'd2', role: 'claude', blocks: [

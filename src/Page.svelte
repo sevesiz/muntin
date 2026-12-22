@@ -13,6 +13,7 @@
   import SessionMenu from './lib/ui/SessionMenu.svelte'
   import Side from './lib/ui/Side.svelte'
   import Start from './lib/ui/Start.svelte'
+  import Tabs from './lib/ui/Tabs.svelte'
   import Toasts from './lib/ui/Toasts.svelte'
   import Verify from './lib/ui/Verify.svelte'
   import WindowButtons from './lib/ui/WindowButtons.svelte'
@@ -41,6 +42,7 @@
   <WindowButtons />
 </header>
 <Setup />
+{#if !store.start && (prefs.tabs === 'always' || store.tabs.length > 1)}<Tabs />{/if}
 
 <div class="work">
 {#if rail}<Side />{/if}

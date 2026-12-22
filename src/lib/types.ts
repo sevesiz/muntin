@@ -8,7 +8,11 @@ export type Block =
   | { t: 'ask'; command: string; reason: string; answer?: 'once' | 'always' | 'denied'; noAlways?: boolean }
   | { t: 'unknown'; kind: string; text: string }
 
-export type Turn = { id: string; role: 'user' | 'claude' | 'note'; blocks: Block[]; images?: string[] }
+export type Turn = { id: string; role: 'user' | 'claude' | 'note'; blocks: Block[]; images?: string[]
+  /** When it was written, and when the last part of it was. */
+  at?: number; end?: number
+  /** Marks where Claude Code summarized the conversation. */
+  compact?: boolean }
 export type Status = 'running' | 'waiting' | 'idle'
 export type Ask = { request: string; blocks: Block[]; rules?: unknown }
 export type Session = {
@@ -56,6 +60,8 @@ export type Session = {
   /** The last message failed because Claude Code is signed out. */
   signedOut?: boolean
   unreadable?: boolean
+  /** Its address on claude.ai while Remote Control is on. */
+  remote?: string
   /** The transcript has been read at least once. */
   loaded?: boolean
   /** Earlier messages exist that aren't loaded. */
@@ -78,7 +84,7 @@ export type Driver = {
   install(): void
   terminal(id: string): void
   copy(id: string): void
-  earlier(id: string): void
+  earlier(id: string): Promise<void>
   /** `beside` keeps what is open and splits. */
   create(folder: string, beside?: boolean, options?: Options): string
   /** Runs one of Claude Code's slash commands in the session. */

@@ -8,7 +8,7 @@
   import Icon from './Icon.svelte'
   import Status from './Status.svelte'
   let text = $state('')
-  const folder = $derived(store.current?.folder ?? prefs.todos.at(-1)?.folder)
+  const folder = $derived(store.current?.folder ?? prefs.todos.at(-1)?.folder ?? store.sessions[0]?.folder)
   const folders = $derived([...new Set(prefs.todos.map((t) => t.folder))].sort((a, b) => Number(b === folder) - Number(a === folder)))
   function add(e: SubmitEvent) {
     e.preventDefault()

@@ -295,11 +295,12 @@ pub fn read_transcript(path: String, from: Option<u64>, tail: u64) -> Result<Chu
 fn slim(mut v: Value, agent: bool) -> Option<Value> {
     let kind = v["type"].as_str()?.to_owned();
     if v["isSidechain"] == true && !agent { return None }
+    if kind == "bridge-session" { return Some(json!({ "type": kind, "bridgeSessionId": v["bridgeSessionId"] })) }
     let queued = kind == "attachment" && v["attachment"]["type"] == "queued_command";
-    let wanted = matches!(kind.as_str(), "user" | "assistant" | "ai-title" | "custom-title") || queued || v["subtype"] == "compact_boundary";
+    let wanted = matches!(kind.as_str(), "user" | "assistant" | "ai-title" | "custom-title") || queued || matches!(v["subtype"].as_str(), Some("compact_boundary" | "bridge_status"));
     if !wanted { return v.get("uuid").is_some().then(|| json!({ "type": "link", "uuid": v["uuid"], "parentUuid": v["parentUuid"] })) }
     let mut keep = Map::new();
-    for k in ["type", "subtype", "uuid", "parentUuid", "timestamp", "isMeta", "isCompactSummary", "isApiErrorMessage", "origin", "aiTitle", "customTitle", "attachment", "message"] {
+    for k in ["type", "subtype", "uuid", "parentUuid", "timestamp", "isMeta", "isCompactSummary", "isApiErrorMessage", "origin", "aiTitle", "customTitle", "attachment", "message", "url"] {
         if let Some(x) = v.get_mut(k) { keep.insert(k.into(), x.take()); }
     }
     if let Some(m) = keep.get_mut("message") {

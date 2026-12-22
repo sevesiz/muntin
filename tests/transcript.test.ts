@@ -61,3 +61,9 @@ test('a prompt stopped before any reply can be taken back', () => {
 test('a chosen name stays when Claude suggests another', () => {
   assert.equal(feed({ type: 'ai-title', aiTitle: 'A' }, { type: 'custom-title', customTitle: 'Mine' }, { type: 'ai-title', aiTitle: 'B' }).title, 'Mine')
 })
+test('Remote Control is on until its row is empty, and only claude.ai addresses count', () => {
+  const t = new Transcript('x')
+  t.feed([{ type: 'bridge-session', bridgeSessionId: 'cse_01Ab' }]); assert.equal(t.remote, 'https://claude.ai/code/session_01Ab')
+  t.feed([{ type: 'bridge-session', bridgeSessionId: '' }]); assert.equal(t.remote, '')
+  t.feed([{ type: 'system', subtype: 'bridge_status', url: 'https://example.com/code/session_1' }]); assert.equal(t.remote, '')
+})

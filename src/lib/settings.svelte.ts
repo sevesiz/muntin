@@ -20,6 +20,9 @@ const defaults = {
   rail: 'left' as 'left' | 'right' | 'off',
   side: 'open' as SideTab | '',
   sideWidth: 270,
+  /** Earlier questions are folded to a line, or all of them are open. */
+  fold: 'earlier' as 'earlier' | 'none',
+  tabs: 'always' as 'always' | 'several',
   agentSide: 'right' as 'right' | 'left' | 'off',
   options: {} as Record<string, Options>,
   todos: [] as Todo[],
@@ -61,6 +64,7 @@ export const claudeSettings: ClaudeSetting[] = [
   { key: 'language', label: 'Reply language', note: 'Such as Korean. Leave it empty for Claude Code’s default.' },
   { key: 'outputStyle', label: 'Output style', slash: '/output-style', note: 'How Claude writes its replies.', choices: [[null, 'Default'], ['Proactive', 'Proactive'], ['Concise', 'Concise'], ['Explanatory', 'Explanatory'], ['Learning', 'Learning']] },
   { key: 'autoMemoryEnabled', label: 'Auto memory', slash: '/memory', note: 'Lets Claude save notes for later sessions.', choices: [[null, 'Default (on)'], [true, 'On'], [false, 'Off']] },
+  { key: 'remoteControlAtStartup', label: 'Remote Control', note: 'Connects every new session, so you can continue it on your phone or at claude.ai/code.', choices: [[null, 'Default'], [true, 'On'], [false, 'Off']] },
   { key: 'attribution', label: 'Credit Claude in Git', note: 'The lines that Claude Code adds to commits and pull requests.', choices: [[null, 'Default (on)'], [{ commit: '', pr: '', sessionUrl: false }, 'Leave out']] },
   { key: 'cleanupPeriodDays', label: 'Keep conversations', note: 'Claude Code deletes conversations that you haven’t used for longer than this. They can’t be brought back.', choices: [[null, 'Default (30 days)'], [90, '90 days'], [365, '1 year'], [3650, '10 years']] },
 ]
@@ -74,6 +78,7 @@ export const slashCommands: { name: string; does: string; run: SlashAction }[] =
   { name: '/compact', does: 'Summarize to free up context', run: { type: true } },
   { name: '/clear', does: 'Start with an empty context', run: { type: true } },
   { name: '/rewind', does: 'Go back to an earlier point', run: { type: true } },
+  { name: '/remote-control', does: 'Continue this session on your phone', run: { type: true } },
   { name: '/muntin:split', does: 'Divide a task into parallel sessions', run: { type: true } },
   { name: '/muntin:handoff', does: 'Continue in a fresh session with a brief', run: { type: true } },
   { name: '/muntin:tour', does: 'Walk through the changes step by step', run: { type: true } },

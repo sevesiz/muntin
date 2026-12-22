@@ -10,7 +10,7 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { prefs, savePrefs } from './settings.svelte'
 import { unsaved } from './files.svelte'
 import { grid, SLOTS, validTree } from './layout'
-import { about, layouts, store, type LayoutName } from './store.svelte'
+import { about, store, type WorkTab } from './store.svelte'
 import { createTerminal, dropTerminal } from './terminals'
 import { runTool } from './tools'
 import { terminalTools, toolBlock, Transcript } from './transcript'
@@ -105,6 +105,7 @@ async function read(s: Session) {
     r.t.feed(c.rows, c.bad)
     s.turns = [...r.t.turns]
     s.files = [...r.t.files].filter(Boolean)
+    s.remote = r.t.remote || undefined
     s.unreadable = r.t.unreadable
     if (r.t.title && !s.source) s.title = r.t.title
     // Every prompt in a session that Muntin created was sent from here, even on the first read.
@@ -122,7 +123,9 @@ async function read(s: Session) {
   } finally { busy.delete(s.id) }
   // The end of a long session can be nothing but tool output. Go back until there is a message to show.
   const r = readers.get(s.id)
-  if (r && s.more && r.tail < FIRST * 64 && !s.turns.some((t) => t.role === 'user')) await earlier(s)
+  // A few questions more, since the earlier ones are folded to a line each.
+  const asked = s.turns.filter((t) => t.role === 'user').length
+  if (r && s.more && (asked < 1 ? r.tail < FIRST * 64 : asked < 6 && r.tail < FIRST * 4)) await earlier(s)
   else if (r) s.loaded = true
 }
 async function earlier(s: Session) {
@@ -137,6 +140,7 @@ async function earlier(s: Session) {
     readers.set(s.id, { t, end: c.end, tail, prompts: t.prompts })
     s.turns = [...t.turns]
     s.files = [...t.files].filter(Boolean)
+    s.remote = t.remote || undefined
     s.more = c.start > 0
   } finally { busy.delete(s.id) }
 }
@@ -299,7 +303,7 @@ const driver: Driver = {
     forks.set(c.id, id)
     void start(store.get(c.id)!, { copyOf: id })
   },
-  earlier(id) { const s = store.get(id); if (s) void earlier(s).catch((e) => fail(id, e)) },
+  async earlier(id) { const s = store.get(id); if (s) await earlier(s).catch((e) => fail(id, e)) },
   create(folder, beside, options?: Options) {
     const id = blankIn(folder)
     if (options) { prefs.options[id] = options; savePrefs() }
@@ -321,6 +325,7 @@ const forks = new Map<string, string>()
 function replace(from: string, to: string) {
   const swap = (c: Cell | null): Cell | null => (c?.kind === 'session' && c.id === from ? { kind: 'session', id: to } : c)
   store.cells = store.cells.map(swap)
+  store.tabs = store.tabs.map((t) => ({ ...t, cells: t.cells.map(swap) }))
   if (store.peek) store.peek = { ...store.peek, cell: swap(store.peek.cell)! }
   store.raw[to] = store.raw[from] ?? false
   store.raw[from] = false
@@ -450,10 +455,14 @@ const PLACE = 'muntin.window'
 function restore() {
   try {
     const p = JSON.parse(localStorage.getItem(PLACE) ?? '{}')
-    if (validTree(p.tree)) store.tree = p.tree
-    else if (p.layout in layouts) store.tree = layouts[p.layout as LayoutName].tree
-    store.at = store.slots[0]!
-    if (Array.isArray(p.cells)) store.cells = Array.from({ length: SLOTS }, (_, i) => { const c = p.cells[i] as Cell | null; return c && (c.kind !== 'session' || store.get(c.id)) ? c : null })
+    // Before there were tabs, the one layout was saved by itself.
+    const tabs = (Array.isArray(p.tabs) ? p.tabs : [p]).flatMap((t: Partial<WorkTab>) => (validTree(t?.tree) ? [{
+      id: typeof t.id === 'string' ? t.id : crypto.randomUUID(), name: typeof t.name === 'string' ? t.name : '', tree: t.tree, at: Number(t.at) || 0,
+      cells: Array.from({ length: SLOTS }, (_, i) => { const c = t.cells?.[i]; return c && (c.kind !== 'session' || store.get(c.id)) ? c : null }),
+    }] : []))
+    const start = store.start
+    if (tabs.length) store.useTabs(tabs, p.tab)
+    store.start = start
     for (const [id, d] of Object.entries(p.drafts ?? {})) if (typeof d === 'string') store.drafts[id] = d
   } catch { /* Start empty. */ }
 }
@@ -524,8 +533,8 @@ export async function connect() {
   })
   $effect.root(() => {
     $effect(() => {
-      const cells = store.cells.map((c) => (c?.kind === 'session' && store.get(c.id)?.fresh ? null : c))
-      localStorage.setItem(PLACE, JSON.stringify({ tree: store.tree, cells, drafts: Object.fromEntries(Object.entries(store.drafts).filter(([, d]) => d)) }))
+      const tabs = store.allTabs().map((t) => ({ ...t, cells: t.cells.map((c) => (c?.kind === 'session' && store.get(c.id)?.fresh ? null : c)) }))
+      localStorage.setItem(PLACE, JSON.stringify({ tabs, tab: store.tab, drafts: Object.fromEntries(Object.entries(store.drafts).filter(([, d]) => d)) }))
     })
   })
   const every = (ms: number, job: () => Promise<unknown>) => { const run = () => void job().catch(console.error).finally(() => setTimeout(run, ms)); run() }
