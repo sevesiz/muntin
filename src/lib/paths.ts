@@ -5,10 +5,26 @@ const LINE = /(?::(\d+)(?:[-:]\d+)?|#L(\d+)(?:-L?\d+)?)$/
 /** A drive, ~ or dots, then folders, then a name with an ending. */
 const FILE = /(?:[A-Za-z]:[\\/]|~[\\/]|(?:\.{1,2}[\\/])+)?(?:[\p{L}\p{N}_@+.()[\]-]+[\\/])*[\p{L}\p{N}_@+-][\p{L}\p{N}_@+.-]*\.[A-Za-z][A-Za-z0-9]{0,9}(?![A-Za-z0-9])(?::\d+(?:[-:]\d+)?|#L\d+(?:-L?\d+)?)?/gu
 
+/** A full path, or something that ends in a slash. */
+const isFolder = (t: string) => t.length <= 300 && !/^[\\/]{2}|^\/|[\n<>"|?*]|:\/\//.test(t) && !/:/.test(t.replace(/^[A-Za-z]:(?=[\\/])/, '')) && (/^(?:[A-Za-z]:|~)[\\/][^\\/]/.test(t) || /[\p{L}\p{N}_)\]-][\\/]$/u.test(t))
+
+const FULL = '(?:[A-Za-z]:[\\\\/]|~[\\\\/]|/[c-h]/)'
+/** In quotes, alone on a line, or up to the next space. */
+const PLACES = new RegExp(`(["'\`])(${FULL}[^"'\`\\n<>|*?]{1,260})\\1|^[ \\t]*(${FULL}[^"'\`\\n<>|*?:]{1,260})$|(?<![\\w/\\\\.:~])(${FULL}[^\\s"'\`<>|*?;,()]{1,260})`, 'gm')
+/** Full paths in commands, their output and messages. Whether they exist is looked up later. */
+export function places(text: string): string[] {
+  const out = new Set<string>()
+  for (const m of text.replaceAll('\\\\', '\\').matchAll(PLACES)) out.add(tidy(m[2] ?? m[3] ?? m[4]!))
+  return [...out]
+}
+/** The way Git Bash writes a drive becomes the usual one. */
+const tidy = (p: string) => p.trim().replace(/[.:]+$/, '').replace(LINE, '').replace(/^\/([c-h])\//, (_, d) => `${d.toUpperCase()}:/`)
+
 /** The whole text is one name. Spaces are fine then. */
 export function named(text: string): Named | undefined {
   const all = text.trim(), at = all.match(LINE), name = at ? all.slice(0, -at[0].length) : all
   // Two slashes at the start lead to another computer, which must not be asked.
+  if (isFolder(name)) return { name }
   if (name.length > 300 || /^[\\/]{2}|[\n<>"|?*]|:\/\//.test(name) || !/[^\\/]\.[A-Za-z][A-Za-z0-9]{0,9}$/.test(name) || /:/.test(name.replace(/^[A-Za-z]:(?=[\\/])/, ''))) return
   return { name, line: at ? Number(at[1] ?? at[2]) : undefined }
 }

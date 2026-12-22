@@ -132,6 +132,7 @@ async function read(s: Session) {
     // Its id is in use from now on, so Claude Code must be told to resume it.
     if (s.fresh && s.path && s.turns.length) s.fresh = false
     s.files = [...r.t.files].filter(Boolean)
+    been(s, r.t)
     s.remote = r.t.remote || undefined
     s.waiting = r.t.queue.filter((q) => !q.startsWith('<')).length
     s.unreadable = r.t.unreadable
@@ -168,6 +169,7 @@ async function earlier(s: Session) {
     s.turns = [...t.turns]
     arrive(s, t)
     s.files = [...t.files].filter(Boolean)
+    been(s, t)
     s.remote = t.remote || undefined
     s.more = c.start > 0
   } finally { busy.delete(s.id) }
@@ -314,6 +316,10 @@ function restart(s: Session) {
 
 /** What a session set to happen later is lost with its process. */
 const later = (s: Session) => s.turns.some((t) => t.blocks.some((b) => b.t === 'tool' && /^(CronCreate|ScheduleWakeup|Monitor)$/.test(b.name)))
+function been(s: Session, t: Transcript) {
+  const now = [...t.places].reverse()
+  if (now.length !== s.places?.length || now[0] !== s.places[0]) s.places = now
+}
 function sleepers(): Session[] {
   // A manager that sleeps can't be told what came of its work.
   const waits = prefs.work.some((w) => w.state === 'working' || w.state === 'needs')

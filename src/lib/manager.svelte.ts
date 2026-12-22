@@ -1,5 +1,6 @@
 /** The manager session: one conversation that passes work on to the others and says what came of it. */
 import { gist } from './activity'
+import { call } from './files.svelte'
 import { findMoved, isFolder, moveFolder } from './folders.svelte'
 import { compose, notSaid, report, tail, userSaid, type Work } from './manager'
 import { prefs, savePrefs } from './settings.svelte'
@@ -74,9 +75,11 @@ export async function runManagerTool(m: Session, name: string, args: Record<stri
   switch (name) {
     case 'find_sessions': {
       const q = str(args.query, 200).toLowerCase().split(/\s+/).filter(Boolean), limit = Math.min(60, Number(args.limit) || 20)
-      const all = store.sessions.filter((s) => s.id !== m.id && (!s.fresh || s.awake) && q.every((w) => `${s.title} ${s.folder}`.toLowerCase().includes(w)))
+      // What was said and which files came up tell more than a title.
+      const inside = new Map(q.length ? (await call('search_sessions', { query: str(args.query, 200) }).catch(() => [])).map((h) => [h.id, h.text]) : [])
+      const all = store.sessions.filter((s) => s.id !== m.id && (!s.fresh || s.awake) && (!q.length || inside.has(s.id) || q.every((w) => `${s.title} ${s.folder} ${s.files.join(' ')} ${s.places?.join(' ') ?? ''}`.toLowerCase().includes(w))))
       const work = prefs.work.slice(-15).map((w) => `- “${w.title}” | id ${w.session} | ${w.state === 'needs' ? 'waits for the user' : w.state} | asked ${w.own ? 'there by the user' : 'through the manager'}: ${w.words}`)
-      return [all.length ? all.slice(0, limit).map(line).join('\n') + (all.length > limit ? `\n${all.length - limit} more. Search with query.` : '') : 'No session matches.', work.length && `What sessions were last asked to do, the newest last:\n${work.join('\n')}`].filter(Boolean).join('\n\n')
+      return [all.length ? all.slice(0, limit).map((s) => line(s) + (inside.get(s.id) ? ` | says: ${inside.get(s.id)!.replaceAll(/\s+/g, ' ').slice(0, 160)}` : '')).join('\n') + (all.length > limit ? `\n${all.length - limit} more. Search with query.` : '') : 'No session matches.', work.length && `What sessions were last asked to do, the newest last:\n${work.join('\n')}`].filter(Boolean).join('\n\n')
     }
     case 'read_session': {
       const s = target()

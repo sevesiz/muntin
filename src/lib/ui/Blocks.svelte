@@ -8,6 +8,8 @@
   import Question from './Question.svelte'
 
   let { blocks, session, folder = store.get(session)?.folder, note }: { blocks: Block[]; session: string; folder?: string; note?: string } = $props()
+  /** Its own files first, then every other place that came up. */
+  const seen = $derived.by(() => { const s = store.get(session); return [...(s?.files ?? []), ...(s?.places ?? [])] })
   const codex = $derived(!!store.get(session)?.agent)
   const count = (b: Extract<Block, { t: 'diff' }>, k: string) => b.lines.filter((l) => l[0] === k).length
 </script>
@@ -16,7 +18,7 @@
 
 {#each blocks as b}
   {#if b.t === 'p' || b.t === 'list' || b.t === 'table' || b.t === 'code'}
-    <Markdown text={source(b)} {folder} seen={store.get(session)?.files} />
+    <Markdown text={source(b)} {folder} seen={seen} />
   {:else if b.t === 'diff'}
     <figure>
       <figcaption>{#if folder}<button class="file" title="Edit this file" onclick={() => store.openFile(folder, b.file)}>{b.file}</button>{:else}<span class="file">{b.file}</span>{/if}{#if note}<span>{note}</span>{/if}<span class="n"><i class="add">+{count(b, '+')}</i> <i class="del">−{count(b, '-')}</i></span></figcaption>

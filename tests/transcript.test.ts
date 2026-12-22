@@ -79,3 +79,13 @@ test('commands that Claude Code runs by itself show what they printed', () => {
     { type: 'user', isMeta: true, uuid: 'c', message: { content: '## Context Usage\n\n| a |' } }])
   assert.deepEqual(t.turns.map((x) => [x.role, x.blocks.map((b) => ('text' in b ? b.text.split('\n')[0] : ''))[0]]), [['user', '/rename lab'], ['note', 'Session renamed to: lab'], ['claude', '## Context Usage']])
 })
+test('remembers every place that the work went to', () => {
+  const t = new Transcript('C:\\dev\\app'), use = (id: string, name: string, input: object) => ({ type: 'assistant', uuid: `u${id}`, cwd: 'C:\\dev\\app', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } })
+  t.feed([
+    use('1', 'Read', { file_path: 'C:\\dev\\hunt\\reports\\mail.md' }), use('2', 'Bash', { command: 'ls "D:/깃허브 OSS/x"' }),
+    { type: 'user', uuid: 'r2', cwd: 'C:\\dev\\hunt', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: '2', content: 'D:\\out dir\\a.txt\nE:\\log.txt:3: hi' }] } },
+    use('3', 'Read', { file_path: 'C:\\dev\\hunt\\reports\\mail.md' }),
+  ], 0)
+  assert.deepEqual([...t.places], ['D:/깃허브 OSS/x', 'C:\\dev\\hunt', 'D:\\out dir\\a.txt', 'E:\\log.txt', 'C:\\dev\\hunt\\reports\\mail.md'])
+  assert.equal(t.files.size, 0)
+})

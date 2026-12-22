@@ -74,7 +74,7 @@ The tools only change what is on screen, so they run without a permission prompt
 **Make the window yours**
 
 - **Layouts you shape yourself.** Drag borders to resize, drag a pane, session or dashboard onto another's edge to split it or onto its middle to swap. Save an arrangement as a workspace.
-- **File names are links.** When a reply names a file, by its full path, part of it or just `plan.md`, a click opens it beside the session. Markdown opens as a page.
+- **File names are links.** When a reply names a file, by its full path, part of it or just `plan.md`, a click opens it beside the session. Muntin looks where the session worked: what it read, wrote or searched, its commands, and their output, also outside its folder. Markdown opens as a page, and a folder shows its files.
 - **A small editor** (`Ctrl+E`) that follows Claude's edits and never overwrites a file that changed on disk, and **Git changes** (`Ctrl+Shift+D`).
 - **Long pastes stay out of the way.** They stand as one line in the message box and in the conversation, and open with a click. Paste the same text twice to see all of it in the box.
 - **Clean copying**, without the terminal's line breaks, pasted images, and saved prompts, found by typing `/`.
