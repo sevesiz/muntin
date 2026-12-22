@@ -16,6 +16,7 @@
   import Start from './lib/ui/Start.svelte'
   import Tabs from './lib/ui/Tabs.svelte'
   import Toasts from './lib/ui/Toasts.svelte'
+  import Update from './lib/ui/Update.svelte'
   import Verify from './lib/ui/Verify.svelte'
   import WindowButtons from './lib/ui/WindowButtons.svelte'
   /** The limit you would reach first. */
@@ -40,6 +41,7 @@
   {:else}<b class="brand" data-tauri-drag-region>Muntin</b>{/if}</div>
   <div class="mid" data-tauri-drag-region><button class="count" title="All sessions" onclick={() => (store.switcher = 'replace')}><span>This tab <b class={{ on: here }}>{here} working</b></span><span>All tabs <b class={{ on: everywhere }}>{everywhere} working</b></span><kbd>Ctrl K</kbd></button></div>
   <div class="end right" data-tauri-drag-region>
+  <Update />
   {#if tight.used !== null}<button class={['use', { high: tight.used >= 80 }]} title="Usage limits" onclick={() => store.openMonitor('usage')}>{tight.name} {tight.used}%</button>{/if}
   <button class="icon" aria-label="Terminal" title="Terminal (Ctrl `)" aria-pressed={!!store.raw[current?.id ?? '']} disabled={!current || !!current.agent} onclick={() => store.toggleTerminal()}><Icon name="terminal" /></button>
   {#if current}<SessionMenu s={current} />{/if}

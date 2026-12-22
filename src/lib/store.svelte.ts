@@ -81,6 +81,10 @@ export class Store {
   ])
   toasts = $state<string[]>([])
   usage = $state<{ fiveHour: number | null; fiveHourReset: string; week: number | null; weekReset: string }>({ fiveHour: 62, fiveHourReset: 'today 14:20', week: 41, weekReset: 'Friday 09:00' })
+  /** Muntin's folder in Documents. */
+  home = $state('')
+  /** `installed`: this copy came from the setup file. `ready`: the version that has been downloaded. `waiting`: install it once nothing is working. */
+  update = $state({ version: '', installed: false, ready: '', checked: 0, checking: false, waiting: false, busy: 0, error: '', check: async () => {}, install: async () => {} })
   /** `on`: Codex is installed and shown. */
   codex = $state<{ on: boolean; version: string; limits: { name: string; used: number; reset: string }[] }>({ on: false, version: '', limits: [] })
   driver = $state.raw<Driver | null>(null)
@@ -370,6 +374,10 @@ export class Store {
     this.tree = w.tree
     this.cells = Array.from({ length: SLOTS }, (_, i) => { const c = w.cells[i] ?? null; return c?.kind === 'session' && !this.get(c.id) ? null : c })
     this.at = this.slots[0]!
+  }
+  /** Makes a folder in Documents\Muntin and starts there. */
+  async newWorkspace(name: string) {
+    try { const folder = await this.driver?.makeFolder(name.trim()); if (folder) this.newSession(folder) } catch (e) { this.notify('failed', `The folder couldn’t be made. ${e}`) }
   }
   newSession(folder: string) {
     if (this.driver) { this.driver.create(folder, false, undefined, this.codex.on ? prefs.agent : 'claude'); return }

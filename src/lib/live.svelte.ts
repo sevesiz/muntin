@@ -16,6 +16,7 @@ import { runTool } from './tools'
 import { pointed, readMenu, standsFor, type Screen } from './menus'
 import { keystrokes, marked, plain, saidIn } from './pastes'
 import { blankCodex, codex, connectCodex, perSession, working } from './codex.svelte'
+import { backFromUpdate, connectSettings, connectUpdates, saveNow } from './desktop.svelte'
 import { readPrompt, toolBlock, Transcript } from './transcript'
 import type { Ask, Block, Cell, Driver, Options, Session, VerifyDraft } from './types'
 
@@ -543,6 +544,7 @@ const driver: Driver = {
     return id
   },
   attention(urgent) { void getCurrentWindow().requestUserAttention(urgent ? UserAttentionType.Critical : UserAttentionType.Informational) },
+  makeFolder: (name) => invoke('new_workspace', { name }),
   async chooseFolder(agent) {
     const folder = await open({ directory: true, title: 'Start a session in' })
     if (folder) driver.create(folder, false, undefined, agent)
@@ -720,8 +722,12 @@ async function paintIcon(dark: boolean) {
   await getCurrentWindow().setIcon(await Picture.new(new Uint8Array(c.getImageData(0, 0, n, n).data), n, n))
 }
 
+/** Sessions that closing Muntin would cut off. */
+const cutOff = () => store.sessions.filter((s) => tabs[s.id] && s.status !== 'idle').length + working()
+
 export async function connect() {
   store.goLive(both)
+  await connectSettings()
   setInterval(watch, 400)
   const dark = matchMedia('(prefers-color-scheme: dark)')
   const paint = () => void paintIcon(dark.matches).catch(console.error)
@@ -752,7 +758,10 @@ export async function connect() {
   ])
   const info = invoke<{ osBuild: number; claudeVersion?: string; tested: string }>('app_info')
   const folder = (await invoke<string | null>('start_folder').catch(() => null)) ?? undefined
-  if (prefs.launch === 'choose') store.start = { folder }
+  const back = backFromUpdate()
+  if (prefs.launch === 'choose' && !back) store.start = { folder }
+  connectUpdates(() => cutOff() + store.agents.filter((a) => a.status === 'running').length, () => unsaved().length > 0 || store.sessions.some((s) => s.fresh && !!store.drafts[s.id]?.trim()),
+    () => store.sessions.filter((s) => tabs[s.id] && !s.fresh && !s.agent).map((s) => s.id))
   await refreshList().catch((e) => fail(undefined, e))
   await refreshLive().catch(() => {})
   // The layout from last time can hold Codex sessions, so it waits for their list, but not for long.
@@ -760,6 +769,7 @@ export async function connect() {
   if (prefs.codex && lastTime().some((id) => !store.get(id))) await Promise.race([others, pause(5000)])
   restore()
   store.ready = true
+  for (const s of (back ?? []).map((id) => store.get(id))) if (s && !s.awake) void start(s)
   if (prefs.launch === 'last' && folder) store.openMany([blankIn(folder)], false)
   void info.then((i) => {
     about.version = i.claudeVersion ?? ''
@@ -794,7 +804,8 @@ export async function connect() {
   await getCurrentWindow().onCloseRequested(async (e) => {
     const files = unsaved().length
     if (files && !(await ask(`${files === 1 ? 'A file has' : `${files} files have`} unsaved changes. Closing Muntin discards them.`, { title: 'Close Muntin?', kind: 'warning', okLabel: 'Discard', cancelLabel: 'Keep open' }))) return e.preventDefault()
-    const n = store.sessions.filter((s) => tabs[s.id] && s.status !== 'idle').length + working()
-    if (n && !(await ask(`${n === 1 ? 'A session is' : `${n} sessions are`} still working. Closing Muntin stops ${n === 1 ? 'it' : 'them'}.`, { title: 'Close Muntin?', kind: 'warning', okLabel: 'Close', cancelLabel: 'Keep open' }))) e.preventDefault()
+    const n = cutOff()
+    if (n && !(await ask(`${n === 1 ? 'A session is' : `${n} sessions are`} still working. Closing Muntin stops ${n === 1 ? 'it' : 'them'}.`, { title: 'Close Muntin?', kind: 'warning', okLabel: 'Close', cancelLabel: 'Keep open' }))) return e.preventDefault()
+    await saveNow()
   })
 }

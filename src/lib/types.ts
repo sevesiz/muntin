@@ -130,6 +130,8 @@ export type Driver = {
   rewindTo(id: string, turn: string): Promise<Screen & { kind: 'options' }>
   rewind(id: string, turn: string, option: string): Promise<void>
   install(): void
+  /** Makes a folder for a new session in Muntin's own folder, and returns where it is. */
+  makeFolder(name: string): Promise<string>
   terminal(id: string): void
   copy(id: string): void
   earlier(id: string): Promise<void>

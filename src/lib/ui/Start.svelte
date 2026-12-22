@@ -33,6 +33,8 @@
     open(chosen.length ? chosen : hits.slice(0, 1).map((s) => s.id))
   }
   const focus = (el: HTMLInputElement) => el.focus()
+  let naming = $state(false), name = $state('')
+  const today = new Date().toLocaleDateString('sv') // 2026-01-31
 </script>
 
 <div class="start" out:fade>
@@ -62,6 +64,11 @@
     <AgentChoice />
     {#if here}<button class="path here" onclick={() => store.newSession(here)}><b>In this folder</b><span>{here}</span></button>{/if}
     <button class="path" onclick={() => store.driver?.chooseFolder(prefs.agent)}><b>In another folder</b><span>Choose a folder on this computer</span></button>
+    {#if store.home}
+      {#if naming}
+        <form class="path" onsubmit={(e) => { e.preventDefault(); void store.newWorkspace(name || today) }}><b>In a new folder</b><div><input class="field" id="start-name" aria-label="Name of the new folder" placeholder={today} bind:value={name} {@attach focus} onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); naming = false } }} /><button class="btn go">Start</button></div><span>{store.home}\{name.trim() || today}</span></form>
+      {:else}<button class="path" onclick={() => (naming = true)}><b>In a new folder</b><span>{store.home}</span></button>{/if}
+    {/if}
     {#if recent.length}
       <h3>Recent folders</h3>
       <div class="recent scroll">{#each recent as f (f)}<button title={f} onclick={() => store.newSession(f)}><b>{base(f)}</b><span>{f}</span></button>{/each}</div>
@@ -77,7 +84,8 @@
   .mark { margin-bottom: 8px; }
   .last, .path { display: grid; gap: 1px; padding: 13px 16px; text-align: left; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); transition: border-color .15s, transform .15s; flex: none; }
   .last:hover, .path:hover { border-color: var(--dim); transform: translateY(-1px); } .here { border-color: var(--accent); } .here:hover { border-color: var(--accent); }
-  button span { font-size: 13.5px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  form div { display: flex; gap: 8px; margin: 7px 0 5px; } form input { flex: 1; min-width: 0; }
+  button span, form span { font-size: 13.5px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .list { flex: 1; min-height: 80px; margin: 0 -10px; }
   .item { display: grid; grid-template-columns: 18px 1fr auto; gap: 0 12px; align-items: baseline; padding: 9px 10px; border-radius: var(--r); cursor: pointer; user-select: none; }
   .item:hover { background: var(--soft); } .sel, .sel:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }

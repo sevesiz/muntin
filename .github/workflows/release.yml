@@ -19,7 +19,18 @@ jobs:
           if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match version $v" }
       - run: npm ci
       - run: npm test
-      - run: npm run tauri build -- --bundles nsis -- --locked
+      - run: npm run tauri build -- --bundles nsis --config src-tauri/tauri.release.conf.json -- --locked
+        # Signs the setup file, so that installed copies accept it as an update.
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: '${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}'
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: '${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}'
+      - name: Describe the update
+        run: |
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe
+          $v = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $update = @{ signature = (Get-Content "$($setup.FullName).sig" -Raw).Trim(); url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$v/$($setup.Name)" }
+          @{ version = $v; platforms = @{ 'windows-x86_64' = $update } } | ConvertTo-Json -Depth 4 | Set-Content latest.json
+          Get-Content latest.json
       - name: Install, start and uninstall
         run: |
           $setup = (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
@@ -41,11 +52,15 @@ jobs:
           "Installed, opened and uninstalled $exe"
           exit 0
       - uses: actions/upload-artifact@v7
-        with: { name: setup, path: src-tauri/target/release/bundle/nsis/*-setup.exe }
+        with:
+          name: setup
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            latest.json
       - uses: actions/attest-build-provenance@v4
         if: github.ref_type == 'tag'
         with: { subject-path: src-tauri/target/release/bundle/nsis/*-setup.exe }
       - name: Publish
         if: github.ref_type == 'tag'
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe).FullName --verify-tag --latest --generate-notes --title "Muntin $env:GITHUB_REF_NAME"
+        run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe).FullName latest.json --verify-tag --latest --generate-notes --title "Muntin $env:GITHUB_REF_NAME"

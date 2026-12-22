@@ -2,6 +2,7 @@
   import { crossfade, fade, pop } from '../motion'
   import { fonts, themes, type ThemeName } from '../themes'
   import { prefs, savePrefs } from '../settings.svelte'
+  import { autostart } from '../desktop.svelte'
   import { about, store } from '../store.svelte'
   import { noticeLabel, type NoticeKind } from '../types'
   import CodexDefaults from './CodexDefaults.svelte'
@@ -18,6 +19,9 @@
     prefs.prompts = [...prefs.prompts.filter((p) => p.name !== n), { name: n, text: text.trim() }]
     name = text = ''
   }
+  let auto = $state(false), autoError = $state('')
+  $effect(() => { if (store.driver) void autostart.get().then((v) => (auto = v), () => {}) })
+  async function startUp(on: boolean) { autoError = ''; try { await autostart.set(on) } catch (e) { autoError = String(e) } auto = await autostart.get() }
   $effect(() => { JSON.stringify(prefs); savePrefs() })
 </script>
 
@@ -48,6 +52,9 @@
         <div class="row"><label for="set-motion">Motion<small>Windows’ own setting for animations also applies.</small></label><select id="set-motion" bind:value={prefs.motion}><option value="on">On</option><option value="off">Off</option></select></div>
       {:else if page === 'muntin'}
         <div class="row"><label for="set-launch">When Muntin opens</label><select id="set-launch" bind:value={prefs.launch}><option value="choose">Choose sessions</option><option value="last">Open the last layout</option></select></div>
+        {#if store.driver}
+          <label class="row chk"><span><span>Start with Windows<small>Opens Muntin when you sign in.{#if autoError} {autoError}{/if}</small></span></span><input id="set-auto" type="checkbox" checked={auto} onchange={(e) => startUp(e.currentTarget.checked)} /></label>
+        {/if}
         <div class="row"><label for="set-rail">Side bar<small>What is open, and every dashboard.</small></label><select id="set-rail" bind:value={prefs.rail}><option value="left">On the left</option><option value="right">On the right</option><option value="off">Off</option></select></div>
         <div class="row"><label for="set-tabs">Tabs at the top<small>Each tab has its own layout.</small></label><select id="set-tabs" bind:value={prefs.tabBar}><option value="hover">When the pointer is near</option><option value="always">Always</option></select></div>
         <div class="row"><label for="set-agents">Agents beside their session<small>In the pane you’re using, when it’s wide enough.</small></label><select id="set-agents" bind:value={prefs.agentSide}><option value="right">On the right</option><option value="left">On the left</option><option value="off">Compact row</option></select></div>
@@ -58,6 +65,11 @@
         <div class="row"><label for="set-leave">Closes after<small>How long the pointer rests outside it. Esc closes it right away.</small></label><select id="set-leave" bind:value={prefs.leaveDelay}>{#each [0, 220, 500, 1000, 2000] as n (n)}<option value={n}>{n ? `${n / 1000} s` : 'Right away'}</option>{/each}<option value={-1}>Only with Esc or a click</option></select></div>
         <div class="row"><label for="set-awake">Sessions running at once<small>Each one uses about 250 MB. Past this number, the session idle longest goes to sleep and resumes when you message it.</small></label><select id="set-awake" bind:value={prefs.maxAwake}>{#each [2, 4, 6, 8, 12, 16] as n}<option value={n}>{n}</option>{/each}</select></div>
         {#if store.driver}
+          {#if store.update.installed}
+            <label class="row chk"><span><span>Update automatically<small>Asks GitHub once a day and downloads a new version. It is installed when you say so.</small></span></span><input id="set-update" type="checkbox" bind:checked={prefs.update} /></label>
+            <div class="row"><span>Muntin {store.update.version}<small>{store.update.error || (store.update.ready ? `${store.update.ready} is ready. Press Update at the top.` : store.update.checking ? 'Looking for a new version' : store.update.checked ? 'This is the newest version.' : '')}</small></span><button class="btn" disabled={store.update.checking} onclick={() => store.update.check()}>Check now</button></div>
+          {:else}<p>Muntin {store.update.version}. This copy wasn’t installed with the setup file, so it doesn’t update itself.</p>{/if}
+          {#if store.home}<p>These settings are kept in {store.home}\settings.json. Copy it to use them on another computer.</p>{/if}
           {#if about.version}<p>Claude Code {about.version}. {about.version === about.tested ? 'Muntin was tested with this version.' : `Muntin was tested with ${about.tested}. If a conversation looks wrong, use the terminal view.`}</p>{/if}
         {/if}
       {:else if page === 'prompts'}
@@ -95,7 +107,7 @@
   .row > span { display: flex; align-items: center; gap: 10px; flex: none; }
   .reset { font-size: 13px; color: var(--dim); } .reset:hover { color: var(--ink); text-decoration: underline; }
   .chk { font-weight: 500; cursor: pointer; } .chk input { width: 18px; height: 18px; accent-color: var(--accent); }
-  p { font-size: 14px; color: var(--dim); margin: 14px 0 0; } .top { margin: 4px 40px 4px 0; } .top ~ .row { margin-top: 0; }
+  p { overflow-wrap: anywhere; font-size: 14px; color: var(--dim); margin: 14px 0 0; } .top { margin: 4px 40px 4px 0; } .top ~ .row { margin-top: 0; }
   .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin: 26px 0 10px; }
   .themes button { padding: 5px 5px 6px; border: 1.5px solid var(--line); border-radius: 10px; font-size: 13.5px; } .themes button:hover { border-color: var(--dim); } .themes .on { border-color: var(--accent); font-weight: 650; }
   .pair { display: grid; grid-template-columns: 1fr 1fr; height: 46px; border-radius: 6px; overflow: hidden; margin-bottom: 5px; } .pair > span { display: flex; align-items: center; justify-content: center; gap: 4px; } .pair b { font-size: 14px; } .pair i { width: 8px; height: 18px; border-radius: 3px; }

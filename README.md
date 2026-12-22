@@ -17,7 +17,7 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 
 **Keep track of the work**
 
-- **Pick up where you left off.** When Muntin opens, tick the sessions to load, or start a new one in this folder or another.
+- **Pick up where you left off.** When Muntin opens, tick the sessions to load, or start a new one in this folder, another one, or a new folder in `Documents\Muntin`.
 - **Conversations you can scan.** Each question stands apart from its answer, and the commands and edits behind an answer are one click away. The side bar lists every question with what came of it: search them, read an answer there, or jump to its place.
 - **Nothing disappears after a summary.** When Claude Code compacts a conversation, the terminal can stop showing what came before. Muntin still shows all of it: keep scrolling up.
 - **Keep typing while Claude works.** A message waits for the current step. Press `↑` to take it back and change it, or `Ctrl+Enter` to send it without waiting.
@@ -89,13 +89,17 @@ You need Windows 10 or 11 and [Claude Code](https://code.claude.com/docs) as `cl
 1. Download the setup file from [Releases](https://github.com/sevesiz/muntin/releases) and run it. It installs for your account only, without administrator rights.
 2. Type `mtn` in Explorer's address bar to open it for the folder you're viewing, or open Muntin from the Start menu.
 
+Muntin looks for a new version once a day and downloads it. An *Update* button then appears at the top: choose to restart now, or when every session has finished. Muntin opens again with the same tabs, and sessions that were awake resume. To update by hand instead, turn this off in Settings > Muntin. *Start with Windows* is there too, off by default.
+
 If Claude Code isn't installed, Muntin offers to run Anthropic's installer. If you're signed out, it opens the sign-in screen. Your account details stay with Claude Code: Muntin only asks whether you're signed in.
 
 The setup file isn't code-signed, so Windows SmartScreen may warn you. To check that GitHub built it from this repository, run `gh attestation verify <file> --repo sevesiz/muntin`.
 
 ## Privacy
 
-Muntin has no server, account or telemetry. It reads Claude Code's files in `~/.claude`, changes its settings file only when you change a default in Settings, and keeps its own settings on your computer. With Codex, it asks Codex's own program for sessions and settings and doesn't read its files. Pasted images are saved in `%TEMP%\muntin-images` so that Claude can read them, and Muntin doesn't delete them.
+Muntin has no server, account or telemetry. To look for updates, it asks GitHub for the newest release once a day, which you can turn off. An update is installed only if it's signed with this project's key.
+
+It reads Claude Code's files in `~/.claude`, changes its settings file only when you change a default in Settings, and keeps its own settings on your computer: preferences and saved prompts in `Documents\Muntin\settings.json`, which you can copy to another computer, and what belongs to your sessions in its data folder. With Codex, it asks Codex's own program for sessions and settings and doesn't read its files. Pasted images are saved in `%TEMP%\muntin-images` so that Claude can read them, and Muntin doesn't delete them.
 
 Command monitors run the commands you type, on a timer, with your permissions.
 
@@ -128,15 +132,16 @@ If Rust can't find `link.exe`, put `scripts\msvc.cmd` in front of the command.
 - `src/lib/tools.ts` carries out what Claude asks of the window. The skills are in `src-tauri/plugin/`.
 - `src/lib/layout.ts` holds the layout as a tree of splits.
 - `src/lib/themes.ts` holds the themes. A test checks that their text is readable.
-- `src-tauri/src/`: `pty.rs` runs `claude.exe`, `codex.rs` runs Codex, `hook.rs` receives its hooks, `tools.rs` offers the window's tools to Claude, `transcripts.rs` reads sessions, `config.rs` changes Claude Code's defaults, `files.rs` serves the editor, Git and command monitors.
+- `src-tauri/src/`: `pty.rs` runs `claude.exe`, `codex.rs` runs Codex, `hook.rs` receives its hooks, `tools.rs` offers the window's tools to Claude, `transcripts.rs` reads sessions, `config.rs` changes Claude Code's defaults, `files.rs` serves the editor, Git and command monitors, `home.rs` keeps the folder in Documents, `update.rs` installs updates.
 
-To release, set the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, then push a matching tag such as `v0.1.0`.
+To release, set the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, then push a matching tag such as `v0.1.0`. The workflow signs the setup file with the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. A fork needs its own key pair (`npx tauri signer generate`), with the public key and address in `src-tauri/tauri.conf.json`. Set `MUNTIN_HOME` to use another folder than `Documents\Muntin` while testing.
 
 After a Claude Code update, run `tests/local-transcripts.ts`, try the app, then update `TESTED` in `src-tauri/src/main.rs`. When a model is replaced, update `effortModels` in `src/lib/settings.svelte.ts` too.
 
 ## Not done
 
-- Automatic updates and a code-signed installer
+- A code-signed installer
+- Updating without restarting the sessions
 - macOS and Linux
 
 ## Credits
