@@ -1,7 +1,7 @@
 import { grid, insertSlot, mainAndSide, moveSlot, place, removeSlot, shape, SLOTS, slotsOf, type Side, type Tree } from './layout'
 import { sample, sampleAgents } from './sample'
 import { prefs, savePrefs } from './settings.svelte'
-import { base, cellKey, monitorLabel, type monitorKinds, type Block, type Cell, type Driver, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Options, type Session, type Suggestion, type Todo, type VerifyDraft } from './types'
+import { base, cellKey, monitorLabel, type monitorKinds, type Block, type Cell, type Driver, type Reply, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Options, type Session, type Suggestion, type Todo, type VerifyDraft } from './types'
 
 const uid = () => crypto.randomUUID()
 const ago = (min: number) => new Date(Date.now() - min * 60_000)
@@ -467,6 +467,29 @@ class Store {
     if (this.peek) this.peek.pinned = false
     this.reply(id, [{ t: 'p', text: 'This preview uses sample data, so no real reply comes back.' }], 'reply', 1800)
   }
+  respond(id: string, reply: Reply) {
+    const s = this.get(id)
+    if (!s?.ask || Date.now() - (s.askedAt ?? 0) < 400) return
+    if (this.driver) return this.driver.respond(id, reply)
+    s.ask = undefined
+    this.reply(id, [{ t: 'p', text: 'answers' in reply ? `You chose ${Object.values(reply.answers).join(', ')}.` : 'mode' in reply ? 'I’ll start on the plan now.' : 'What should I change?' }], 'reply')
+  }
+  nextMode(id: string) {
+    if (this.driver) return this.driver.nextMode(id)
+    const s = this.get(id), all = ['manual', 'acceptEdits', 'plan', 'auto']
+    if (s) s.mode = all[(all.indexOf(s.mode ?? 'manual') + 1) % all.length]
+  }
+  private lists = new Map<string, { at: number; list: Promise<any[]> }>()
+  /** Kept for half a minute, so typing doesn't read the folder again and again. */
+  private kept<T>(key: string, get: () => Promise<T[]>): Promise<T[]> {
+    const was = this.lists.get(key)
+    if (was && Date.now() - was.at < 30_000) return was.list
+    const list = get().catch(() => [])
+    this.lists.set(key, { at: Date.now(), list })
+    return list
+  }
+  filesIn(folder: string) { return this.kept(`f ${folder}`, async () => this.driver?.files(folder) ?? ['README.md', 'docs/install.md', 'src/auth/refresh.ts', 'src/auth/session.ts', 'src/http/client.ts']) }
+  addedIn(folder: string) { return this.kept(`c ${folder}`, async () => this.driver?.added(folder) ?? [{ name: '/release-notes', does: 'Draft notes from the last commits' }]) }
   answer(id: string, ask: Block, answer: 'once' | 'always' | 'denied') {
     if (ask.t !== 'ask') return
     // A second click must not answer the next request, which takes the place of this one.

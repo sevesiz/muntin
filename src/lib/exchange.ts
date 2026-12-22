@@ -38,7 +38,7 @@ export function parts(rest: Turn[]) {
 
 const kinds: [string, string, RegExp][] = [
   ['command', 'commands', /^(Bash|PowerShell|Shell|Command)$/], ['read', 'reads', /^(Read|Grep|Glob|LS|Search|WebSearch|WebFetch|ToolSearch)$/],
-  ['edit', 'edits', /^(Edit|Write|NotebookEdit)$/], ['agent', 'agents', /^(Agent|Task)$/],
+  ['edit', 'edits', /^(Edit|Write|NotebookEdit)$/], ['agent', 'agents', /^(Agent|Task)$/], ['question', 'questions', /^Question$/], ['plan', 'plans', /^Plan$/],
 ]
 /** Such as "3 commands, 1 edit". */
 export function tally(steps: Step[]): string {

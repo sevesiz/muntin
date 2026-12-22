@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod commands;
 mod config;
 mod files;
 mod hook;
@@ -104,6 +105,33 @@ fn save_image(request: tauri::ipc::Request<'_>) -> Result<String, String> {
     Ok(file.to_string_lossy().into_owned())
 }
 
+/// Keeps a copy of a file dropped on a message: the window gets its contents, but not where it is.
+#[tauri::command(async)]
+fn save_copy(request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("expected file contents".into()) };
+    let name = request.headers().get("name").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let dir = std::env::temp_dir().join("muntin-files").join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file = dir.join(safe_name(name));
+    std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
+    Ok(file.to_string_lossy().into_owned())
+}
+/// Takes a name with %XX escapes and leaves only what is safe as one file name.
+fn safe_name(name: &str) -> String {
+    let (mut raw, b, mut i) = (vec![], name.as_bytes(), 0);
+    while i < b.len() {
+        match (b[i], name.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(c)) => { raw.push(c); i += 3 }
+            (c, _) => { raw.push(c); i += 1 }
+        }
+    }
+    let clean: String = String::from_utf8_lossy(&raw).chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c }).take(120).collect();
+    let clean = clean.trim_matches([' ', '.']);
+    let stem = clean.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    let device = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")));
+    if clean.is_empty() || device { format!("file{}{clean}", if clean.is_empty() { "" } else { "-" }) } else { clean.to_owned() }
+}
+
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--hook") {
         hook::client();
@@ -128,10 +156,10 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            app_info, start_folder, signed_in, install_claude, save_image,
+            app_info, start_folder, signed_in, install_claude, save_image, save_copy,
             transcripts::list_sessions, transcripts::live_sessions, transcripts::read_transcript, transcripts::find_transcript, transcripts::search_sessions, transcripts::list_agents, transcripts::usage_history,
             files::list_files, files::read_file, files::write_file, files::file_modified, files::git_changes, files::run_command,
-            config::read_config, config::write_config,
+            commands::list_commands, config::read_config, config::write_config,
             pty::open_tab, pty::write_tab, pty::resize_tab, pty::close_tab, hook::answer_permission, hook::answer_call
         ])
         .build(tauri::generate_context!())
@@ -148,6 +176,13 @@ pub fn is_dir(p: &str) -> bool { Path::new(p).is_dir() }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_dropped_file_keeps_only_a_safe_name() {
+        for (a, b) in [("notes.txt", "notes.txt"), ("..%2F..%5Cevil.exe", "_.._evil.exe"), ("%EA%B0%80.md", "가.md"), ("nul.txt", "file-nul.txt"), ("..", "file"), ("50%", "50%")] {
+            assert_eq!(super::safe_name(a), b);
+        }
+    }
+
     use super::*;
 
     #[test]

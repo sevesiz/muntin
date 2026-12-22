@@ -11,8 +11,6 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
 
 pub const ENV: &str = "MUNTIN_HOOK"; // port:token:tab
-/// These need a choice that only the terminal can show.
-const TERMINAL_ONLY: [&str; 2] = ["AskUserQuestion", "ExitPlanMode"];
 
 /// Sends a message to the window that started this session.
 fn send(mut msg: Value) -> Option<TcpStream> {
@@ -87,9 +85,7 @@ fn serve(app: AppHandle, token: &str, waiting: Waiting, stream: TcpStream) -> Op
         return Some(())
     }
     let event = &msg["event"];
-    let tool = event["tool_name"].as_str().unwrap_or("");
-    let asks = event["hook_event_name"] == "PermissionRequest";
-    let answerable = asks && !TERMINAL_ONLY.contains(&tool);
+    let answerable = event["hook_event_name"] == "PermissionRequest";
     if answerable { waiting.lock().unwrap().insert(id.clone(), stream.try_clone().ok()?); }
     app.emit("hook", json!({ "tab": msg["tab"], "event": event, "request": answerable.then_some(&id) })).ok()?;
     if answerable {
@@ -108,10 +104,14 @@ fn until_closed(reader: &mut BufReader<TcpStream>) {
 
 /// `rules` are the suggestions Claude Code sent with the request, returned unchanged for “Always allow”.
 #[tauri::command]
-pub fn answer_permission(server: State<'_, Server>, request: String, allow: bool, rules: Option<Value>) -> bool {
+pub fn answer_permission(server: State<'_, Server>, request: String, allow: bool, rules: Option<Value>, input: Option<Value>, message: Option<String>) -> bool {
     let Some(mut stream) = server.waiting.lock().unwrap().remove(&request) else { return false };
     let mut decision = json!({ "behavior": if allow { "allow" } else { "deny" } });
-    if allow { if let Some(r) = rules { decision["updatedPermissions"] = r } } else { decision["message"] = json!("The user denied this in Muntin.") }
+    if allow {
+        if let Some(r) = rules { decision["updatedPermissions"] = r }
+        // Questions and plans need their input back, with the answers in it.
+        if let Some(i) = input { decision["updatedInput"] = i }
+    } else { decision["message"] = json!(message.as_deref().unwrap_or("The user denied this in Muntin.")) }
     let out = json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } });
     let sent = writeln!(stream, "{out}").is_ok();
     let _ = stream.shutdown(Shutdown::Both);

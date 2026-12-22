@@ -72,3 +72,9 @@ test('messages that wait are counted until they are passed on or taken back', ()
   t.feed([op('enqueue', 'a'), op('enqueue', 'b'), op('enqueue', 'c'), op('dequeue'), op('remove', 'c'), op('enqueue', 'd')]); assert.deepEqual(t.queue, ['b', 'd'])
   t.feed([op('popAll', 'b'), op('popAll', 'd')]); assert.deepEqual([t.queue, t.back], [[], ['b', 'd']])
 })
+test('commands that Claude Code runs by itself show what they printed', () => {
+  const t = new Transcript('x'), row = (content: string) => ({ type: 'system', subtype: 'local_command', content, uuid: content.slice(0, 40) })
+  t.feed([row('<command-name>/rename</command-name>\n<command-args>lab</command-args>'), row('<local-command-stdout>Session renamed to: lab</local-command-stdout>'), row('<local-command-stdout> \x1b[1mContext usage\x1b[22m\ngrid</local-command-stdout>'),
+    { type: 'user', isMeta: true, uuid: 'c', message: { content: '## Context Usage\n\n| a |' } }])
+  assert.deepEqual(t.turns.map((x) => [x.role, x.blocks.map((b) => ('text' in b ? b.text.split('\n')[0] : ''))[0]]), [['user', '/rename lab'], ['note', 'Session renamed to: lab'], ['claude', '## Context Usage']])
+})

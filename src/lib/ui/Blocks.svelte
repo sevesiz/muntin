@@ -2,6 +2,8 @@
   import { store } from '../store.svelte'
   import { source, type Block } from '../types'
   import Markdown from './Markdown.svelte'
+  import Plan from './Plan.svelte'
+  import Question from './Question.svelte'
 
   let { blocks, session, folder = store.get(session)?.folder, note }: { blocks: Block[]; session: string; folder?: string; note?: string } = $props()
   const count = (b: Extract<Block, { t: 'diff' }>, k: string) => b.lines.filter((l) => l[0] === k).length
@@ -22,6 +24,10 @@
     {:else}
       <div class="tool line"><b>{b.name}</b> <span class="arg">{b.arg}</span> <span class="res">{b.result}</span></div>
     {/if}
+  {:else if b.t === 'question'}
+    <Question questions={b.questions} {session} />
+  {:else if b.t === 'plan'}
+    <Plan text={b.text} auto={b.auto} {session} />
   {:else if b.t === 'unknown'}
     <details class="tool"><summary>Muntin doesn’t know how to show “{b.kind}”</summary><pre class="scroll">{b.text}</pre></details>
   {:else}
