@@ -28,13 +28,14 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 - **MCP servers in the window.** `/mcp` lists the session's servers, with those that need attention first. Reconnect one, turn it off or look at its tools.
 - **The terminal when it's needed.** A command that opens another menu shows it, and the chat returns when you close it.
 - **All sessions in one list** (`Ctrl+K`), from every folder. Tick several to open them together, pin the ones you return to, or search inside conversations.
-- **Tabs** (`Ctrl+T`), each with its own layout, to keep related sessions together. They stay out of the way as a few short bars, and come down when the pointer is near. Rest on a tab to see what its sessions are doing before you switch. Drag a pane onto a tab to move it there.
+- **Tabs** (`Ctrl+T`), each with its own layout, to keep related sessions together. They stay out of the way as a few short bars, and come down when the pointer is near. Rest on a tab to see what its sessions are doing before you switch. Drag a pane onto a tab to move it there. `Ctrl+Shift+T` brings back a closed one.
 - **Agents beside their session**, as small live chats. Click one to read its whole conversation.
 - **Current work at a glance.** Panes you aren't using show the last thing Claude said it was doing, with its latest steps below.
 - **A closer look by resting the pointer.** A pane in a crowded layout grows when the pointer rests on it, and goes back when it leaves. Settings › Pointer shows a moving example while you change the area and the times.
 - **A side bar like an editor's.** Its first tab lists what is open: drag to reorder, change what a pane shows, or bring in a session that's running off screen. The other tabs are dashboards.
 - **Dashboards in the side bar or as panes:** all sessions sorted by who needs you, agents, to-dos you can hand to a new session, token history, limits, changed files, memory use, and your own commands.
-- **Permission requests as buttons**, with a log, pop-ups and a badge on each pane.
+- **Permission requests as buttons**, also in small panes and pop-ups, with a log and a badge on each pane. `Ctrl+J` goes to the session that has waited longest.
+- **A warning when two sessions edit one file**, and a note in the request before the second one does.
 
 ![A conversation, with all its questions and answers listed in the side bar](docs/talk.png)
 

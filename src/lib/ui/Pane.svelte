@@ -5,6 +5,7 @@
   import { prefs, sessionChoices } from '../settings.svelte'
   import type { Side } from '../layout'
   import { cellKey, monitorKinds, monitorLabel, turnText, type Cell, type MonitorKind } from '../types'
+  import Allow from './Allow.svelte'
   import Badges from './Badges.svelte'
   import Changes from './Changes.svelte'
   import Doing from './Doing.svelte'
@@ -37,6 +38,8 @@
   const under = (p: { x: number; y: number }) => { const r = el!.getBoundingClientRect(); return p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom }
   /** Opens after the pointer rests here, but never while you are typing elsewhere. */
   function move(e: PointerEvent) {
+    // A pane that grows just then would take the click on Allow or Deny.
+    if ((e.target as Element).closest('.allow')) return stop()
     if (!within(zoneOf(el!.getBoundingClientRect(), prefs.hoverZone, prefs.hoverSize), e.clientX, e.clientY)) return stop()
     // A hand is never quite still.
     if (timer && Math.hypot(e.clientX - rest.x, e.clientY - rest.y) < 14) return
@@ -107,6 +110,7 @@
         {:else}<span class="a">{s.blocked ?? (gist(s) || (s.unreadable ? 'Muntin can’t read this conversation. The terminal still works.' : store.driver && s.path && !s.loaded ? 'Reading the conversation' : s.turns.length ? '' : 'No messages yet'))}</span>{/if}
         <Status {s} />
       </button>
+      {#if s.ask}<Allow {s} />{/if}
     {:else if s}{#key s.id}<SessionView {s} center={alone} dense={!alone} front={alone || store.front === i} />{/key}
     {:else if cell.kind === 'monitor'}<Monitor {cell} />
     {:else if cell.kind === 'file'}<Editor {cell} />

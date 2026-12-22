@@ -13,6 +13,8 @@
     <b>Muntin {u.ready} is ready</b>
     <p>Muntin closes, updates and opens again with the same tabs. Claude Code’s sessions keep working meanwhile.</p>
     {#if u.busy}<p>{n} working and would be stopped.</p>{/if}
+    {#if u.files.length}<p class="bad" role="alert">Save {u.files.length === 1 ? 'this file' : 'these files'} first. An update would lose your changes.</p>
+      {#each u.files as f (f.folder + f.path)}<button class="file" onclick={() => { box!.hidePopover(); store.openFile(f.folder, f.path) }}>{f.path}</button>{/each}{/if}
     {#if u.error}<p class="bad" role="alert">{u.error}</p>{/if}
     <div class="do">
       {#if u.waiting}<button class="btn go" onclick={() => (u.waiting = false)}>Don’t update yet</button>
@@ -27,5 +29,6 @@
   .up { height: 26px; padding: 0 11px; margin-right: 6px; border-radius: 6px; font-size: 13.5px; font-weight: 600; white-space: nowrap; background: var(--accent); color: var(--accent-ink); }
   .box { position: fixed; inset: auto; width: 320px; margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); box-shadow: 0 12px 34px rgb(0 0 0 / .2); font-size: 14px; line-height: 1.5; }
   p { margin: 6px 0 0; color: var(--dim); } .bad { color: var(--del); overflow-wrap: anywhere; }
+  .file { display: block; margin-top: 4px; text-align: left; font: 13px/1.5 var(--mono); overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 3px; }
   .do { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; } .link { color: var(--dim); text-decoration: underline; text-underline-offset: 3px; } .link:hover { color: var(--ink); }
 </style>

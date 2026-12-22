@@ -41,6 +41,7 @@
   {:else}<b class="brand" data-tauri-drag-region>Muntin</b>{/if}</div>
   <div class="mid" data-tauri-drag-region><button class="count" title="All sessions" onclick={() => (store.switcher = 'replace')}><span>This tab <b class={{ on: here }}>{here} working</b></span><span>All tabs <b class={{ on: everywhere }}>{everywhere} working</b></span><kbd>Ctrl K</kbd></button></div>
   <div class="end right" data-tauri-drag-region>
+  {#if store.needy.length}<button class="count needs" title="Go to the one that has waited longest" onclick={() => store.nextNeedy()}><b>{store.needy.length === 1 ? '1 needs you' : `${store.needy.length} need you`}</b><kbd>Ctrl J</kbd></button>{/if}
   <Update />
   {#if tight.used !== null}<button class={['use', { high: tight.used >= 80 }]} title="Usage limits" onclick={() => store.openMonitor('usage')}>{tight.name} {tight.used}%</button>{/if}
   <button class="icon" aria-label="Terminal" title="Terminal (Ctrl `)" aria-pressed={!!store.raw[current?.id ?? '']} disabled={!current || !!current.agent} onclick={() => store.toggleTerminal()}><Icon name="terminal" /></button>
@@ -79,6 +80,7 @@
   .where { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; padding: 0 10px; height: 30px; border-radius: 6px; text-align: left; font-size: 14px; overflow: hidden; }
   .end:first-child { gap: 6px; min-width: 0; } .end > :global(svg) { flex: none; } .brand { font-size: 14px; font-weight: 650; padding: 0 10px; }
   .count { display: flex; align-items: center; gap: 16px; padding: 0 10px; height: 30px; border-radius: 6px; font-size: 13.5px; color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; } .count:hover { background: var(--soft); } .count b { font-weight: 550; } .count .on { color: var(--ink); font-weight: 650; } .count kbd { margin: 0; color: var(--dim); }
+  .needs { margin-right: auto; } .count.needs b { color: var(--wait); font-weight: 650; }
   .where { min-width: 0; } .where b { font-weight: 650; } .where b, .where span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .where span { color: var(--dim); }
   .where:hover { background: var(--soft); }

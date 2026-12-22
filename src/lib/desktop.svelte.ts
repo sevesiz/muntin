@@ -37,8 +37,8 @@ export function backFromUpdate(): string[] | null {
 }
 
 let typed = 0
-/** `busy`: how many sessions would be cut off, `unsent`: whether something typed would be lost, `awake`: what to start again. */
-export function connectUpdates(busy: () => number, unsent: () => boolean, awake: () => string[]) {
+/** `busy`: how many sessions would be cut off, `unsaved`: files whose changes would be lost, `awake`: what to start again. */
+export function connectUpdates(busy: () => number, unsaved: () => { folder: string; path: string }[], awake: () => string[]) {
   const u = store.update
   addEventListener('keydown', () => (typed = Date.now()), true)
   void invoke<{ version: string; installed: boolean }>('this_copy').then((c) => Object.assign(u, c))
@@ -51,8 +51,9 @@ export function connectUpdates(busy: () => number, unsent: () => boolean, awake:
   }
   u.install = async () => {
     u.waiting = false
-    u.error = unsent() ? 'Save your edited files and send or clear what you typed in new sessions first. An update would lose it.' : ''
-    if (u.error) return
+    u.error = ''
+    u.files = unsaved()
+    if (u.files.length) return
     await saveNow()
     localStorage.setItem(BACK, JSON.stringify(awake()))
     try { await invoke('update_install') } catch (e) { localStorage.removeItem(BACK); u.error = String(e); store.notify('failed', `The update couldn’t be installed. ${e}`) }
@@ -60,6 +61,6 @@ export function connectUpdates(busy: () => number, unsent: () => boolean, awake:
   const look = () => { if (prefs.update) void u.check() }
   setTimeout(look, 8000)
   setInterval(() => { if (Date.now() - u.checked > 86_400_000) look() }, 3_600_000)
-  setInterval(() => { u.busy = busy(); if (u.waiting && !u.busy && !unsent() && Date.now() - typed > 15_000) void u.install() }, 1000)
+  setInterval(() => { u.busy = busy(); if (u.files.length) u.files = unsaved(); if (u.waiting && !u.busy && !unsaved().length && Date.now() - typed > 15_000) void u.install() }, 1000)
 }
 export const autostart = { get: () => invoke<boolean>('starts_with_windows'), set: (on: boolean) => invoke('start_with_windows', { on }) }

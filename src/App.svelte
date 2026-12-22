@@ -49,6 +49,9 @@
     const inTerminal = (e.target as Element).closest?.('.xterm')
     if (e.key === 'Tab') { e.preventDefault(); store.stepTab(e.shiftKey ? -1 : 1) }
     else if (k === 't' && !e.shiftKey && !inTerminal) { e.preventDefault(); store.addTab() }
+    else if (k === 't' && e.shiftKey) { e.preventDefault(); store.reopenTab() }
+    // In the terminal, Claude Code starts a new line with it.
+    else if (k === 'j' && !e.shiftKey && !inTerminal) { e.preventDefault(); store.nextNeedy() }
     else if (k === 'k') { e.preventDefault(); store.switcher = 'replace' }
     else if (e.key === '\\') { e.preventDefault(); store.switcher = 'split' }
     else if (e.key === ',') { e.preventDefault(); store.settings = '' }

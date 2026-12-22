@@ -103,7 +103,7 @@ export class Store {
   /** Muntin's folder in Documents. */
   home = $state('')
   /** `installed`: this copy came from the setup file. `ready`: the version that has been downloaded. `waiting`: install it once nothing is working. */
-  update = $state({ version: '', installed: false, ready: '', checked: 0, checking: false, waiting: false, busy: 0, error: '', check: async () => {}, install: async () => {} })
+  update = $state({ version: '', installed: false, ready: '', checked: 0, checking: false, waiting: false, busy: 0, error: '', /** Files whose changes would be lost. */ files: [] as { folder: string; path: string }[], check: async () => {}, install: async () => {} })
   /** `on`: Codex is installed and shown. */
   codex = $state<{ on: boolean; version: string; limits: { name: string; used: number; reset: string }[] }>({ on: false, version: '', limits: [] })
   driver = $state.raw<Driver | null>(null)
@@ -243,9 +243,21 @@ export class Store {
   closeTab(id: string) {
     const all = this.allTabs(), i = all.findIndex((t) => t.id === id), rest = all.filter((t) => t.id !== id)
     if (i < 0) return
+    if (this.tabTitle(all[i]!) !== 'New tab') this.closed = [...this.closed.slice(-9), { tab: $state.snapshot(all[i]!) as WorkTab, i }]
     if (!rest.length) rest.push(blankTab())
     if (id === this.tab) this.useTabs(rest, rest[Math.min(i, rest.length - 1)]!.id)
     else this.tabs = rest
+  }
+  /** The tabs closed last, the newest at the end. */
+  closed = $state.raw<{ tab: WorkTab; i: number }[]>([])
+  reopenTab() {
+    const last = this.closed.at(-1)
+    if (!last) return this.say('No closed tab')
+    this.closed = this.closed.slice(0, -1)
+    const t = { ...last.tab, cells: last.tab.cells.map((c) => (c?.kind === 'session' && !this.get(c.id) ? null : c)) }
+    // An empty tab stands in for the last one that was closed.
+    const all = this.allTabs().filter((x, _, list) => list.length > 1 || this.tabTitle(x) !== 'New tab')
+    this.useTabs(all.toSpliced(last.i, 0, t), t.id)
   }
   renameTab(id: string, name: string) { this.tabs = this.tabs.map((t) => (t.id === id ? { ...t, name } : t)) }
   reorderTab(id: string, onto: string) {
@@ -465,9 +477,9 @@ export class Store {
     return !!r && r.w * this.area.w >= 430 && r.h * this.area.h >= 340 && c?.kind === 'session' && c.id === id
   }
   /** `show`: the session itself doesn't say this, so it is shown even while you look at it. */
-  notify(kind: NoticeKind, text: string, id?: string, show = false) {
+  notify(kind: NoticeKind, text: string, id?: string, show = false, request?: string) {
     const seen = !show && !!id && this.watching(id)
-    const n: Notice = { id: uid(), kind, session: id, text, at: new Date(), read: seen }
+    const n: Notice = { id: uid(), kind, session: id, request, text, at: new Date(), read: seen }
     this.notices.unshift(n)
     if (this.notices.length > 400) this.notices.length = 300
     if (seen || !prefs.popups[kind]) return
@@ -484,15 +496,30 @@ export class Store {
     n.read = true
     this.dropToast(n.id)
     this.log = false
-    if (n.session) {
-      const other = this.tabOf(n.session)
-      if (other) { this.show(n.session); return }
-      const i = this.slotOf(n.session)
-      if (i >= 0) this.at = i
-      if (this.slots.length === 1 && i >= 0) this.markRead(n.session)
-      else this.openPeek(session(n.session), true)
-    } else if (n.kind === 'limit') this.openMonitor('usage')
+    if (n.session) this.goToSession(n.session)
+    else if (n.kind === 'limit') this.openMonitor('usage')
     else this.log = true
+  }
+
+  /** Shows a session where it is, raised so that it can be answered. */
+  goToSession(id: string) {
+    if (this.tabOf(id)) { this.show(id); return }
+    this.start = null
+    const i = this.slotOf(id)
+    if (i >= 0) this.at = i
+    if (this.slots.length === 1 && i >= 0) { this.peek = null; this.markRead(id) }
+    else this.openPeek(session(id), true)
+  }
+  /** Sessions that wait for you, the longest wait first. */
+  needy = $derived(this.sessions.filter((s) => s.status === 'waiting').sort((a, b) => (a.askedAt ?? 0) - (b.askedAt ?? 0)))
+  /** Goes to the next session that waits for you. When none does, to the next one with something new. */
+  nextNeedy() {
+    const news = () => [...new Set(this.notices.filter((n) => !n.read && n.session && this.get(n.session)).map((n) => n.session!))].reverse()
+    const ids = this.needy.length ? this.needy.map((s) => s.id) : news()
+    if (!ids.length) return this.say('Nothing needs you')
+    const i = ids.indexOf(this.current?.id ?? '')
+    if (i >= 0 && ids.length === 1 && this.watching(ids[0]!)) return this.say('This is the only one')
+    this.goToSession(ids[(i + 1) % ids.length]!)
   }
 
   // Sessions
@@ -621,4 +648,4 @@ export class Store {
 }
 export const store = new Store()
 /** The notices that the app gives. The preview has more. */
-export const noticeKinds = Object.entries(noticeLabel).filter(([k]) => !('__TAURI_INTERNALS__' in globalThis) || !['done', 'conflict'].includes(k))
+export const noticeKinds = Object.entries(noticeLabel).filter(([k]) => !('__TAURI_INTERNALS__' in globalThis) || k !== 'done')

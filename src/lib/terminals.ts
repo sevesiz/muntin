@@ -22,6 +22,7 @@ export function createTerminal(tab: string, build: number, input: (data: string)
     if (Date.now() < entry.quiet || (e.key === 'Enter' && e.repeat)) { e.preventDefault(); return false }
     if (e.type !== 'keydown' || !e.ctrlKey || e.altKey) return true
     if (e.key.toLowerCase() === 'c' && !e.shiftKey && term.hasSelection()) { navigator.clipboard.writeText(term.getSelection()); term.clearSelection(); return false }
+    if (e.shiftKey && e.key.toLowerCase() === 't') return false
     return !['`', '\\', ',', 'k', 'v', 'e', 'd', 'tab'].includes(e.key.toLowerCase())
   })
   const host = document.createElement('div')
