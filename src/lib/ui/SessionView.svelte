@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { blocksOf } from '../pastes'
   import { about, store } from '../store.svelte'
   import { activity } from '../activity'
   import { prefs } from '../settings.svelte'
@@ -73,10 +74,10 @@
   <div class="scroll talk" bind:this={talk} data-session={s.id} onscroll={(e) => { if (e.currentTarget.scrollTop < 150) void earlier(e.currentTarget) }} {@attach stick(() => sent)}>
     <article class={{ dense, settled }}>
       {#if s.more}<button class="btn more" onclick={(e) => earlier(e.currentTarget.closest<HTMLElement>('.talk')!)}>Show earlier messages</button>{/if}
-      {#if s.fresh && !s.turns.length && !s.queued?.length}<p class="note">New session in {s.folder}. Claude Code starts when you send a message.</p>{/if}
-      {#if s.unreadable && !s.turns.length}<p class="note">Muntin can’t read this conversation. This version of Claude Code may store it differently. The terminal still works.</p>{/if}
+      {#if s.fresh && !s.turns.length && !s.queued?.length}<p class="note">New session in {s.folder}. {s.agent ? 'Codex' : 'Claude Code'} starts when you send a message.</p>{/if}
+      {#if s.unreadable && !s.turns.length}<p class="note">Muntin can’t read this conversation. {s.agent ? 'Its file may be damaged, or from another version of Codex.' : 'This version of Claude Code may store it differently. The terminal still works.'}</p>{/if}
       {#each list as e, i (e.id)}<ExchangeView {e} {s} live={i === list.length - 1 && s.status !== 'idle'} />{/each}
-      {#each s.queued ?? [] as q}<div class={['sent', { waits: s.waiting }]}><b>You{#if s.waiting}<span>Waiting for the current step</span>{/if}</b><Said turn={{ id: 'q', role: 'user', blocks: [{ t: 'p', text: q }] }} /></div>{/each}
+      {#each s.queued ?? [] as q}<div class={['sent', { waits: s.waiting }]}><b>You{#if s.waiting}<span>Waiting for the current step</span>{/if}</b><Said turn={{ id: 'q', role: 'user', blocks: blocksOf(q) }} /></div>{/each}
       {#if s.waiting && s.queued?.length}<div class="hold"><button onclick={() => { store.takeBack(s.id); document.getElementById(`in-${s.id}`)?.focus() }}>Edit<kbd>↑</kbd></button><button onclick={() => store.sendNow(s.id)}>Send now<kbd>Ctrl Enter</kbd></button></div>{/if}
       {#if s.asks?.length}<p class="note">{s.asks.length} more {s.asks.length === 1 ? 'request' : 'requests'} after this one</p>{/if}
       {#if s.ask}{#key s.ask.request}<Blocks blocks={s.ask.blocks} session={s.id} />{/key}{/if}

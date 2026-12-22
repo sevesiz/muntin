@@ -6,6 +6,7 @@
   import { prefs } from '../settings.svelte'
   import { store } from '../store.svelte'
   import { base } from '../types'
+  import AgentChoice from './AgentChoice.svelte'
   import Mark from './Mark.svelte'
   import Status from './Status.svelte'
 
@@ -58,8 +59,9 @@
   <section class="new" aria-labelledby="start-new">
     <div class="mark"><Mark size={56} /></div>
     <h2 id="start-new">New session</h2>
+    <AgentChoice />
     {#if here}<button class="path here" onclick={() => store.newSession(here)}><b>In this folder</b><span>{here}</span></button>{/if}
-    <button class="path" onclick={() => store.driver?.chooseFolder()}><b>In another folder</b><span>Choose a folder on this computer</span></button>
+    <button class="path" onclick={() => store.driver?.chooseFolder(prefs.agent)}><b>In another folder</b><span>Choose a folder on this computer</span></button>
     {#if recent.length}
       <h3>Recent folders</h3>
       <div class="recent scroll">{#each recent as f (f)}<button title={f} onclick={() => store.newSession(f)}><b>{base(f)}</b><span>{f}</span></button>{/each}</div>

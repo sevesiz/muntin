@@ -3,20 +3,22 @@
   import { untrack } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
   import { pop } from '../motion'
-  import { haikuPlans, sessionChoices, prefs } from '../settings.svelte'
+  import { codexChoices, haikuPlans, sessionChoices, prefs } from '../settings.svelte'
   import { store } from '../store.svelte'
+  import { nameOf } from '../types'
   let { at: opened }: { at: { id: string; x: number; y: number } } = $props()
   // Kept from when it opened: the store lets go of it before the closing animation ends.
   const at = untrack(() => opened)
   const s = $derived(store.get(at.id))
+  const choices = $derived(s?.agent ? codexChoices : sessionChoices)
   const own = $derived(prefs.options[at.id] ?? {})
   let ask = $state<null | { command: string; label: string; optional?: boolean }>(null)
   let text = $state('')
   /** Commands go into Claude Code's own input, so they wait until it is free. */
-  const why = $derived(!store.driver ? 'Commands need the desktop app.' : s?.run === 'elsewhere' ? 'This session is open in another terminal.' : s?.status === 'running' ? 'Commands are available when the reply finishes.' : s?.status === 'waiting' ? 'Answer Claude first.' : '')
+  const why = $derived(!store.driver ? 'Commands need the desktop app.' : s?.run === 'elsewhere' ? 'This session is open in another terminal.' : s?.status === 'running' ? 'Commands are available when the reply finishes.' : s?.status === 'waiting' ? `Answer ${nameOf(s)} first.` : '')
   const rows = [['model', 'Model'], ['effort', 'Effort'], ['mode', 'Permissions']] as const
   const run = (command: string) => { if (!store.ownMenu(at.id, command)) store.driver?.command(at.id, command); store.panel = null }
-  const commands: [string, string, string?][] = [
+  const commands: [string, string, string?][] = untrack(() => s?.agent) ? [['/review', 'Review changes'], ['/rewind', 'Rewind'], ['/branch', 'Branch']] : [
     ['/goal', 'Set a goal', 'Keep working until this is true'], ['/btw', 'Side question', 'Your question. It isn’t added to the conversation'],
     ...(prefs.tools ? [['/muntin:split', 'Split into sessions', 'The task to divide'], ['/muntin:handoff', 'Hand off'], ['/muntin:tour', 'Tour the changes']] as [string, string, string?][] : []),
     ['/code-review', 'Review changes'], ['/rewind', 'Rewind'], ['/branch', 'Branch'], ['/export', 'Export'],
@@ -45,12 +47,12 @@
         <form onsubmit={submit}><input class="field" id="panel-text" aria-label={ask.label} placeholder={ask.label} bind:value={text} {@attach focus} /><button class="btn go" disabled={!text.trim()}>{ask.command === '/rename' ? 'Rename' : 'Send'}</button></form>
       {/if}
       {#each rows as [key, label] (key)}
-        <div class="row" role="group" aria-label={label}><span>{label}</span><div class="seg slide">{#each sessionChoices[key] as [value, name] (value)}<button aria-pressed={(own[key] ?? '') === value} onclick={() => store.setOptions(at.id, { [key]: value })}>{name}</button>{/each}</div></div>
+        <div class="row" role="group" aria-label={label}><span>{label}</span><div class="seg slide">{#each choices[key] as [value, name] (value)}<button aria-pressed={(own[key] ?? '') === value} onclick={() => store.setOptions(at.id, { [key]: value })}>{name}</button>{/each}</div></div>
       {/each}
-      <small>{s.restart ? 'Applies when the current work finishes.' : 'Only for this session, from your next message.'}{#if s.model} Now using {s.model}{s.effort ? `, ${s.effort} effort` : ''}.{/if}{#if own.model === 'haiku' && own.mode === 'plan'} {haikuPlans}{/if}</small>
+      <small>{s.restart ? 'Applies when the current work finishes.' : 'Only for this session, from your next message.'}{#if s.model}{' '}Now using {s.model}{s.effort ? `, ${s.effort} effort` : ''}.{/if}{#if own.model === 'haiku' && own.mode === 'plan'} {haikuPlans}{/if}</small>
       <div class="row ctx"><span>Context</span><div class="track" role="meter" aria-label="Context used" aria-valuenow={s.context} aria-valuemin="0" aria-valuemax="100"><i class={{ high: s.context >= 80 }} style:width="{s.context}%"></i></div><em>{s.context}%</em>
         <button class="btn" disabled={!!why} title="Summarize the conversation to free up context" onclick={() => run('/compact')}>Compact</button><button class="btn" disabled={!!why} title="Start with an empty context. This conversation stays in the list." onclick={() => run('/clear')}>Clear</button></div>
-      <div class="row"><span>Remote</span>{#if s.remote && s.awake}<p>On. Continue on your phone or at claude.ai.</p><button class="btn" onclick={() => { store.driver?.link(s.remote!); store.panel = null }}>Open</button><button class="btn" disabled={!!why} title="Opens Claude Code’s own panel in the terminal" onclick={() => run('/remote-control')}>QR code or turn off</button>{:else}<p>Continue this session on your phone.</p><button class="btn" disabled={!!why} title="/remote-control" onclick={() => run('/remote-control')}>Turn on</button>{/if}</div>
+      {#if !s.agent}<div class="row"><span>Remote</span>{#if s.remote && s.awake}<p>On. Continue on your phone or at claude.ai.</p><button class="btn" onclick={() => { store.driver?.link(s.remote!); store.panel = null }}>Open</button><button class="btn" disabled={!!why} title="Opens Claude Code’s own panel in the terminal" onclick={() => run('/remote-control')}>QR code or turn off</button>{:else}<p>Continue this session on your phone.</p><button class="btn" disabled={!!why} title="/remote-control" onclick={() => run('/remote-control')}>Turn on</button>{/if}</div>{/if}
       <div class="cmds">{#each commands as [command, label, needs] (command)}<button disabled={!!why} title={command} onclick={() => { if (needs) { ask = { command, label: needs }; text = '' } else run(command) }}>{label}</button>{/each}</div>
       {#if why}<small>{why}</small>{/if}
     </div>

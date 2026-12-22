@@ -6,6 +6,7 @@
   import Question from './Question.svelte'
 
   let { blocks, session, folder = store.get(session)?.folder, note }: { blocks: Block[]; session: string; folder?: string; note?: string } = $props()
+  const codex = $derived(!!store.get(session)?.agent)
   const count = (b: Extract<Block, { t: 'diff' }>, k: string) => b.lines.filter((l) => l[0] === k).length
 </script>
 
@@ -34,12 +35,12 @@
     <section class={['ask', { done: b.answer }]}>
       <div class="cmd">{b.command}</div>
       {#if b.answer}
-        <p class="why">{b.answer === 'denied' ? 'Denied' : b.answer === 'always' ? 'Always allowed in this folder' : 'Allowed once'}</p>
+        <p class="why">{b.answer === 'denied' ? 'Denied' : b.answer === 'always' ? (codex ? 'Allowed for this session' : 'Always allowed in this folder') : 'Allowed once'}</p>
       {:else}
         <p class="why">{b.reason}</p>
         <div class="acts">
           <button class="btn go" onclick={() => store.answer(session, b, 'once')}>Allow once</button>
-          {#if !b.noAlways}<button class="btn" onclick={() => store.answer(session, b, 'always')}>Always allow</button>{/if}
+          {#if !b.noAlways}<button class="btn" onclick={() => store.answer(session, b, 'always')}>{codex ? 'Allow for this session' : 'Always allow'}</button>{/if}
           <button class="btn" onclick={() => store.answer(session, b, 'denied')}>Deny</button>
         </div>
       {/if}

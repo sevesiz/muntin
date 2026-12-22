@@ -54,6 +54,7 @@
     {:else if cell.view === 'usage'}
       {#if store.usage.fiveHour !== null}{@render bar('5-hour limit', store.usage.fiveHour, `Resets ${store.usage.fiveHourReset}`)}{:else}<p class="off first">Limits appear after the first reply from a session that Muntin runs.</p>{/if}
       {#if store.usage.week !== null}{@render bar('Weekly limit', store.usage.week, `Resets ${store.usage.weekReset}`)}{/if}
+      {#each store.codex.limits as l (l.name)}{@render bar(`Codex, ${l.name.toLowerCase()}`, l.used, l.reset && `Resets ${l.reset}`)}{/each}
       {#if using.length}<h3>Context used by session</h3>{/if}
       {#each using as s (s.id)}{@render bar(s.title, s.context, '')}{/each}
     {:else if cell.view === 'files'}
@@ -65,7 +66,7 @@
       <p class="sum"><b>{awake.length} running</b>, {(awake.reduce((n, s) => n + s.mb, 0) / 1024).toFixed(1)} GB of memory</p>
       {#each store.driver ? awake : store.sessions as s (s.id)}
         <div class="proc"><span class={{ off: !s.awake }}>{s.title}</span>
-          {#if s.awake}<span class="v">{s.mb} MB</span>{#if s.run === 'elsewhere'}<span class="off">Other terminal</span>{:else}<button disabled={s.status !== 'idle'} onclick={() => store.sleep(s.id)}>Sleep</button>{/if}{:else}<span class="off">Asleep</span>{/if}</div>
+          {#if s.awake}<span class="v">{s.agent ? 'Codex' : `${s.mb} MB`}</span>{#if s.run === 'elsewhere'}<span class="off">Other terminal</span>{:else}<button disabled={s.status !== 'idle'} onclick={() => store.sleep(s.id)}>Sleep</button>{/if}{:else}<span class="off">Asleep</span>{/if}</div>
       {/each}
     {:else if cell.view === 'command'}
       <p class="cmd">{cell.command}</p>

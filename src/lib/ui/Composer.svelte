@@ -1,14 +1,17 @@
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments'
-  import { prefs, sessionChoices, slashCommands, type SlashAction } from '../settings.svelte'
+  import { codexChoices, codexCommands, prefs, sessionChoices, slashCommands, type SlashAction } from '../settings.svelte'
   import { pop } from '../motion'
+  import { fill, fold, folds, hold, marked, saidIn, tokens } from '../pastes'
   import { store } from '../store.svelte'
-  import { tick } from 'svelte'
+  import { nameOf } from '../types'
+  import { tick, untrack } from 'svelte'
   let { session, autofocus = false }: { session: string; autofocus?: boolean } = $props()
   let images = $state<string[]>([])
   let pick = $state(0)
   let hidden = $state(false)
   const text = $derived(store.drafts[session] ?? '')
+  const pastes = $derived(tokens(text, store.pasted[session]))
   const s = $derived(store.get(session))
   /** Typing into a waiting terminal could pick an answer, so sending stops until it is settled. */
   const held = $derived(s?.ask ? 'Answer the request above first' : s?.blocked ? 'Answer in the terminal first' : '')
@@ -18,8 +21,8 @@
   let caret = $state(0), dropping = $state(false)
   const commands = $derived<Command[]>([
     ...prefs.prompts.map((p) => ({ name: `/${p.name}`, does: p.text.split('\n')[0]!.slice(0, 80), run: { insert: p.text } })),
-    ...(store.driver ? slashCommands.map((c) => ('settings' in c.run ? { ...c, run: { type: true } as const } : c)) : slashCommands),
-    ...added.filter((a) => !slashCommands.some((c) => c.name === a.name)).map((a) => ({ ...a, run: { type: true } as const })),
+    ...(s?.agent ? codexCommands : store.driver ? slashCommands.map((c) => ('settings' in c.run ? { ...c, run: { type: true } as const } : c)) : slashCommands),
+    ...(s?.agent ? [] : added).filter((a) => !slashCommands.some((c) => c.name === a.name)).map((a) => ({ ...a, run: { type: true } as const })),
   ])
   /** The file name being typed after an @, up to the cursor. */
   const at = $derived(/(?:^|\s)@([^\s"@]*)$/.exec(text.slice(0, caret))?.[1])
@@ -34,7 +37,7 @@
   $effect(() => { if (folder && text.startsWith('/')) void store.addedIn(folder).then((l) => (added = l)) })
   $effect(() => { if (folder && at !== undefined) void store.filesIn(folder).then((l) => (files = l)) })
   const mode = $derived(s?.mode ?? prefs.options[session]?.mode ?? '')
-  const modeName = $derived(sessionChoices.mode.find(([v]) => v && v === mode)?.[1] ?? (mode ? mode[0]!.toUpperCase() + mode.slice(1) : 'Default'))
+  const modeName = $derived((s?.agent ? codexChoices : sessionChoices).mode.find(([v]) => v && v === mode)?.[1] ?? (mode ? mode[0]!.toUpperCase() + mode.slice(1) : 'Default'))
 
   const focus = (el: HTMLTextAreaElement) => { if (autofocus) el.focus({ preventScroll: true }) }
   const picture = (f: File) => /^image\/(png|jpeg|gif|webp)$/.test(f.type)
@@ -47,7 +50,27 @@
       catch (e) { store.notify('failed', `${f.name} couldn’t be added. ${e}`, session) }
     }
   }
+  const kept = () => (store.pasted[session] ??= [])
+  // A message that comes back to the box brings its pasted texts along.
+  $effect.pre(() => { if (marked(text)) untrack(() => { const t = fold(text, kept()); store.drafts[session] = t; caret = t.length }) })
+  /** Changes the box as if by typing, so Ctrl+Z works. */
+  function replace(from: number, to: number, by: string) {
+    const box = document.getElementById(`in-${session}`) as HTMLTextAreaElement
+    box.focus()
+    box.setSelectionRange(from, to)
+    document.execCommand(by ? 'insertText' : 'delete', false, by)
+  }
+  const unfold = (p: { token: string; text: string; from: number }) => replace(p.from, p.from + p.token.length, p.text)
   function paste(e: ClipboardEvent) {
+    const long = e.clipboardData?.getData('text/plain').replace(/\r\n?/g, '\n') ?? ''
+    if (folds(long)) {
+      e.preventDefault()
+      const box = e.currentTarget as HTMLTextAreaElement, end = box.selectionStart, last = pastes.find((p) => p.from + p.token.length === end && p.text === long)
+      // Pasting the same again right after shows all of it, as in Claude Code.
+      if (last && end === box.selectionEnd) unfold(last)
+      else replace(end, box.selectionEnd, hold(kept(), long))
+      return
+    }
     const files = [...(e.clipboardData?.files ?? [])]
     if (!files.length || e.clipboardData?.types.includes('text/plain')) return
     e.preventDefault()
@@ -64,9 +87,9 @@
   }
   /** Earlier messages, for the arrow keys. `back` counts from the newest. */
   let back = $state(-1)
-  const past = $derived([...new Set((s?.turns ?? []).filter((t) => t.role === 'user').map((t) => t.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])).join('\n').trim()).filter(Boolean).reverse())])
+  const past = $derived([...new Set((s?.turns ?? []).filter((t) => t.role === 'user').map((t) => saidIn(t).trim()).filter(Boolean).reverse())])
   function recall(step: number) {
-    if (back >= 0 && past[back] !== text) back = -1
+    if (back >= 0 && past[back] !== fill(text, store.pasted[session])) back = -1
     if ((back < 0 && (text || step < 0)) || back + step >= past.length) return false
     back += step
     store.drafts[session] = past[back] ?? ''
@@ -76,8 +99,9 @@
   let escaped = 0
   function send(now = false) {
     if (!ready) { if (now) store.sendNow(session); return }
-    store.send(session, text.trim(), $state.snapshot(images), now)
+    store.send(session, fill(text.trim(), store.pasted[session]), $state.snapshot(images), now)
     store.drafts[session] = ''
+    delete store.pasted[session]
     images = []
     back = -1
   }
@@ -113,6 +137,8 @@
       if (!text && !held && store.driver && s?.turns.length) { if (Date.now() - escaped < 700) { escaped = 0; store.ownMenu(session, '/rewind') } else escaped = Date.now(); e.preventDefault(); return }
     }
     if (e.key === 'ArrowUp' && s?.waiting && !box.selectionStart && !box.selectionEnd && !e.shiftKey) { e.preventDefault(); store.takeBack(session); return }
+    const whole = e.key === 'Backspace' && box.selectionStart === box.selectionEnd && pastes.find((p) => p.from + p.token.length === box.selectionStart)
+    if (whole) { e.preventDefault(); replace(whole.from, whole.from + whole.token.length, ''); return }
     const plain = !e.shiftKey && !e.ctrlKey && !e.altKey
     if (plain && e.key === 'ArrowUp' && (back >= 0 || !box.selectionStart) && recall(1)) { e.preventDefault(); return }
     if (plain && e.key === 'ArrowDown' && back >= 0 && box.selectionStart === text.length && recall(-1)) { e.preventDefault(); return }
@@ -129,12 +155,15 @@
   {#if images.length}
     <div class="imgs">{#each images as src, i}<button in:pop aria-label="Remove image {i + 1}" onclick={() => images.splice(i, 1)}><img {src} alt="Pasted {i + 1}" /></button>{/each}</div>
   {/if}
+  {#if pastes.length}
+    <div class="pastes">{#each pastes as p (p.from)}<details><summary><b>{p.token.slice(1, -1)}</b><i>{p.text.trim().split('\n')[0]}</i></summary><pre class="scroll">{p.text}</pre><button onclick={() => unfold(p)}>Edit in the message</button></details>{/each}</div>
+  {/if}
   <div class="row">
-    <textarea id="in-{session}" rows="1" aria-label="Message" placeholder={held || (s?.status === 'running' ? 'Add a message while Claude works' : 'Message, or / for commands')} value={text}
+    <textarea id="in-{session}" rows="1" aria-label="Message" placeholder={held || (s?.status === 'running' ? `Add a message while ${nameOf(s)} works` : 'Message, or / for commands')} value={text}
       oninput={(e) => { store.drafts[session] = e.currentTarget.value; pick = 0; hidden = false; caret = e.currentTarget.selectionStart }} onselect={(e) => (caret = e.currentTarget.selectionStart)} onkeydown={key} onpaste={paste} {@attach focus}></textarea>
     {#if mode}<button class="mode" title="Permission mode. Shift+Tab changes it." onclick={() => store.nextMode(session)}>{modeName}</button>{/if}
     {#if s?.canBack && !text}<button class="btn" title="Let the command run on while Claude continues (Ctrl+B)" onclick={() => store.driver?.background(session)}>Background</button>{/if}
-    {#if store.driver && s?.status === 'running' && !text}<button class="btn" onclick={() => store.driver?.stop(session)}>Stop</button>{:else}<button class="btn go" disabled={!ready} title={s?.status === 'running' ? 'Claude gets it after the current step. Ctrl+Enter doesn’t wait.' : undefined} onclick={() => send()}>Send</button>{/if}
+    {#if store.driver && s?.status === 'running' && !text}<button class="btn" onclick={() => store.driver?.stop(session)}>Stop</button>{:else}<button class="btn go" disabled={!ready} title={s?.status === 'running' ? s.agent ? 'Codex gets it when the reply is finished. Ctrl+Enter adds it to the work now.' : 'Claude gets it after the current step. Ctrl+Enter doesn’t wait.' : undefined} onclick={() => send()}>Send</button>{/if}
   </div>
 </div>
 
@@ -146,6 +175,8 @@
   .composer { container-type: inline-size; } .mode { align-self: center; padding: 3px 8px; border-radius: 6px; font-size: 13px; color: var(--dim); white-space: nowrap; } .mode:hover { color: var(--ink); background: var(--soft); } @container (max-width: 330px) { .mode { display: none; } }
   textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: none; padding: 5px 8px; line-height: 1.5; field-sizing: content; max-height: 200px; }
   textarea::placeholder { color: var(--dim); opacity: 1; }
+  .pastes { display: grid; gap: 6px; padding: 2px 4px 8px; } .pastes details { border: 1px solid var(--line); border-radius: 8px; font-size: 13px; min-width: 0; } .pastes summary { display: flex; align-items: baseline; gap: 9px; padding: 5px 10px; cursor: pointer; list-style: none; } .pastes b { flex: none; font-weight: 600; } .pastes i { min-width: 0; font: 12px/1.6 var(--mono); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pastes pre { margin: 0; padding: 8px 10px; max-height: 220px; overflow: auto; border-block: 1px solid var(--line); font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; } .pastes button { padding: 5px 10px; color: var(--dim); } .pastes button:hover { color: var(--ink); text-decoration: underline; }
   .imgs { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 4px 8px; }
   img { display: block; height: 60px; max-width: 140px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
   .slash { position: absolute; left: -1px; right: -1px; bottom: calc(100% + 6px); max-height: 232px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgb(0 0 0 / .16); padding: 5px; z-index: 4; }

@@ -1,6 +1,6 @@
 import type { Tree } from './layout'
 import type { FontName, ThemeName } from './themes'
-import type { Cell, NoticeKind, Options, SideTab, Todo } from './types'
+import type { Agent, Cell, NoticeKind, Options, SideTab, Todo } from './types'
 
 /** Muntin's own settings, kept on this computer. */
 const defaults = {
@@ -28,7 +28,13 @@ const defaults = {
   /** `small` also covers any layout with three panes or more. */
   hover: 'small' as 'small' | 'always' | 'off',
   hoverDelay: 450,
+  /** How long the pointer rests beside an enlarged pane before it closes. Below zero it stays. */
+  leaveDelay: 220,
   maxAwake: 6,
+  /** Show Codex sessions, when Codex is installed. */
+  codex: true,
+  /** What a new session runs on. */
+  agent: 'claude' as Agent,
   popups: { needs: true, reply: true, done: true, failed: true, conflict: true, limit: true, note: true } as Record<NoticeKind, boolean>,
 }
 const KEY = 'muntin.settings'
@@ -47,6 +53,13 @@ export const sessionChoices = {
   effort: [['', 'Default'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max']],
   mode: [['', 'Default'], ['manual', 'Ask first'], ['acceptEdits', 'Accept edits'], ['plan', 'Plan only'], ['auto', 'Auto']],
 } as const
+
+/** The same for Codex. Its models and efforts are what the account can use. */
+export const codexChoices = $state<Record<'model' | 'effort' | 'mode', [string, string][]>>({
+  model: [['', 'Default']], effort: [['', 'Default']],
+  mode: [['', 'Default'], ['read-only', 'Read only'], ['auto', 'Edit this folder'], ['full-access', 'Full access']],
+})
+export const codexCommands = [['/compact', 'Summarize to free up context'], ['/clear', 'Start with an empty context'], ['/rewind', 'Go back to an earlier point'], ['/review', 'Review uncommitted changes'], ['/branch', 'Try another direction in a copy']].map(([name, does]) => ({ name: name!, does: does!, run: { type: true } as const }))
 
 /** Checked with Claude Code 2.1.354. */
 export const haikuPlans = 'Claude Code plans with Sonnet when Haiku is chosen.'

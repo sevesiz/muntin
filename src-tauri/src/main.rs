@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod codex;
 mod commands;
 mod config;
 mod files;
@@ -145,6 +146,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(pty::Tabs::default())
+        .manage(codex::Codex::default())
         .manage(transcripts::Cache::default())
         .manage(transcripts::History::default())
         .setup(|app| {
@@ -159,13 +161,14 @@ fn main() {
             app_info, start_folder, signed_in, install_claude, save_image, save_copy,
             transcripts::list_sessions, transcripts::live_sessions, transcripts::read_transcript, transcripts::find_transcript, transcripts::search_sessions, transcripts::list_agents, transcripts::usage_history,
             files::list_files, files::read_file, files::write_file, files::file_modified, files::git_changes, files::run_command,
+            codex::codex_found, codex::codex_start, codex::codex_send,
             commands::list_commands, config::read_config, config::write_config,
             pty::open_tab, pty::write_tab, pty::resize_tab, pty::close_tab, hook::answer_permission, hook::answer_call
         ])
         .build(tauri::generate_context!())
         .expect("Muntin could not start")
         .run(|app, event| {
-            if let tauri::RunEvent::Exit = event { app.state::<pty::Tabs>().close_all() }
+            if let tauri::RunEvent::Exit = event { app.state::<pty::Tabs>().close_all(); app.state::<codex::Codex>().close() }
         });
 }
 

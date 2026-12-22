@@ -1,9 +1,10 @@
 <!-- Draws Markdown from tokens. HTML in a message is shown as text and never run. -->
 <script lang="ts">
-  import { marked, type Token, type Tokens } from 'marked'
+  import type { Token, Tokens } from 'marked'
+  import { read } from '../markdown'
   import { store } from '../store.svelte'
   let { text }: { text: string } = $props()
-  const tokens = $derived(marked.lexer(text, { gfm: true }))
+  const tokens = $derived(read(text))
   const plain = (s: string) => s.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&amp;', '&')
   const web = (href: string) => /^https?:\/\//i.test(href)
 </script>

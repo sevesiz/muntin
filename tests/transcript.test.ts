@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { mark } from '../src/lib/pastes.ts'
 import { diffLines, readPrompt, Transcript } from '../src/lib/transcript.ts'
 
 const user = (uuid: string, parentUuid: string | null, content: unknown, more = {}) => ({ type: 'user', uuid, parentUuid, message: { content }, ...more })
@@ -39,7 +40,7 @@ test('a changed format is reported as unreadable', () => {
 test('text added by Claude Code is not shown as yours', () => {
   assert.equal(readPrompt('<system-reminder>secret</system-reminder>'), null)
   assert.deepEqual(readPrompt('<command-message>x</command-message><command-name>/model</command-name>\n<command-args>opus</command-args>'), { text: '/model opus' })
-  assert.deepEqual(readPrompt('<pasted_content id="a">\nhello\n</pasted_content>\nfix'), { text: 'hello\nfix' })
+  assert.deepEqual(readPrompt('<pasted_content id="a">\nhello\n</pasted_content>\nfix'), { text: `${mark('hello')}\nfix` })
   assert.deepEqual(readPrompt('<task-notification><summary>Build done</summary></task-notification>'), { note: 'Build done' })
   assert.equal(feed(user('1', null, 'meta', { isMeta: true }), user('2', null, 'from peer', { origin: { kind: 'peer' } })).prompts, 0)
 })

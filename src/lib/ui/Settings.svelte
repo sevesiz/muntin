@@ -4,11 +4,12 @@
   import { prefs, savePrefs } from '../settings.svelte'
   import { about, store } from '../store.svelte'
   import { noticeLabel, type NoticeKind } from '../types'
+  import CodexDefaults from './CodexDefaults.svelte'
   import Defaults from './Defaults.svelte'
   import Icon from './Icon.svelte'
 
-  const pages = [['claude', 'Claude Code'] as const, ['look', 'Appearance'] as const, ['muntin', 'Muntin'] as const, ['prompts', 'Saved prompts'] as const, ['notify', 'Notifications'] as const]
-  let page = $state<'claude' | 'look' | 'muntin' | 'prompts' | 'notify'>(pages[0]![0])
+  const pages = $derived([['claude', 'Claude Code'] as const, ...(store.codex.on ? [['codex', 'Codex'] as const] : []), ['look', 'Appearance'] as const, ['muntin', 'Muntin'] as const, ['prompts', 'Saved prompts'] as const, ['notify', 'Notifications'] as const])
+  let page = $state<'claude' | 'codex' | 'look' | 'muntin' | 'prompts' | 'notify'>('claude')
   let name = $state(''), text = $state('')
   function addPrompt(e: SubmitEvent) {
     e.preventDefault()
@@ -31,6 +32,8 @@
       <button class="icon x" aria-label="Close settings" onclick={() => (store.settings = null)}><Icon name="close" /></button>
       {#if page === 'claude'}
         <Defaults />
+      {:else if page === 'codex'}
+        <CodexDefaults />
       {:else if page === 'look'}
         <div class="themes" role="radiogroup" aria-label="Theme">
           {#each Object.entries(themes) as [k, t]}
@@ -48,9 +51,11 @@
         <div class="row"><label for="set-rail">Side bar<small>What is open, and every dashboard.</small></label><select id="set-rail" bind:value={prefs.rail}><option value="left">On the left</option><option value="right">On the right</option><option value="off">Off</option></select></div>
         <div class="row"><label for="set-tabs">Tabs at the top<small>Each tab has its own layout.</small></label><select id="set-tabs" bind:value={prefs.tabBar}><option value="hover">When the pointer is near</option><option value="always">Always</option></select></div>
         <div class="row"><label for="set-agents">Agents beside their session<small>In the pane you’re using, when it’s wide enough.</small></label><select id="set-agents" bind:value={prefs.agentSide}><option value="right">On the right</option><option value="left">On the left</option><option value="off">Compact row</option></select></div>
+        <label class="row chk"><span><span>Show Codex<small>Runs OpenAI’s Codex next to Claude Code, if it is installed. Applies when Muntin opens again.</small></span></span><input id="set-codex" type="checkbox" bind:checked={prefs.codex} /></label>
         <label class="row chk"><span><span>Let Claude use this window<small>Claude can open files, suggest sessions and add to-dos. Adds /muntin:split, /muntin:handoff and /muntin:tour to sessions you start here. Your Claude Code settings aren’t changed.</small></span></span><input id="set-tools" type="checkbox" bind:checked={prefs.tools} /></label>
         <div class="row"><label for="set-hover">Enlarge a pane on hover<small>Clicking the enlarge button always works.</small></label><select id="set-hover" bind:value={prefs.hover}><option value="small">With three or more, or when small</option><option value="always">All panes</option><option value="off">Off</option></select></div>
-        <div class="row"><label for="set-delay">Hover delay</label><select id="set-delay" bind:value={prefs.hoverDelay}><option value={250}>Short</option><option value={450}>Medium</option><option value={800}>Long</option></select></div>
+        <div class="row"><label for="set-delay">Opens after<small>How long the pointer rests on a pane before it grows.</small></label><select id="set-delay" bind:value={prefs.hoverDelay}>{#each [100, 250, 450, 800, 1500, 2500] as n (n)}<option value={n}>{n / 1000} s</option>{/each}</select></div>
+        <div class="row"><label for="set-leave">Closes after<small>How long the pointer rests outside it. Esc closes it right away.</small></label><select id="set-leave" bind:value={prefs.leaveDelay}>{#each [0, 220, 500, 1000, 2000] as n (n)}<option value={n}>{n ? `${n / 1000} s` : 'Right away'}</option>{/each}<option value={-1}>Only with Esc or a click</option></select></div>
         <div class="row"><label for="set-awake">Sessions running at once<small>Each one uses about 250 MB. Past this number, the session idle longest goes to sleep and resumes when you message it.</small></label><select id="set-awake" bind:value={prefs.maxAwake}>{#each [2, 4, 6, 8, 12, 16] as n}<option value={n}>{n}</option>{/each}</select></div>
         {#if store.driver}
           {#if about.version}<p>Claude Code {about.version}. {about.version === about.tested ? 'Muntin was tested with this version.' : `Muntin was tested with ${about.tested}. If a conversation looks wrong, use the terminal view.`}</p>{/if}

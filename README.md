@@ -9,6 +9,8 @@ Muntin runs the `claude.exe` you already installed, unmodified. It never handles
 
 A muntin is one of the bars that divide a window into panes.
 
+It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you have it.
+
 **Status:** early. It works with real sessions, but Claude Code's transcript format is undocumented and can change. When Muntin can't show something, it switches to the real terminal.
 
 ## What it does
@@ -59,6 +61,7 @@ The tools only change what is on screen, so they run without a permission prompt
 
 - **Layouts you shape yourself.** Drag borders to resize, drag a pane, session or dashboard onto another's edge to split it or onto its middle to swap. Save an arrangement as a workspace.
 - **A small editor** (`Ctrl+E`) that follows Claude's edits and never overwrites a file that changed on disk, and **Git changes** (`Ctrl+Shift+D`).
+- **Long pastes stay out of the way.** They stand as one line in the message box and in the conversation, and open with a click. Paste the same text twice to see all of it in the box.
 - **Clean copying**, without the terminal's line breaks, pasted images, and saved prompts, found by typing `/`.
 - Eleven themes, each light and dark. Motion can be turned off, and follows Windows' setting for animations.
 
@@ -66,6 +69,18 @@ The tools only change what is on screen, so they run without a permission prompt
 |---|---|
 | ![A session with two agents beside it](docs/agents.png) | ![The side bar with what is open, next to four dashboards](docs/dashboards.png) |
 | ![The start screen, with three sessions ticked](docs/start.png) | ![The editor](docs/editor.png) |
+
+## Codex (experimental)
+
+With OpenAI's Codex CLI installed, each new session can use Claude Code or Codex, and both kinds share the same list, tabs, layouts, notices and permission buttons. Without Codex, nothing changes.
+
+- Replies, edits and commands, approvals, stopping, messages while it works, images, `!`, `/compact`, `/review`, copies, and rewinding the conversation.
+- Model, effort and access for one session, or Codex's own defaults in Settings > Codex.
+- Limits next to Claude Code's.
+
+Muntin starts Codex's own `codex app-server` and uses the sign-in that Codex already has. Run `codex login` in a terminal first. Tested with Codex 0.179.0. OpenAI marks this interface as experimental, so an update can break it.
+
+Not there yet: skills and MCP windows, asking several models across both, token history, and a terminal view. Muntin can't tell when a Codex session is also open in a terminal or editor, so continue it in one place at a time. To hide Codex, turn off *Show Codex* in Settings > Muntin.
 
 ## Install
 
@@ -80,7 +95,7 @@ The setup file isn't code-signed, so Windows SmartScreen may warn you. To check 
 
 ## Privacy
 
-Muntin has no server, account or telemetry. It reads Claude Code's files in `~/.claude`, changes its settings file only when you change a default in Settings, and keeps its own settings on your computer. Pasted images are saved in `%TEMP%\muntin-images` so that Claude can read them, and Muntin doesn't delete them.
+Muntin has no server, account or telemetry. It reads Claude Code's files in `~/.claude`, changes its settings file only when you change a default in Settings, and keeps its own settings on your computer. With Codex, it asks Codex's own program for sessions and settings and doesn't read its files. Pasted images are saved in `%TEMP%\muntin-images` so that Claude can read them, and Muntin doesn't delete them.
 
 Command monitors run the commands you type, on a timer, with your permissions.
 
@@ -109,10 +124,11 @@ If Rust can't find `link.exe`, put `scripts\msvc.cmd` in front of the command.
 
 - `src/lib/live.svelte.ts` runs sessions and turns their events into interface state.
 - `src/lib/transcript.ts` is the only place that interprets transcripts.
+- `src/lib/codex.svelte.ts` runs Codex sessions, and `src/lib/codexItems.ts` is the only place that interprets them.
 - `src/lib/tools.ts` carries out what Claude asks of the window. The skills are in `src-tauri/plugin/`.
 - `src/lib/layout.ts` holds the layout as a tree of splits.
 - `src/lib/themes.ts` holds the themes. A test checks that their text is readable.
-- `src-tauri/src/`: `pty.rs` runs `claude.exe`, `hook.rs` receives its hooks, `tools.rs` offers the window's tools to Claude, `transcripts.rs` reads sessions, `config.rs` changes Claude Code's defaults, `files.rs` serves the editor, Git and command monitors.
+- `src-tauri/src/`: `pty.rs` runs `claude.exe`, `codex.rs` runs Codex, `hook.rs` receives its hooks, `tools.rs` offers the window's tools to Claude, `transcripts.rs` reads sessions, `config.rs` changes Claude Code's defaults, `files.rs` serves the editor, Git and command monitors.
 
 To release, set the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, then push a matching tag such as `v0.1.0`.
 

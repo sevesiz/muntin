@@ -3,6 +3,7 @@
  * The format is undocumented and changes, so: unknown content is shown as it is, never dropped,
  * and `unreadable` tells the window to fall back to the terminal.
  */
+import { blocksOf, mark, saidIn } from './pastes.ts'
 import type { Block, Turn } from './types'
 
 type Json = Record<string, any>
@@ -55,7 +56,7 @@ export function toolBlock(name: string, input: Json, folder: string): Block {
 
 /** What the user typed, or a short note for text that Claude Code added. */
 export function readPrompt(raw: string): { text: string } | { note: string } | null {
-  const text = raw.replace(/<system-reminder[^>]*>[\s\S]*?<\/system-reminder[^>]*>/g, '').replace(/<\/?pasted_content[^>]*>\n?/g, '').trim()
+  const text = raw.replace(/<system-reminder[^>]*>[\s\S]*?<\/system-reminder[^>]*>/g, '').replace(/<pasted_content[^>]*>\n?([\s\S]*?)\n?<\/pasted_content[^>]*>/g, (_, t) => mark(t)).replace(/<\/?pasted_content[^>]*>\n?/g, '').trim()
   if (!text) return null
   const tag = (n: string) => text.match(new RegExp(`<${n}>([\\s\\S]*?)</${n}>`))?.[1]?.trim()
   if (text.startsWith('<command-name>') || text.startsWith('<command-message>')) return { text: [tag('command-name'), tag('command-args')].filter(Boolean).join(' ') }
@@ -69,6 +70,7 @@ export function readPrompt(raw: string): { text: string } | { note: string } | n
   if (text.startsWith('[Request interrupted by user')) return { note: 'You stopped this reply' }
   return { text }
 }
+const typed = (p: { text: string }) => blocksOf(p.text)
 
 export class Transcript {
   turns: LiveTurn[] = []
@@ -109,7 +111,7 @@ export class Transcript {
     const last = this.turns.at(-1)
     if (last?.role !== 'user') return
     this.turns.pop()
-    return last.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])).join('\n\n')
+    return saidIn(last)
   }
 
   /** Leaves out a message and what followed. In the file they stay, until the next message goes another way. */
@@ -163,7 +165,7 @@ export class Transcript {
   private local(text: string, r: Json) {
     const p = readPrompt(text)
     if (!p) return
-    if ('text' in p) return this.push('user', [{ t: 'p', text: p.text }], r)
+    if ('text' in p) return this.push('user', typed(p), r)
     // The grid of /context is drawn for a terminal. The same figures follow as a table.
     if (!/^Context usage\b/.test(p.note)) this.push('note', [{ t: 'p', text: p.note }], r)
   }
@@ -185,7 +187,7 @@ export class Transcript {
       if (b.type === 'image') { if (b.source?.type === 'base64' && /^image\/(png|jpeg|gif|webp)$/.test(b.source.media_type)) images.push(`data:${b.source.media_type};base64,${b.source.data}`); continue }
       if (b.type !== 'text') { blocks.push(unknown(b)); continue }
       const p = readPrompt(String(b.text ?? ''))
-      if (p && 'text' in p) blocks.push({ t: 'p', text: p.text })
+      if (p && 'text' in p) blocks.push(...typed(p))
       else if (p) note = p.note
     }
     if (note.startsWith('You stopped')) this.stopped = true
