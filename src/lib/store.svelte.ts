@@ -430,7 +430,7 @@ export class Store {
     const n: Notice = { id: uid(), kind, session: id, text, at: new Date(), read: seen }
     this.notices.unshift(n)
     if (seen || !prefs.popups[kind]) return
-    if (!document.hasFocus()) this.driver?.attention(kind === 'needs')
+    if (prefs.flash && !document.hasFocus()) this.driver?.attention(kind === 'needs')
     this.toasts = [n.id, ...this.toasts].slice(0, 3)
     if (kind !== 'needs') setTimeout(() => this.dropToast(n.id), 7000)
   }

@@ -75,6 +75,7 @@
         {#each Object.entries(noticeLabel) as [k, l]}
           <label class="row chk"><span><Icon name={k as NoticeKind} />{l}</span><input id="pop-{k}" type="checkbox" bind:checked={prefs.popups[k as NoticeKind]} /></label>
         {/each}
+        <label class="row chk"><span><span>Flash the taskbar button<small>When one of these pops up while another window is in front.</small></span></span><input id="set-flash" type="checkbox" bind:checked={prefs.flash} /></label>
       {/if}
     </div>
   </div>

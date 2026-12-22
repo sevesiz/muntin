@@ -180,7 +180,7 @@ export type Notice = { id: string; kind: NoticeKind; session?: string; text: str
 
 export const noticeLabel: Record<NoticeKind, string> = {
   needs: 'Needs your approval', reply: 'New reply', done: 'Task finished',
-  failed: 'Something failed', conflict: 'Two sessions edit one file', limit: 'Usage limit is close', note: 'Message from Claude',
+  failed: 'Something failed', conflict: 'Two sessions edit one file', limit: 'Usage limit is close', note: 'Message',
 }
 export const monitorLabel: Record<MonitorKind, string> = {
   overview: 'All sessions', agents: 'Agents', todo: 'To-do', history: 'Token history',

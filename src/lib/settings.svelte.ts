@@ -35,6 +35,8 @@ const defaults = {
   codex: true,
   /** What a new session runs on. */
   agent: 'claude' as Agent,
+  /** Flash the taskbar button for a notice while another window is in front. */
+  flash: false,
   popups: { needs: true, reply: true, done: true, failed: true, conflict: true, limit: true, note: true } as Record<NoticeKind, boolean>,
 }
 const KEY = 'muntin.settings'
