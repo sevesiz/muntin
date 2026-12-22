@@ -1,6 +1,6 @@
-<!-- One question with what came of it. Folded, it is a line to find it by. Open, the work stays folded above the answer. -->
+<!-- One question with what came of it. The work behind an answer stays folded above it. -->
 <script lang="ts">
-  import { changed, gist, parts, span, tally, type Exchange, type Step } from '../exchange'
+  import { changed, clock, parts, span, tally, type Exchange, type Step } from '../exchange'
   import { store } from '../store.svelte'
   import type { Block, Session } from '../types'
   import Blocks from './Blocks.svelte'
@@ -8,7 +8,7 @@
   import Said from './Said.svelte'
   import TurnActions from './TurnActions.svelte'
   /** `live`: Claude is working on this one now. */
-  let { e, s, open, live }: { e: Exchange; s: Session; open: boolean; live: boolean } = $props()
+  let { e, s, live }: { e: Exchange; s: Session; live: boolean } = $props()
   let el = $state<HTMLElement>()
   let whole = $state(false)
 
@@ -16,13 +16,7 @@
   const files = $derived(changed(p.steps))
   const text = $derived(e.ask?.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])) ?? [])
   const long = $derived(text.join('\n').length > 900 || text.join('\n').split('\n').length > 14)
-  const line = $derived(text.join(' ').replace(/^.*[\\/]muntin-images[\\/][\w-]+\.\w+$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 240) || (e.ask ? 'Image' : 'Earlier work'))
   const took = $derived(span((e.rest.at(-1)?.end ?? 0) - (e.ask?.at ?? Infinity)))
-  const time = $derived.by(() => {
-    if (!e.ask?.at) return ''
-    const d = new Date(e.ask.at), clock = d.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: false })
-    return d.toDateString() === new Date().toDateString() ? clock : `${d.toLocaleDateString('en', { month: 'short', day: 'numeric' })}, ${clock}`
-  })
   const key = $derived(`work ${e.id}`)
   const work = $derived(store.opened[key] ?? live)
   /** Blocks in a row are drawn together, and notes stand between them. */
@@ -43,16 +37,10 @@
   })
 </script>
 
-{#if !open}
-  <button class="line" aria-expanded="false" onclick={() => (store.opened[e.id] = true)}>
-    <Icon name="right" /><span class="t"><b>{line}</b>{#if p.answer.length || p.notes.length}<span class="g">{gist(p.answer) || p.notes.at(-1)}</span>{/if}</span>
-    <span class="m">{time}{#if files.length}<br />{files.length} {files.length === 1 ? 'file' : 'files'} changed{/if}</span>
-  </button>
-{:else}
-  <section bind:this={el} class="open">
+  <section bind:this={el} class="open" data-exchange={e.id}>
     {#if e.ask}
       <div class="you">
-        <div class="who"><b>You</b><span>{time}</span><button class="icon" aria-label="Fold this question and its answer" title="Fold" aria-expanded="true" onclick={() => (store.opened[e.id] = false)}><Icon name="down" /></button></div>
+        <div class="who"><b>You</b><span>{clock(e.ask.at)}</span></div>
         <div class={['said', { cut: long && !whole }]}><Said turn={e.ask} /></div>
         {#if long}<button class="all" onclick={() => (whole = !whole)}>{whole ? 'Show less' : 'Show all of it'}</button>{/if}
       </div>
@@ -71,17 +59,13 @@
       {#if p.answer.length}<TurnActions turn={{ id: e.id, role: 'claude', blocks: p.answer }} session={s.id} />{/if}
     {/if}
   </section>
-{/if}
 {#if p.compacted}<p class="cut-here">Claude summarized everything above to free up context. You can still read all of it here.</p>{/if}
 
 <style>
-  .line { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 10px; border-radius: var(--r); text-align: left; font-size: 14.5px; line-height: 1.45; } .line:hover { background: var(--soft); }
-  .line > :global(svg) { margin-top: 3px; color: var(--dim); }
-  .t { flex: 1; display: grid; } .t > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .t b { font-weight: 620; } .g { color: var(--dim); }
-  .m { flex: none; text-align: right; font-size: 12.5px; line-height: 1.6; color: var(--dim); font-variant-numeric: tabular-nums; }
-  .open { padding: 10px 0 22px; }
+  .open { padding: 10px 0 22px; scroll-margin-top: 8px; }
+  .open:global(.found) .you { animation: found 1.4s ease-out; } @keyframes found { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } }
   .you { margin: 0 0 16px clamp(0px, 9%, 64px); padding: 10px 16px 13px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 11%, var(--bg)); }
-  .who { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--dim); } .who b { font-weight: 680; } .you .who b { color: var(--accent); } .who .icon { margin: -2px -8px -2px auto; }
+  .who { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--dim); } .who b { font-weight: 680; } .you .who b { color: var(--accent); }
   .claude { margin-bottom: 6px; } .claude b { color: var(--ink); }
   .said { font-weight: 520; line-height: 1.55; } .cut { max-height: 15em; overflow: hidden; mask-image: linear-gradient(#000 75%, transparent); }
   .all { margin-top: 4px; font-size: 13.5px; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; } .all:hover { color: var(--ink); }

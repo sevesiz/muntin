@@ -78,6 +78,9 @@ export class Transcript {
   /** The tool that waits for a choice only the terminal shows, if any. */
   question = ''
   stopped = false
+  /** Messages that Claude Code holds until it can pass them on, and all it has given back for editing. */
+  queue: string[] = []
+  back: string[] = []
   /** The session's address on claude.ai while Remote Control is on. */
   remote = ''
   private seen = 0
@@ -137,6 +140,7 @@ export class Transcript {
       this.user(a.prompt, r, a.origin?.kind ?? (a.commandMode === 'task-notification' ? a.commandMode : undefined))
       return
     }
+    if (r.type === 'queue-operation') return this.hold(String(r.operation), typeof r.content === 'string' ? r.content : '')
     if (r.type === 'bridge-session') { this.remote = r.bridgeSessionId ? this.remote || address(`https://claude.ai/code/${String(r.bridgeSessionId).replace(/^cse_/, 'session_')}`) : ''; return }
     if (r.subtype === 'bridge_status') { this.remote = address(r.url); return }
     if (r.type === 'system') { if (r.subtype === 'compact_boundary') this.push('note', [{ t: 'p', text: 'Earlier messages were summarized to free up context' }], r); return }
@@ -144,6 +148,14 @@ export class Transcript {
     this.seen++
     if (r.type === 'assistant') this.assistant(r)
     else if (!r.isMeta && !r.isCompactSummary) this.user(r.message?.content, r, r.origin?.kind)
+  }
+
+  private hold(what: string, text: string) {
+    if (what === 'enqueue') this.queue.push(text)
+    else { // One row for each message, also when all are given back at once.
+      if (what === 'popAll') this.back.push(text)
+      const i = what !== 'dequeue' ? this.queue.indexOf(text) : 0; if (i >= 0) this.queue.splice(i, 1)
+    }
   }
 
   private user(content: unknown, r: Json, origin?: string) {

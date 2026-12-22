@@ -18,7 +18,7 @@
   import Suggest from './Suggest.svelte'
   import Status from './Status.svelte'
   /** `front`: this is the pane in use. The others show what is going on in them instead of a message box. */
-  let { s, dense = false, autofocus = false, front = true }: { s: Session; dense?: boolean; autofocus?: boolean; front?: boolean } = $props()
+  let { s, dense = false, autofocus = false, front = true, center = false }: { s: Session; dense?: boolean; autofocus?: boolean; front?: boolean; center?: boolean } = $props()
   let w = $state(0)
   const agents = $derived(store.agentsOf(s.id))
   const rail = $derived(front && agents.length > 0 && prefs.agentSide !== 'off' && w >= 760)
@@ -30,9 +30,28 @@
   const last = $derived(s.turns.findLast((t) => t.role === 'user'))
   let before: Exchange[] = []
   const list = $derived((before = exchanges(s.turns, before)))
-  const isOpen = (e: Exchange, i: number) => store.opened[e.id] ?? (prefs.fold === 'none' || i === list.length - 1 || !e.ask)
-  const some = $derived(list.some((e, i) => !isOpen(e, i)))
-  const all = (open: boolean) => { for (const e of list) store.opened[e.id] = open }
+  /** What the reader sent last, so sending goes to the end of the conversation. */
+  const sent = $derived(`${last?.id ?? ''} ${s.queued?.length ?? 0}`)
+  let talk = $state<HTMLElement>(), col = $state<HTMLElement>()
+  $effect(() => {
+    const to = store.found
+    if (to?.session !== s.id || !talk) return
+    const el = [...talk.querySelectorAll<HTMLElement>('[data-exchange]')].find((x) => x.dataset.exchange === to.id)
+    if (!el) return
+    el.scrollIntoView({ block: 'start', behavior: 'instant' })
+    el.classList.remove('found'); void el.offsetWidth; el.classList.add('found')
+  })
+  /** On its own, a conversation sits in the middle of the window, whatever is open beside it, as far as there is room. */
+  let shift = $state(0)
+  $effect(() => {
+    void prefs.rail
+    if (!center || !col) { shift = 0; return }
+    const place = () => { const r = col!.getBoundingClientRect(), free = Math.max(0, (r.width - 740) / 2); shift = Math.round(Math.max(-free, Math.min(free, innerWidth / 2 - r.left - r.width / 2))) }
+    const o = new ResizeObserver(place)
+    o.observe(col)
+    addEventListener('resize', place)
+    return () => { o.disconnect(); removeEventListener('resize', place) }
+  })
 
   let loading = false
   /** Reads further back, and keeps the line being read where it is. */
@@ -50,15 +69,15 @@
 {#if store.raw[s.id]}<Raw {s} />{:else}
 <div class={['split', prefs.agentSide]} bind:clientWidth={w}>
 {#if rail}<aside class="scroll" aria-label="Agents">{#each agents as a (a.id)}<div animate:flip={glide()} transition:side={{ x: prefs.agentSide === 'left' ? -20 : 20 }}><AgentTile {a} /></div>{/each}</aside>{/if}
-<div class="col">
-  <div class="scroll talk" data-session={s.id} onscroll={(e) => { if (e.currentTarget.scrollTop < 150) void earlier(e.currentTarget) }} {@attach stick(() => [s.turns, s.queued?.length, s.ask, s.suggested, below])}>
+<div class="col" bind:this={col} style:--shift="{shift}px">
+  <div class="scroll talk" bind:this={talk} data-session={s.id} onscroll={(e) => { if (e.currentTarget.scrollTop < 150) void earlier(e.currentTarget) }} {@attach stick(() => sent)}>
     <article class={{ dense, settled }}>
       {#if s.more}<button class="btn more" onclick={(e) => earlier(e.currentTarget.closest<HTMLElement>('.talk')!)}>Show earlier messages</button>{/if}
       {#if s.fresh && !s.turns.length && !s.queued?.length}<p class="note">New session in {s.folder}. Claude Code starts when you send a message.</p>{/if}
       {#if s.unreadable && !s.turns.length}<p class="note">Muntin can’t read this conversation. This version of Claude Code may store it differently. The terminal still works.</p>{/if}
-      {#if list.length > 2}<div class="many"><span>{list.length} questions</span><button onclick={() => all(some)}>{some ? 'Open all' : 'Fold all'}</button></div>{/if}
-      {#each list as e, i (e.id)}<ExchangeView {e} {s} open={isOpen(e, i)} live={i === list.length - 1 && s.status !== 'idle'} />{/each}
-      {#each s.queued ?? [] as q}<div class="sent"><b>You</b><Said turn={{ id: 'q', role: 'user', blocks: [{ t: 'p', text: q }] }} /></div>{/each}
+      {#each list as e, i (e.id)}<ExchangeView {e} {s} live={i === list.length - 1 && s.status !== 'idle'} />{/each}
+      {#each s.queued ?? [] as q}<div class={['sent', { waits: s.waiting }]}><b>You{#if s.waiting}<span>Waiting for the current step</span>{/if}</b><Said turn={{ id: 'q', role: 'user', blocks: [{ t: 'p', text: q }] }} /></div>{/each}
+      {#if s.waiting && s.queued?.length}<div class="hold"><button onclick={() => { store.takeBack(s.id); document.getElementById(`in-${s.id}`)?.focus() }}>Edit<kbd>↑</kbd></button><button onclick={() => store.sendNow(s.id)}>Send now<kbd>Ctrl Enter</kbd></button></div>{/if}
       {#if s.asks?.length}<p class="note">{s.asks.length} more {s.asks.length === 1 ? 'request' : 'requests'} after this one</p>{/if}
       {#if s.ask}{#key s.ask.request}<Blocks blocks={s.ask.blocks} session={s.id} />{/key}{/if}
       {#if s.suggested?.length}<Suggest {s} />{/if}
@@ -94,17 +113,18 @@
   .chips button { flex: none; max-width: 210px; padding: 3px 10px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 1px solid var(--line); border-radius: 6px; color: var(--dim); }
   .chips .on { color: var(--ink); border-color: var(--accent); }
   .talk { flex: 1; min-height: 0; }
-  article { max-width: 740px; margin: 0 auto; padding: 24px 28px 32px; font-size: var(--text, 16px); }
+  article { position: relative; left: var(--shift); max-width: 740px; margin: 0 auto; padding: 24px 28px 32px; font-size: var(--text, 16px); }
   article > :global(*) { transition: opacity .25s, translate .25s cubic-bezier(.2,.8,.2,1); }
   .settled > :global(*) { @starting-style { opacity: 0; translate: 0 8px; } }
+  .sent b span { margin-left: 9px; font-weight: 400; color: var(--dim); } .waits { opacity: 1; margin-bottom: 8px; background: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 30%, transparent); }
+  .hold { display: flex; justify-content: flex-end; gap: 18px; margin-bottom: 16px; font-size: 13.5px; color: var(--dim); } .hold button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
   .note { margin: 0 0 18px; color: var(--dim); font-size: .92em; white-space: pre-wrap; overflow-wrap: anywhere; }
   .more { display: block; margin: 0 auto 24px; }
   .sent { margin: 0 0 16px clamp(0px, 9%, 64px); padding: 10px 16px 13px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 11%, var(--bg)); opacity: .65; font-weight: 520; line-height: 1.55; } .sent b { font-size: 13px; color: var(--accent); }
-  .many { display: flex; justify-content: space-between; padding: 0 10px 6px; font-size: 13px; color: var(--dim); } .many button:hover { color: var(--ink); text-decoration: underline; }
   .other { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 10px 14px; border-radius: calc(var(--r) + 4px); background: var(--soft); font-size: 14px; color: var(--dim); } .other span { flex: 1 1 240px; }
   .out { margin-bottom: 8px; } .out > :first-child { flex: 1 1 260px; } .acts { display: flex; gap: 8px; }
   .busy { margin-top: 18px; }
-  .foot { width: 100%; max-width: 740px; margin: 0 auto; padding: 0 20px 18px; }
+  .foot { position: relative; left: var(--shift); width: 100%; max-width: 740px; margin: 0 auto; padding: 0 20px 18px; }
   .dense { font-size: calc(var(--text, 16px) - 1px); }
   article.dense { padding: 14px 18px 20px; }
   .foot.dense { padding: 0 10px 10px; }

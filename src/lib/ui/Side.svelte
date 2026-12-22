@@ -4,19 +4,21 @@
   import { prefs, savePrefs } from '../settings.svelte'
   import { store } from '../store.svelte'
   import { monitorKinds, monitorLabel, type Cell, type SideTab } from '../types'
+  import Chat from './Chat.svelte'
   import Icon, { tabIcon } from './Icon.svelte'
   import Monitor from './Monitor.svelte'
   import Open from './Open.svelte'
 
-  const tabs = ['open', ...monitorKinds] as const
-  const label = (t: SideTab) => (t === 'open' ? 'Open now' : monitorLabel[t])
+  const tabs = ['open', 'chat', ...monitorKinds] as const
+  const label = (t: SideTab) => (t === 'open' ? 'Open now' : t === 'chat' ? 'Questions and answers' : monitorLabel[t])
+  const board = (t: SideTab): t is Exclude<SideTab, 'open' | 'chat'> => t !== 'open' && t !== 'chat'
   const count = $derived<Partial<Record<SideTab, number>>>({ activity: store.unread, overview: store.sessions.filter((s) => s.status === 'waiting').length })
   /** In a narrow window the tab lies over the panes, so it opens only when asked. */
   const narrow = new MediaQuery('max-width: 820px')
   let asked = $state(false)
   const tab = $derived(prefs.side && (!narrow.current || asked) ? prefs.side : null)
   function choose(t: SideTab) { const close = tab === t; asked = !close; prefs.side = close ? '' : t; savePrefs() }
-  const cell = $derived<Extract<Cell, { kind: 'monitor' }> | null>(tab && tab !== 'open' ? { kind: 'monitor', view: tab } : null)
+  const cell = $derived<Extract<Cell, { kind: 'monitor' }> | null>(tab && board(tab) ? { kind: 'monitor', view: tab } : null)
 
   function resize(e: PointerEvent) {
     if (e.button) return
@@ -32,8 +34,8 @@
 <div class={['side', prefs.rail]}>
   <nav aria-label="Side bar">
     {#each tabs as t (t)}
-      <button class={{ on: tab === t }} aria-label={count[t] ? `${label(t)}, ${count[t]}` : label(t)} title={t === 'open' ? label(t) : `${label(t)}. Drag it out to show it as a pane.`} aria-pressed={tab === t}
-        draggable={t !== 'open'} ondragstart={(e) => { if (t !== 'open') e.dataTransfer?.setData('application/x-cell', JSON.stringify({ kind: 'monitor', view: t })) }} onclick={() => choose(t)}>
+      <button class={{ on: tab === t }} aria-label={count[t] ? `${label(t)}, ${count[t]}` : label(t)} title={!board(t) ? label(t) : `${label(t)}. Drag it out to show it as a pane.`} aria-pressed={tab === t}
+        draggable={board(t)} ondragstart={(e) => { if (board(t)) e.dataTransfer?.setData('application/x-cell', JSON.stringify({ kind: 'monitor', view: t })) }} onclick={() => choose(t)}>
         <Icon name={tabIcon[t]} />{#if count[t]}<i class={{ wait: t === 'overview' }}>{count[t]}</i>{/if}
       </button>
     {/each}
@@ -45,7 +47,7 @@
       <header><h2>{label(tab)}</h2>
         {#if cell}<button class="icon" aria-label="Show {label(tab)} as a pane" title="Show as a pane" onclick={() => store.beside({ ...cell })}><Icon name="panes" /></button>{/if}
         <button class="icon" aria-label="Close side bar" title="Close" onclick={() => choose(tab)}><Icon name="close" /></button></header>
-      {#if cell}<Monitor {cell} />{:else}<Open />{/if}
+      {#if cell}<Monitor {cell} />{:else if tab === 'chat'}<Chat />{:else}<Open />{/if}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="edge" onpointerdown={resize}></div>
     </section>

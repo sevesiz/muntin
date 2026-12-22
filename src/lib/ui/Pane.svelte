@@ -39,11 +39,11 @@
   /** Opens after the pointer rests here, but never while you are typing elsewhere. */
   function move(e: PointerEvent) {
     clearTimeout(timer)
-    if (e.pointerType !== 'mouse' || e.buttons || !cell || alone || store.peek || prefs.hover === 'off' || (prefs.hover === 'small' && !small)) return
+    if (e.pointerType !== 'mouse' || e.buttons || !cell || alone || store.peek || prefs.hover === 'off' || (prefs.hover === 'small' && !small && store.slots.length < 3) || getSelection()?.toString()) return
     // Right after a pane closes, the pointer must travel before another can open.
     if (hover && Math.hypot(e.clientX - hover.x, e.clientY - hover.y) < 40) return
     const t = document.activeElement
-    if ((t instanceof HTMLTextAreaElement && t.value.trim()) || t?.closest('.cm-editor')) return
+    if ((t instanceof HTMLTextAreaElement && t.value.trim()) || t?.closest('.cm-editor, .xterm')) return
     timer = setTimeout(() => { if (!store.peek && !store.switcher && store.settings === null) lift(false) }, prefs.hoverDelay)
   }
   $effect(() => () => clearTimeout(timer))
@@ -99,7 +99,7 @@
         {:else}<span class="a">{s.blocked ?? (gist || (s.unreadable ? 'Muntin can’t read this conversation. The terminal still works.' : store.driver && s.path && !s.loaded ? 'Reading the conversation' : s.turns.length ? '' : 'No messages yet'))}</span>{/if}
         <Status {s} />
       </button>
-    {:else if s}<SessionView {s} dense={!alone} front={alone || store.front === i} />
+    {:else if s}<SessionView {s} center={alone} dense={!alone} front={alone || store.front === i} />
     {:else if cell.kind === 'monitor'}<Monitor {cell} />
     {:else if cell.kind === 'file'}<Editor {cell} />
     {:else if cell.kind === 'changes'}<Changes {cell} />{/if}

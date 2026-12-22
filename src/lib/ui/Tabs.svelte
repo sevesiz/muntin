@@ -1,12 +1,23 @@
-<!-- Tabs along the top. Each has its own layout, so related sessions can be kept together. -->
+<!-- Tabs, each with its own layout. At rest they are a row of short bars. The list comes down when the pointer rests there. -->
 <script lang="ts">
   import { flip } from 'svelte/animate'
   import { slotsOf } from '../layout'
   import { glide, pop } from '../motion'
+  import { untrack } from 'svelte'
+  import { prefs } from '../settings.svelte'
   import { store, type WorkTab } from '../store.svelte'
   import Icon from './Icon.svelte'
   import Panes from './Panes.svelte'
-  let editing = $state(''), over = $state('')
+  let editing = $state(''), over = $state(''), near = $state(false)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const fixed = $derived(prefs.tabBar === 'always')
+  const down = $derived(fixed || near || !!editing || !!over)
+  /** A short wait on the way in, so passing by on the way to a button above doesn't open it. */
+  function reach(on: boolean, wait = on ? 110 : 260) { clearTimeout(timer); timer = setTimeout(() => (near = on), wait) }
+  // Switching by keyboard shows for a moment where you are.
+  let was = untrack(() => store.tab)
+  $effect(() => { if (store.tab === was) return; was = store.tab; untrack(() => { near = true; reach(false, 1300) }) })
+  $effect(() => () => clearTimeout(timer))
 
   const sessions = (t: WorkTab) => { const v = store.view(t); return slotsOf(v.tree).flatMap((i) => { const c = v.cells[i], s = c?.kind === 'session' ? store.get(c.id) : undefined; return s ? [s] : [] }) }
   const carries = (e: DragEvent) => !!e.dataTransfer?.types.some((t) => t.startsWith('application/x-'))
@@ -25,6 +36,9 @@
   const focus = (el: HTMLInputElement) => { el.focus(); el.select() }
 </script>
 
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class={['strip', { fixed, down }]} onpointerenter={() => reach(true)} onpointerleave={() => reach(false)} ondragenter={(e) => { if (carries(e)) reach(true, 0) }} ondragleave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) reach(false) }} ondragover={(e) => { if (carries(e)) reach(true, 0) }} onfocusin={() => reach(true, 0)} onfocusout={() => reach(false)}>
+{#if !fixed}<div class="marks" aria-hidden="true">{#each store.tabs as t (t.id)}{const list = $derived(sessions(t))}<i class={{ on: t.id === store.tab, wait: list.some((s) => s.status === 'waiting'), fresh: t.id !== store.tab && list.some((s) => store.noticesFor(s.id).length) }}></i>{/each}</div>{/if}
 <nav class="scroll" aria-label="Tabs">
   {#each store.tabs as t (t.id)}
     {const list = $derived(sessions(t))}
@@ -44,10 +58,16 @@
   <button class={['icon', { over: over === '+' }]} aria-label="New tab" title="New tab (Ctrl T). Drop a pane here to give it a tab of its own." onclick={() => store.addTab()}
     ondragover={(e) => { if (carries(e)) { e.preventDefault(); over = '+' } }} ondragleave={() => (over = '')} ondrop={(e) => drop(e, null)}><Icon name="plus" /></button>
 </nav>
+</div>
 
 <style>
-  nav { display: flex; align-items: center; gap: 3px; flex: none; height: 36px; padding: 0 8px; border-top: 1px solid var(--line); background: var(--soft); overflow-x: auto; scrollbar-width: none; }
-  .tab { position: relative; display: flex; align-items: center; flex: 0 1 220px; min-width: 84px; height: 28px; border-radius: 7px; font-size: 13.5px; color: var(--dim); transition: background .12s, color .12s; }
+  .strip { position: relative; z-index: 14; flex: none; height: 11px; }
+  .marks { display: flex; justify-content: center; align-items: center; gap: 5px; height: 100%; padding-bottom: 4px; transition: opacity .12s; } .down .marks { opacity: 0; }
+  .marks i { width: 16px; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 20%, transparent); transition: width .2s cubic-bezier(.2,.8,.2,1), background .2s; } .marks .fresh { background: var(--accent); } .marks .on { width: 30px; background: var(--dim); } .marks .wait { background: var(--wait); }
+  nav { position: absolute; top: 0; left: 50%; max-width: min(1000px, 92vw); display: flex; align-items: center; gap: 3px; height: 42px; padding: 0 7px; border: 1px solid var(--line); border-radius: 11px; background: var(--soft); box-shadow: 0 14px 36px rgb(0 0 0 / .2); overflow-x: auto; scrollbar-width: none; opacity: 0; pointer-events: none; transform: translate(-50%, -10px); transition: opacity .13s, transform .18s cubic-bezier(.2,.8,.2,1); }
+  .down nav { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+  .fixed { height: 36px; } .fixed nav { left: 0; right: 0; max-width: none; height: 36px; justify-content: safe center; border-width: 1px 0 0; border-radius: 0; box-shadow: none; transform: none; }
+  .tab { position: relative; display: flex; align-items: center; flex: 0 1 220px; width: 190px; min-width: 84px; height: 28px; border-radius: 7px; font-size: 13.5px; color: var(--dim); transition: background .12s, color .12s; }
   .tab:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); } .on, .on:hover { background: var(--bg); color: var(--ink); box-shadow: 0 0 0 1px var(--line); } .on { font-weight: 620; }
   .over { box-shadow: 0 0 0 2px var(--accent) !important; }
   .name { flex: 1; display: flex; align-items: center; gap: 7px; height: 100%; padding: 0 10px; } .name span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

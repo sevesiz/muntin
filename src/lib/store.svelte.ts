@@ -50,7 +50,10 @@ class Store {
   log = $state(false)
   verify = $state<VerifyDraft | null>(null)
   raw = $state<Record<string, boolean>>({})
-  /** Questions, and the work behind answers, that were opened or folded by hand. */
+  /** A question to scroll to. A new object each time, so the same one can be asked for again. */
+  found = $state.raw<null | { session: string; id: string }>(null)
+  goTo(session: string, id: string) { this.raw[session] = false; this.found = { session, id } }
+  /** The work behind answers that was opened or folded by hand. */
   opened = $state<Record<string, boolean>>({})
   tabs = $state.raw<WorkTab[]>([blankTab()])
   tab = $state(this.tabs[0]!.id)
@@ -440,9 +443,25 @@ class Store {
       this.notify(kind, p?.t === 'p' ? p.text.replaceAll('**', '') : '', id)
     }, ms)
   }
-  send(id: string, text: string, images: string[]) {
-    if (this.driver) { if (this.peek) this.peek.pinned = false; this.driver.send(id, text, images); return }
+  /** Messages that wait for Claude go back into the message box, to be changed or dropped. */
+  takeBack(id: string) {
+    const s = this.get(id)
+    if (!s?.waiting) return
+    if (this.driver) return this.driver.takeBack(id)
+    this.drafts[id] = [...(s.queued ?? []), this.drafts[id]].filter(Boolean).join('\n')
+    Object.assign(s, { queued: [], waiting: 0 })
+  }
+  sendNow(id: string) {
+    const s = this.get(id)
+    if (!s?.waiting) return
+    if (this.driver) return this.driver.sendNow(id)
+    for (const text of s.queued ?? []) s.turns.push({ id: uid(), role: 'user', blocks: [{ t: 'p', text }] })
+    Object.assign(s, { queued: [], waiting: 0 })
+  }
+  send(id: string, text: string, images: string[], now = false) {
+    if (this.driver) { if (this.peek) this.peek.pinned = false; this.driver.send(id, text, images, now); return }
     const s = this.get(id)!
+    if (s.status === 'running' && !now) { s.queued = [...(s.queued ?? []), text]; s.waiting = s.queued.length; return }
     s.when = 'now'
     s.turns.push({ id: uid(), role: 'user', blocks: text ? [{ t: 'p', text }] : [], images })
     if (this.peek) this.peek.pinned = false

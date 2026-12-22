@@ -20,12 +20,12 @@ const defaults = {
   rail: 'left' as 'left' | 'right' | 'off',
   side: 'open' as SideTab | '',
   sideWidth: 270,
-  /** Earlier questions are folded to a line, or all of them are open. */
-  fold: 'earlier' as 'earlier' | 'none',
-  tabs: 'always' as 'always' | 'several',
+  /** Whether the list of tabs stays, or comes down when the pointer is near. */
+  tabBar: 'hover' as 'hover' | 'always',
   agentSide: 'right' as 'right' | 'left' | 'off',
   options: {} as Record<string, Options>,
   todos: [] as Todo[],
+  /** `small` also covers any layout with three panes or more. */
   hover: 'small' as 'small' | 'always' | 'off',
   hoverDelay: 450,
   maxAwake: 6,

@@ -67,3 +67,8 @@ test('Remote Control is on until its row is empty, and only claude.ai addresses 
   t.feed([{ type: 'bridge-session', bridgeSessionId: '' }]); assert.equal(t.remote, '')
   t.feed([{ type: 'system', subtype: 'bridge_status', url: 'https://example.com/code/session_1' }]); assert.equal(t.remote, '')
 })
+test('messages that wait are counted until they are passed on or taken back', () => {
+  const t = new Transcript('x'), op = (operation: string, content?: string) => ({ type: 'queue-operation', operation, content })
+  t.feed([op('enqueue', 'a'), op('enqueue', 'b'), op('enqueue', 'c'), op('dequeue'), op('remove', 'c'), op('enqueue', 'd')]); assert.deepEqual(t.queue, ['b', 'd'])
+  t.feed([op('popAll', 'b'), op('popAll', 'd')]); assert.deepEqual([t.queue, t.back], [[], ['b', 'd']])
+})

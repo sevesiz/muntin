@@ -27,9 +27,9 @@
 </script>
 
 <header data-tauri-drag-region>
-  <button class="where" onclick={() => (store.switcher = 'replace')} oncontextmenu={(e) => { if (current && !current.parent) store.openPanel(e, current.id) }}><Mark size={20} busy={store.sessions.some((s) => s.status === 'running')} wait={store.sessions.some((s) => s.status === 'waiting')} /><b>{current?.title ?? 'Open a session'}</b><span>{current?.folder ?? ''}</span><kbd>Ctrl K</kbd></button>
-  {#if store.slots.length === 1 && current}<Badges session={current.id} />{/if}
-  <div class="grip" data-tauri-drag-region></div>
+  <div class="end" data-tauri-drag-region><Mark size={20} busy={store.sessions.some((s) => s.status === 'running')} wait={store.sessions.some((s) => s.status === 'waiting')} /></div>
+  <div class="mid" data-tauri-drag-region><button class="where" onclick={() => (store.switcher = 'replace')} oncontextmenu={(e) => { if (current && !current.parent) store.openPanel(e, current.id) }}><b>{current?.title ?? 'Open a session'}</b><span>{current?.folder ?? ''}</span><kbd>Ctrl K</kbd></button>{#if store.slots.length === 1 && current}<Badges session={current.id} />{/if}</div>
+  <div class="end right" data-tauri-drag-region>
   {#if tight.used !== null}<button class={['use', { high: tight.used >= 80 }]} title="Usage limits" onclick={() => store.openMonitor('usage')}>{tight.name} {tight.used}%</button>{/if}
   <button class="icon" aria-label="Terminal" title="Terminal (Ctrl `)" aria-pressed={!!store.raw[current?.id ?? '']} disabled={!current} onclick={() => store.toggleTerminal()}><Icon name="terminal" /></button>
   {#if current}<SessionMenu s={current} />{/if}
@@ -40,9 +40,10 @@
     <button class="icon" aria-label="Settings" title="Settings" onclick={() => (store.settings = '')}><Icon name="gear" /></button>
   {/if}
   <WindowButtons />
+  </div>
 </header>
 <Setup />
-{#if !store.start && (prefs.tabs === 'always' || store.tabs.length > 1)}<Tabs />{/if}
+{#if !store.start}<Tabs />{/if}
 
 <div class="work">
 {#if rail}<Side />{/if}
@@ -58,13 +59,14 @@
 </div>
 
 <style>
-  header { display: flex; align-items: center; gap: 2px; height: 42px; flex: none; }
-  .where { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; margin-left: 6px; padding: 0 10px; height: 30px; border-radius: 6px; text-align: left; font-size: 14px; overflow: hidden; }
+  /* Equal ends keep the title in the middle of the window. They also leave empty space for moving it. */
+  header { display: grid; grid-template-columns: minmax(70px, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: center; gap: 10px; height: 42px; flex: none; }
+  .end { display: flex; align-items: center; gap: 2px; height: 100%; padding-left: 14px; } .right { justify-content: flex-end; padding: 0; }
+  .mid { display: flex; align-items: center; gap: 4px; height: 100%; }
+  .where { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; padding: 0 10px; height: 30px; border-radius: 6px; text-align: left; font-size: 14px; overflow: hidden; }
   .where b { font-weight: 650; } .where b, .where span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .where span, .where kbd { color: var(--dim); } .where kbd { white-space: nowrap; margin: 0; }
   .where:hover { background: var(--soft); }
-  /* Empty space for moving the window. Long titles are cut before it disappears. */
-  .grip { flex: 1 0 90px; align-self: stretch; }
   .use { font-size: 13.5px; color: var(--dim); padding: 0 10px; height: 30px; border-radius: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; } .use:hover { background: var(--soft); color: var(--ink); } .use { transition: background .12s, color .3s; } .high { color: var(--wait); font-weight: 650; }
   .bell { position: relative; } .bell i { position: absolute; top: 0; right: -1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; font: 700 11px/16px var(--font); background: var(--accent); color: var(--accent-ink); text-align: center; transition: scale .3s cubic-bezier(.3,1.8,.5,1); @starting-style { scale: .4; } }
   .ring { transform-origin: 50% 10%; animation: ring .5s ease-out; } @keyframes ring { 20% { rotate: 14deg; } 45% { rotate: -11deg; } 70% { rotate: 6deg; } }

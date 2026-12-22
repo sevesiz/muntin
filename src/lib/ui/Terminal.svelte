@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { tabOf } from '../live.svelte'
   import { store } from '../store.svelte'
   import { prefs } from '../settings.svelte'
@@ -8,12 +9,19 @@
   let { s }: { s: Session } = $props()
   const tab = $derived(tabOf(s.id))
   const dark = $derived((themes[prefs.palette] ?? themes.muntin).dark)
+  /** The pane in use gets the keyboard, unless something elsewhere has it. */
+  function mayFocus(el: HTMLElement) {
+    const has = document.activeElement, host = el.closest('.panel, section.pane')
+    if (has && has !== document.body && !host?.contains(has)) return false
+    const c = store.peek ? store.peek.cell : store.cells[store.at]
+    return c?.kind === 'session' && c.id === s.id
+  }
   $effect(() => { if (tab) paintTerminal(tab, dark[0], dark[3]) })
 </script>
 
 <div class="bar"><span>{s.blocked ?? (s.run === 'starting' ? 'Starting Claude Code' : 'Claude Code in the terminal')}</span><button onclick={() => (store.raw[s.id] = false)}>Back to conversation</button></div>
 {#key tab}
-  <div class="term" data-tab={tab} style:background={dark[0]} {@attach (el) => (tab ? showTerminal(tab, el) : undefined)}></div>
+  <div class="term" data-tab={tab} style:background={dark[0]} {@attach (el) => (tab ? untrack(() => showTerminal(tab, el, mayFocus(el))) : undefined)}></div>
 {/key}
 
 <style>

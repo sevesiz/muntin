@@ -25,9 +25,9 @@
     e.preventDefault()
     images.push(...files.map((f) => URL.createObjectURL(f)))
   }
-  function send() {
-    if (!ready) return
-    store.send(session, text.trim(), $state.snapshot(images))
+  function send(now = false) {
+    if (!ready) { if (now) store.sendNow(session); return }
+    store.send(session, text.trim(), $state.snapshot(images), now)
     store.drafts[session] = ''
     images = []
   }
@@ -47,7 +47,9 @@
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); run(hit); return }
       if (e.key === 'Escape') { e.stopPropagation(); hidden = true; return }
     }
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+    const box = e.currentTarget as HTMLTextAreaElement
+    if (e.key === 'ArrowUp' && s?.waiting && !box.selectionStart && !box.selectionEnd && !e.shiftKey) { e.preventDefault(); store.takeBack(session); return }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e.ctrlKey) }
   }
 </script>
 
@@ -61,9 +63,9 @@
     <div class="imgs">{#each images as src, i}<button in:pop aria-label="Remove image {i + 1}" onclick={() => images.splice(i, 1)}><img {src} alt="Pasted {i + 1}" /></button>{/each}</div>
   {/if}
   <div class="row">
-    <textarea id="in-{session}" rows="1" aria-label="Message" placeholder={held || 'Message, or / for commands'} value={text}
+    <textarea id="in-{session}" rows="1" aria-label="Message" placeholder={held || (s?.status === 'running' ? 'Add a message while Claude works' : 'Message, or / for commands')} value={text}
       oninput={(e) => { store.drafts[session] = e.currentTarget.value; pick = 0; hidden = false }} onkeydown={key} onpaste={paste} {@attach focus}></textarea>
-    {#if store.driver && s?.status === 'running' && !text}<button class="btn" onclick={() => store.driver?.stop(session)}>Stop</button>{:else}<button class="btn go" disabled={!ready} onclick={send}>Send</button>{/if}
+    {#if store.driver && s?.status === 'running' && !text}<button class="btn" onclick={() => store.driver?.stop(session)}>Stop</button>{:else}<button class="btn go" disabled={!ready} title={s?.status === 'running' ? 'Claude gets it after the current step. Ctrl+Enter doesn’t wait.' : undefined} onclick={() => send()}>Send</button>{/if}
   </div>
 </div>
 

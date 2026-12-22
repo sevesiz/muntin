@@ -16,17 +16,18 @@ A muntin is one of the bars that divide a window into panes.
 **Keep track of the work**
 
 - **Pick up where you left off.** When Muntin opens, tick the sessions to load, or start a new one in this folder or another.
-- **Conversations you can scan.** Each question stands apart from its answer, and earlier ones fold to a line with what came of them. The commands and edits behind an answer are one click away.
+- **Conversations you can scan.** Each question stands apart from its answer, and the commands and edits behind an answer are one click away. The side bar lists every question with what came of it: search them, read an answer there, or jump to its place.
 - **Nothing disappears after a summary.** When Claude Code compacts a conversation, the terminal can stop showing what came before. Muntin still shows all of it: keep scrolling up.
+- **Keep typing while Claude works.** A message waits for the current step. Press `↑` to take it back and change it, or `Ctrl+Enter` to send it without waiting.
 - **All sessions in one list** (`Ctrl+K`), from every folder. Tick several to open them together, pin the ones you return to, or search inside conversations.
-- **Tabs along the top** (`Ctrl+T`), each with its own layout, to keep related sessions together. Drag a pane onto a tab to move it there.
+- **Tabs** (`Ctrl+T`), each with its own layout, to keep related sessions together. They stay out of the way as a few short bars, and come down when the pointer is near. Drag a pane onto a tab to move it there.
 - **Agents beside their session**, as small live chats. Click one to read its whole conversation.
 - **Current work at a glance.** Panes you aren't using show the last thing Claude said it was doing, with its latest steps below.
 - **A side bar like an editor's.** Its first tab lists what is open: drag to reorder, change what a pane shows, or bring in a session that's running off screen. The other tabs are dashboards.
 - **Dashboards in the side bar or as panes:** all sessions sorted by who needs you, agents, to-dos you can hand to a new session, token history, limits, changed files, memory use, and your own commands.
 - **Permission requests as buttons**, with a log, pop-ups and a badge on each pane.
 
-![Earlier questions folded to a line, one opened with its answer and changed file](docs/talk.png)
+![A conversation, with all its questions and answers listed in the side bar](docs/talk.png)
 
 **Steer it without typing commands**
 

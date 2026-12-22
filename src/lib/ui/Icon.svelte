@@ -17,7 +17,7 @@
     plus: 'M8 3v10M3 8h10', phone: 'M5 1.800h6v12.400H5zM7.300 12h1.400', right: 'M6 3.500 10.500 8 6 12.500', down: 'M3.500 6 8 10.500 12.500 6',
   }
   export type IconName = keyof typeof icons
-  export const tabIcon: Record<SideTab, IconName> = { open: 'panes', overview: 'overview', agents: 'agents', todo: 'todo', files: 'files', usage: 'limit', history: 'history', processes: 'processes', activity: 'bell' }
+  export const tabIcon: Record<SideTab, IconName> = { open: 'panes', chat: 'reply', overview: 'overview', agents: 'agents', todo: 'todo', files: 'files', usage: 'limit', history: 'history', processes: 'processes', activity: 'bell' }
 </script>
 
 <script lang="ts">

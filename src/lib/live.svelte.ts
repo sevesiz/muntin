@@ -11,7 +11,7 @@ import { prefs, savePrefs } from './settings.svelte'
 import { unsaved } from './files.svelte'
 import { grid, SLOTS, validTree } from './layout'
 import { about, store, type WorkTab } from './store.svelte'
-import { createTerminal, dropTerminal } from './terminals'
+import { asking, createTerminal, dropTerminal } from './terminals'
 import { runTool } from './tools'
 import { terminalTools, toolBlock, Transcript } from './transcript'
 import type { Ask, Block, Cell, Driver, Options, Session, VerifyDraft } from './types'
@@ -106,6 +106,7 @@ async function read(s: Session) {
     s.turns = [...r.t.turns]
     s.files = [...r.t.files].filter(Boolean)
     s.remote = r.t.remote || undefined
+    s.waiting = r.t.queue.filter((q) => !q.startsWith('<')).length
     s.unreadable = r.t.unreadable
     if (r.t.title && !s.source) s.title = r.t.title
     // Every prompt in a session that Muntin created was sent from here, even on the first read.
@@ -123,7 +124,7 @@ async function read(s: Session) {
   } finally { busy.delete(s.id) }
   // The end of a long session can be nothing but tool output. Go back until there is a message to show.
   const r = readers.get(s.id)
-  // A few questions more, since the earlier ones are folded to a line each.
+  // A few questions more, so there is something to scroll up to.
   const asked = s.turns.filter((t) => t.role === 'user').length
   if (r && s.more && (asked < 1 ? r.tail < FIRST * 64 : asked < 6 && r.tail < FIRST * 4)) await earlier(s)
   else if (r) s.loaded = true
@@ -218,14 +219,46 @@ function rest() {
   if (idle) driver.sleep(idle.id)
 }
 
+/** Waits while Claude Code asks something in the terminal. False when the session ended first. */
+async function free(s: Session, tab: string) {
+  if (!asking(tab)) return true
+  needTerminal(s, 'Claude Code is asking something. Your message goes after it.')
+  while (tabs[s.id] === tab && asking(tab)) await new Promise((r) => setTimeout(r, 400))
+  if (tabs[s.id] !== tab) return false
+  Object.assign(s, { blocked: undefined, status: 'idle' })
+  store.raw[s.id] = false
+  await new Promise((r) => setTimeout(r, 400))
+  return true
+}
+
+/** Claude Code's own keys for this: Ctrl+X Ctrl+S. Unlike Ctrl+Enter, they work in any terminal. */
+const SEND_NOW = '\x18\x13'
+/** Asks Claude Code for the messages it holds, and moves them from its input to Muntin's. */
+async function takeBack(s: Session) {
+  const tab = tabs[s.id], r = readers.get(s.id)
+  if (!tab || !r || s.ask || s.blocked || asking(tab)) return
+  const n = r.t.back.length, back = () => readers.get(s.id)?.t.back.slice(n) ?? []
+  await invoke('write_tab', { tab, data: '\x1b[A' })
+  for (let i = 0; i < 12 && (!back().length || readers.get(s.id)?.t.queue.some((q) => !q.startsWith('<'))); i++) { await new Promise((d) => setTimeout(d, 120)); await read(s) }
+  const text = back().join('\n')
+  // Ctrl+K and Ctrl+U clear to both sides of the cursor, a line at a time. Ctrl+C could stop the reply.
+  const lines = Math.max(4, (text || (s.queued ?? []).join('\n')).split('\n').length + 2)
+  await invoke('write_tab', { tab, data: '\x0b'.repeat(lines * 2) + '\x15'.repeat(lines * 2) })
+  if (!text) return store.notify('note', 'Claude already has that message.', s.id)
+  s.queued = []
+  s.waiting = 0
+  store.drafts[s.id] = [text, store.drafts[s.id]].filter(Boolean).join('\n')
+}
+
 /** Types a message into the running session as a paste, so line breaks don't send it early. */
-async function type(s: Session, text: string) {
+async function type(s: Session, text: string, now = false) {
   const tab = tabs[s.id]!
+  if (!(await free(s, tab))) { s.queued = s.queued?.filter((q) => q !== text); store.drafts[s.id] ||= text; return }
   const clean = text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
   const slash = /^\/\S/.test(clean) && !clean.includes('\n')
   await invoke('write_tab', { tab, data: slash ? clean : `\x1b[200~${clean.replaceAll('\n', '\r')}\x1b[201~` })
   await new Promise((r) => setTimeout(r, 180))
-  await invoke('write_tab', { tab, data: '\r' })
+  await invoke('write_tab', { tab, data: now && !slash ? SEND_NOW : '\r' })
   // Most commands open a menu, which only the terminal can show.
   if (slash) { if (!/^\/(compact|clear|rename|goal|muntin:\w+)\b/.test(clean)) store.raw[s.id] = true; return }
   if (s.status === 'idle') {
@@ -241,7 +274,9 @@ function blankIn(folder: string) {
 }
 
 const driver: Driver = {
-  async send(id, text, images) {
+  sendNow(id) { const tab = tabs[id], s = store.get(id); if (tab && s && !s.ask && !s.blocked && !asking(tab)) void invoke('write_tab', { tab, data: SEND_NOW }).catch((e) => fail(id, e)) },
+  takeBack(id) { const s = store.get(id); if (s) void takeBack(s).catch((e) => fail(id, e)) },
+  async send(id, text, images, now) {
     const s = store.get(id)
     if (!s || s.ask || s.blocked || s.run === 'elsewhere') return
     try {
@@ -253,7 +288,7 @@ const driver: Driver = {
         if (full.length < 8000) await start(s, { prompt: full })
         else { waiting.set(id, full); await start(s) }
       } else if (s.run === 'starting') waiting.set(id, [waiting.get(id), full].filter(Boolean).join('\n\n'))
-      else await type(s, full)
+      else await type(s, full, now)
     } catch (e) { s.queued = []; fail(id, e) }
   },
   async answer(id, answer) {

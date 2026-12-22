@@ -76,3 +76,13 @@ export function span(ms: number): string {
   if (s < 1) return ''
   return s < 60 ? `${s} s` : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`
 }
+/** The question in one line. Pasted images are left out, since they reach Claude as file names. */
+export function asked(e: Exchange): string {
+  const text = e.ask?.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])).join(' ') ?? ''
+  return text.replace(/^.*[\\/]muntin-images[\\/][\w-]+\.\w+$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 240) || 'Image'
+}
+export function clock(at?: number): string {
+  if (!at) return ''
+  const d = new Date(at), time = d.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: false })
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString('en', { month: 'short', day: 'numeric' })}, ${time}`
+}

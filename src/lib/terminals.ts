@@ -3,7 +3,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 
-type Entry = { term: Terminal; fit: FitAddon; host: HTMLElement; resize: (cols: number, rows: number) => void }
+type Entry = { term: Terminal; fit: FitAddon; host: HTMLElement; resize: (cols: number, rows: number) => void; quiet: number }
 const all = new Map<string, Entry>()
 
 export function createTerminal(tab: string, build: number, input: (data: string) => void, resize: Entry['resize']) {
@@ -18,16 +18,20 @@ export function createTerminal(tab: string, build: number, input: (data: string)
   term.onData(input)
   // Copy when text is selected; otherwise Ctrl+C reaches Claude Code. Muntin's own shortcuts pass through.
   term.attachCustomKeyEventHandler((e) => {
+    // A key meant for what was here a moment ago must not answer a question that has just appeared.
+    if (Date.now() < entry.quiet || (e.key === 'Enter' && e.repeat)) { e.preventDefault(); return false }
     if (e.type !== 'keydown' || !e.ctrlKey || e.altKey) return true
     if (e.key === 'c' && term.hasSelection()) { navigator.clipboard.writeText(term.getSelection()); term.clearSelection(); return false }
     return !['`', '\\', ',', 'k', 'v', 'e', 'D'].includes(e.key)
   })
   const host = document.createElement('div')
   host.style.cssText = 'width:100%;height:100%'
-  all.set(tab, { term, fit, host, resize })
+  const entry: Entry = { term, fit, host, resize, quiet: 0 }
+  all.set(tab, entry)
   return term
 }
-export function showTerminal(tab: string, into: HTMLElement) {
+/** `take`: whether it may have the keyboard. Several can appear at once, and only the one in use should get what is typed. */
+export function showTerminal(tab: string, into: HTMLElement, take: boolean) {
   const t = all.get(tab)
   if (!t) return () => {}
   into.append(t.host)
@@ -35,8 +39,17 @@ export function showTerminal(tab: string, into: HTMLElement) {
   const size = () => { if (into.clientWidth > 40 && into.clientHeight > 40) { t.fit.fit(); t.resize(t.term.cols, t.term.rows) } }
   const watch = new ResizeObserver(size)
   watch.observe(into)
-  t.term.focus()
+  t.quiet = Date.now() + 500
+  if (take) t.term.focus()
   return () => { watch.disconnect(); if (t.host.parentElement === into) t.host.remove() }
+}
+/** Claude Code shows a menu or a question, so anything typed now would answer it. Its last lines say which keys do that. */
+export function asking(tab: string): boolean {
+  const b = all.get(tab)?.term.buffer.active
+  if (!b) return false
+  const last: string[] = []
+  for (let i = b.length - 1; i >= 0 && last.length < 2; i--) { const l = b.getLine(i)?.translateToString(true).trim(); if (l) last.push(l) }
+  return last.some((l) => /\b(enter to (confirm|select)|esc to (cancel|exit|close|go back))\b/i.test(l))
 }
 /** Claude Code draws for a dark terminal by default, so terminals use a theme's dark colours in light mode too. */
 export function paintTerminal(tab: string, background: string, foreground: string) {

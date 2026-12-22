@@ -46,6 +46,8 @@ export type Session = {
   fresh?: boolean
   /** Sent, but not in the transcript yet. */
   queued?: string[]
+  /** How many of those Claude Code holds, because Claude is still busy. They can be taken back. */
+  waiting?: number
   /** A permission request that Claude Code is holding open for Muntin's answer. */
   ask?: Ask
   /** More requests: agents can ask at the same time. */
@@ -75,7 +77,12 @@ export type Todo = { id: string; folder: string; text: string; done: boolean; se
 
 /** What the window asks of Claude Code. Without one, the store plays back sample data. */
 export type Driver = {
-  send(id: string, text: string, images: string[]): void
+  /** `now`: don't wait for the work that is going on. */
+  send(id: string, text: string, images: string[], now?: boolean): void
+  /** Hurries the messages that wait. */
+  sendNow(id: string): void
+  /** Moves the messages that wait into the message box. */
+  takeBack(id: string): void
   answer(id: string, answer: 'once' | 'always' | 'denied'): void
   verify(id: string, draft: VerifyDraft): void
   sleep(id: string): void
@@ -138,7 +145,7 @@ export const monitorLabel: Record<MonitorKind, string> = {
 }
 /** Dashboards that need no setup, in the order they are offered. */
 export const monitorKinds = ['overview', 'agents', 'todo', 'files', 'usage', 'history', 'processes', 'activity'] as const
-export type SideTab = 'open' | (typeof monitorKinds)[number]
+export type SideTab = 'open' | 'chat' | (typeof monitorKinds)[number]
 export function cellKey(c: Cell): string {
   if (c.kind === 'session') return c.id
   if (c.kind === 'monitor') return c.view === 'command' ? `command:${c.name}` : c.view
