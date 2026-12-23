@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use tauri::Manager;
 
 /// The newest Claude Code this version of Muntin was tested with.
-const TESTED: &str = "2.1.355";
+const TESTED: &str = "2.1.356";
 
 pub fn claude_exe() -> Option<PathBuf> {
     let name = if cfg!(windows) { "claude.exe" } else { "claude" };
@@ -154,7 +154,7 @@ fn main() {
         return;
     }
     if std::env::args().nth(1).as_deref() == Some("--tools") {
-        tools::serve();
+        tools::serve(std::env::args().nth(2).as_deref() == Some("manager"));
         return;
     }
     tauri::Builder::default()
@@ -175,9 +175,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app_info, start_folder, signed_in, install_claude, save_image, save_copy,
             transcripts::list_sessions, transcripts::live_sessions, transcripts::read_transcript, transcripts::find_transcript, transcripts::search_sessions, transcripts::list_agents, transcripts::usage_history,
-            files::list_files, files::find_files, files::read_file, files::write_file, files::file_modified, files::git_changes, files::run_command,
+            files::list_files, files::find_files, files::find_moved, files::is_folder, files::move_memory, files::read_file, files::write_file, files::file_modified, files::git_changes, files::run_command,
             codex::codex_found, codex::codex_start, codex::codex_send,
-            home::home_folder, home::read_settings, home::write_settings, home::new_workspace, home::starts_with_windows, home::start_with_windows,
+            home::home_folder, home::read_settings, home::write_settings, home::new_workspace, home::manager_folder, home::starts_with_windows, home::start_with_windows,
             update::this_copy, update::update_check, update::update_install,
             commands::list_commands, config::read_config, config::write_config,
             link::adopt_tabs, link::follow_tab, link::open_tab, link::write_tab, link::resize_tab, link::close_tab, link::stop_tabs, link::answer_permission, link::answer_call

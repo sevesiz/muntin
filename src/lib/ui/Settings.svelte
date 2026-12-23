@@ -9,11 +9,12 @@
   import { type NoticeKind } from '../types'
   import CodexDefaults from './CodexDefaults.svelte'
   import Defaults from './Defaults.svelte'
+  import ManagerSettings from './ManagerSettings.svelte'
   import HoverSettings from './HoverSettings.svelte'
   import Icon from './Icon.svelte'
 
-  const pages = $derived([['claude', 'Claude Code'] as const, ...(store.codex.on ? [['codex', 'Codex'] as const] : []), ['look', 'Appearance'] as const, ['hover', 'Pointer'] as const, ['muntin', 'Muntin'] as const, ['prompts', 'Saved prompts'] as const, ['notify', 'Notifications'] as const])
-  let page = $state<'claude' | 'codex' | 'look' | 'hover' | 'muntin' | 'prompts' | 'notify'>('claude')
+  const pages = $derived([['claude', 'Claude Code'] as const, ...(store.codex.on ? [['codex', 'Codex'] as const] : []), ['look', 'Appearance'] as const, ['hover', 'Pointer'] as const, ['muntin', 'Muntin'] as const, ['manager', 'Manager'] as const, ['prompts', 'Saved prompts'] as const, ['notify', 'Notifications'] as const])
+  let page = $state<'claude' | 'codex' | 'look' | 'hover' | 'muntin' | 'manager' | 'prompts' | 'notify'>('claude')
   let name = $state(''), text = $state('')
   function addPrompt(e: SubmitEvent) {
     e.preventDefault()
@@ -55,6 +56,8 @@
         <div class="row"><label for="set-motion">Motion<small>Windows’ own setting for animations also applies.</small></label><select id="set-motion" bind:value={prefs.motion}><option value="on">On</option><option value="off">Off</option></select></div>
       {:else if page === 'hover'}
         <HoverSettings />
+      {:else if page === 'manager'}
+        <ManagerSettings />
       {:else if page === 'muntin'}
         <div class="row"><label for="set-launch">When Muntin opens</label><select id="set-launch" bind:value={prefs.launch}><option value="choose">Choose sessions</option><option value="last">Open the last layout</option></select></div>
         <div class="row"><label for="set-close">When Muntin closes<small>Claude Code’s sessions can finish what they are doing. Five minutes after the last output they close, and resume when you message them.</small></label><select id="set-close" bind:value={prefs.closing}><option value="finish">Let sessions finish</option><option value="stop">Stop every session</option></select></div>

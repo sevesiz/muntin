@@ -1,5 +1,5 @@
 /** Which settings go to Documents\Muntin\settings.json. The rest name sessions and places on this computer. */
-const local = ['pinned', 'workspaces', 'options', 'todos', 'side', 'sideWidth']
+const local = ['pinned', 'workspaces', 'options', 'todos', 'side', 'sideWidth', 'manager', 'work', 'moved']
 
 type Settings = Record<string, unknown>
 export const toFile = (prefs: Settings): string => JSON.stringify(Object.fromEntries(Object.entries(prefs).filter(([k]) => !local.includes(k))), null, 2) + '\n'

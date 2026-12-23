@@ -4,6 +4,7 @@
   import { prefs, savePrefs } from '../settings.svelte'
   import { store } from '../store.svelte'
   import { monitorKinds, monitorLabel, type Cell, type SideTab } from '../types'
+  import { openManager } from '../manager.svelte'
   import Chat from './Chat.svelte'
   import Icon, { tabIcon } from './Icon.svelte'
   import Monitor from './Monitor.svelte'
@@ -39,6 +40,7 @@
         <Icon name={tabIcon[t]} />{#if count[t]}<i class={{ wait: t === 'overview' }}>{count[t]}</i>{/if}
       </button>
     {/each}
+    <button class={{ on: !!prefs.manager && store.current?.id === prefs.manager }} aria-label="Manager" title="Manager (Ctrl M). One conversation for all your sessions." onclick={openManager}><Icon name="manager" /></button>
     <span></span>
     <button aria-label="Settings" title="Settings" onclick={() => (store.settings = '')}><Icon name="gear" /></button>
   </nav>

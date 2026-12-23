@@ -25,6 +25,9 @@ pub struct Start {
     /// Let Claude use this window.
     #[serde(default)]
     tools: bool,
+    /// Set for the manager session: what the user added to its instructions.
+    #[serde(default)]
+    manager: Option<String>,
 }
 impl Start { pub fn id(&self) -> String { self.session_id.clone().or_else(|| self.resume.clone()).unwrap_or_default() } }
 /// Choices for one session. Passing them at each start leaves the user's defaults alone.
@@ -52,7 +55,7 @@ pub struct Verify { claude_md: bool, memory: bool }
 
 fn own_exe() -> String { std::env::current_exe().unwrap_or_default().to_string_lossy().replace('\\', "/") }
 
-fn settings(verify: Option<&Verify>, tools: bool) -> Value {
+fn settings(verify: Option<&Verify>, tools: Option<bool>) -> Value {
     let exe = own_exe();
     let hook = |timeout: u32| json!([{ "hooks": [{ "type": "command", "command": exe, "args": ["--hook"], "timeout": timeout }] }]);
     let mut s = json!({ "hooks": {
@@ -62,7 +65,7 @@ fn settings(verify: Option<&Verify>, tools: bool) -> Value {
     // Never replace a status line the user set up. Muntin then shows no usage figures.
     let user: Value = std::fs::read(config_dir().join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     if user.get("statusLine").is_none() { s["statusLine"] = json!({ "type": "command", "command": format!("'{}' --hook", exe.replace('\'', r"'\''")) }) }
-    if tools { s["permissions"] = json!({ "allow": tools::allowed() }) }
+    if let Some(manager) = tools { s["permissions"] = json!({ "allow": tools::allowed(manager) }) }
     if let Some(v) = verify {
         if !v.claude_md { s["claudeMdExcludes"] = json!(["**"]) }
         if !v.memory { s["autoMemoryEnabled"] = json!(false) }
@@ -92,18 +95,25 @@ pub fn run(start: &Start, plugin: Option<&std::path::Path>, hooks: &str, (cols, 
     if start.fork { cmd.arg("--fork-session"); }
     if let Some(id) = &start.session_id { cmd.args(["--session-id", id]); }
     // A check stays independent, so it gets no tools of ours.
-    let plugin = plugin.filter(|_| start.tools && start.verify.is_none());
-    cmd.args(["--settings", &settings(start.verify.as_ref(), plugin.is_some()).to_string()]);
+    let plugin = plugin.filter(|_| (start.tools || start.manager.is_some()) && start.verify.is_none());
+    cmd.args(["--settings", &settings(start.verify.as_ref(), plugin.map(|_| start.manager.is_some())).to_string()]);
     if let Some(dir) = plugin {
         cmd.arg("--plugin-dir");
         cmd.arg(dir);
-        cmd.arg(format!("--mcp-config={}", tools::mcp_config(&own_exe())));
+        cmd.arg(format!("--mcp-config={}", tools::mcp_config(&own_exe(), start.manager.is_some())));
     }
     cmd.args(start.options.args()?);
     if let (Some(n), true) = (&start.options.name, start.session_id.is_some()) { cmd.arg(format!("--name={}", n.replace(char::is_control, " "))); }
     if start.options.worktree && start.session_id.is_some() { cmd.arg("--worktree"); }
     // A check should report, not edit.
     if start.verify.is_some() { cmd.arg("--disallowedTools=Edit,Write,NotebookEdit"); }
+    if let (Some(extra), Some(_)) = (&start.manager, plugin) {
+        // It passes work on, so it gets nothing to do the work with, and only one way to reach other sessions.
+        cmd.arg("--disallowedTools=Edit,Write,NotebookEdit,Bash,PowerShell,Monitor,Agent,Workflow,SendMessage,ListAgents,CronCreate,RemoteTrigger,EnterWorktree");
+        cmd.args(["--append-system-prompt", &tools::manager_prompt(extra)]);
+        // Claude Code keeps the prompt of a conversation's first request. The role comes and goes later.
+        cmd.args(["--system-prompt-snapshot", "off"]);
+    }
     if let Some(p) = &start.prompt { cmd.args(["--", p]); }
 
     let pair = native_pty_system().openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| e.to_string())?;

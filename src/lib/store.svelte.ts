@@ -132,6 +132,8 @@ export class Store {
     if (this.panel?.id === from) this.panel = null
     for (const map of [this.drafts, this.pasted, this.pictures, this.raw, prefs.options] as Record<string, unknown>[]) if (from in map) { map[to] = map[from]; delete map[from] }
     prefs.pinned = prefs.pinned.map((p) => (p === from ? to : p))
+    if (prefs.manager === from) prefs.manager = to
+    for (const w of prefs.work) if (w.session === from) w.session = to
     for (const t of prefs.todos) if (t.session === from) t.session = to
     for (const n of this.notices) if (n.session === from) n.session = to
     const s = this.sessions.find((x) => x.id === from)

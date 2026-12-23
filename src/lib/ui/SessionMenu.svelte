@@ -4,11 +4,13 @@
   import { store } from '../store.svelte'
   import { prefs } from '../settings.svelte'
   import { turnText, type Session } from '../types'
+  import { isManager, setManager } from '../manager.svelte'
   import Menu from './Menu.svelte'
   let { s }: { s: Session } = $props()
   const copyAll = () => copy(s.turns.filter((t) => t.role !== 'note').map((t) => (t.role === 'user' ? `## ${turnText(t)}` : turnText(t))).filter(Boolean).join('\n\n'))
   const items = $derived(s.parent ? [{ label: 'Copy conversation', run: () => void copyAll() }] : [
     { label: 'Session settings', keys: 'Right-click', run: () => { const r = document.activeElement?.getBoundingClientRect(); store.panel = { id: s.id, x: r?.right ?? 0, y: r?.bottom ?? 0 } } },
+    ...(s.agent ? [] : [{ label: isManager(s.id) ? 'No longer the manager' : 'Make this the manager', run: () => setManager(isManager(s.id) ? '' : s.id) }]),
     { label: 'Ask several models', run: () => { store.compare = { folder: s.folder, text: plain(fill(store.drafts[s.id] ?? '', store.pasted[s.id])) } } },
     null,
     { label: 'Edit a file', keys: 'Ctrl E', run: () => store.openFile(s.folder) },

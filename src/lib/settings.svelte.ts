@@ -1,4 +1,5 @@
 import type { Zone } from './hover'
+import type { Work } from './manager'
 import type { Tree } from './layout'
 import type { FontName, ThemeName } from './themes'
 import type { Agent, Cell, NoticeKind, Options, SideTab, Todo } from './types'
@@ -15,6 +16,14 @@ const defaults = {
   pinned: [] as string[],
   prompts: [] as { name: string; text: string }[],
   workspaces: [] as { name: string; tree: Tree; cells: (Cell | null)[] }[],
+  /** The session that passes work on to the others, what the user added to its instructions, and what it gave out. */
+  manager: '',
+  managerNotes: '',
+  /** What it is told about: every session, only what it passed on, or nothing. */
+  managerReports: 'all' as 'all' | 'given' | 'off',
+  work: [] as Work[],
+  /** Folders that were renamed or moved, and where they are now. */
+  moved: {} as Record<string, string>,
   /** What to show when Muntin opens. */
   launch: 'choose' as 'choose' | 'last',
   /** What happens to Claude Code's sessions when the window closes. */
