@@ -3,7 +3,7 @@ import { grid, insertSlot, mainAndSide, moveSlot, place, removeSlot, shape, SLOT
 import { sample, sampleAgents } from './sample'
 import { prefs, savePrefs } from './settings.svelte'
 import { sampleMenus } from './sampleMenus'
-import { base, cellKey, monitorLabel, noticeLabel, type monitorKinds, type Block, type Cell, type Driver, type Reply, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Options, type Session, type Suggestion, type Todo, type VerifyDraft } from './types'
+import { base, cellKey, monitorLabel, noticeLabel, type monitorKinds, type Agent, type Block, type Cell, type Driver, type Reply, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Options, type Choice, type Session, type Suggestion, type Todo, type VerifyDraft } from './types'
 
 const uid = () => crypto.randomUUID()
 const ago = (min: number) => new Date(Date.now() - min * 60_000)
@@ -47,13 +47,16 @@ export class Store {
   /** The session whose settings are open, and where. */
   panel = $state<null | { id: string; x: number; y: number }>(null)
   /** Rewind or MCP servers, for one session. */
-  menu = $state<null | { id: string; what: 'rewind' | 'mcp'; turn?: string }>(null)
+  menu = $state<null | { id: string; what: 'rewind' | 'mcp' | 'skills'; turn?: string }>(null)
   private sampled?: ReturnType<typeof sampleMenus>
   get menus() { return this.driver ?? (this.sampled ??= sampleMenus(this)) }
   /** Opens Muntin's own window for a command that has one. */
   ownMenu(id: string, text: string): boolean {
-    const what = /^\/(rewind|checkpoint|undo)$/.test(text) ? 'rewind' : text === '/mcp' ? 'mcp' : null, s = this.get(id)
-    if (!what || !s || (what === 'mcp' && s.agent) || s.status !== 'idle' || s.blocked || s.run === 'elsewhere') return false
+    const what = /^\/(rewind|checkpoint|undo)$/.test(text) ? 'rewind' : text === '/mcp' ? 'mcp' : text === '/skills' && this.get(id)?.agent ? 'skills' : null, s = this.get(id)
+    if (!what || !s) return false
+    // Codex is asked for these, so they don't have to wait for the conversation.
+    if (s.agent && what !== 'rewind') { this.menu = { id, what }; return true }
+    if (s.status !== 'idle' || s.blocked || s.run === 'elsewhere') return false
     this.menu = { id, what }
     return true
   }
@@ -170,11 +173,14 @@ export class Store {
     this.driver?.setOptions(id, prefs.options[id])
   }
   /** Gives one prompt to several new sessions, each with its own model. */
-  runCompare(folder: string, text: string, models: string[], shared: Options) {
-    const ids = models.map((model) => {
-      const id = this.driver?.create(folder, true, { ...shared, model }) ?? uid()
+  runCompare(folder: string, text: string, picks: Choice[], how: 'plan' | 'ask' | 'worktree') {
+    const ids = picks.map(({ agent, model, name }) => {
+      const options: Options = how === 'worktree' ? { worktree: true } : { mode: agent === 'codex' ? (how === 'plan' ? 'no-edits' : 'read-only') : how === 'plan' ? 'plan' : 'manual' }
+      const id = this.driver?.create(folder, true, { ...options, model }, agent) ?? uid()
       if (!this.driver) this.sessions.unshift({ id, title: '', folder, when: 'now', status: 'idle', turns: [], context: 0, awake: false, mb: 0, files: [] })
-      this.get(id)!.title = `${model[0]!.toUpperCase()}${model.slice(1)}: ${text.split('\n')[0]!.slice(0, 60)}`
+      const s = this.get(id)!
+      s.title = `${agent === 'codex' && !model ? 'Codex' : name}: ${text.split('\n')[0]!.slice(0, 60)}`
+      if (agent === 'codex') s.named = s.title
       return id
     })
     this.compare = null
@@ -585,6 +591,8 @@ export class Store {
     if (s) s.mode = all[(all.indexOf(s.mode ?? 'manual') + 1) % all.length]
   }
   private lists = new Map<string, { at: number; list: Promise<any[]> }>()
+  /** The list of skills has changed. */
+  forgetSkills() { for (const k of this.lists.keys()) if (k.startsWith('c codex ')) this.lists.delete(k) }
   /** Kept for half a minute, so typing doesn't read the folder again and again. */
   private kept<T>(key: string, get: () => Promise<T[]>): Promise<T[]> {
     const was = this.lists.get(key)
@@ -594,7 +602,7 @@ export class Store {
     return list
   }
   filesIn(folder: string) { return this.kept(`f ${folder}`, async () => this.driver?.files(folder) ?? ['README.md', 'docs/install.md', 'src/auth/refresh.ts', 'src/auth/session.ts', 'src/http/client.ts']) }
-  addedIn(folder: string) { return this.kept(`c ${folder}`, async () => this.driver?.added(folder) ?? [{ name: '/release-notes', does: 'Draft notes from the last commits' }]) }
+  addedIn(folder: string, agent?: Agent) { return this.kept(`c ${agent} ${folder}`, async () => this.driver?.added(folder, agent) ?? [{ name: '/release-notes', does: 'Draft notes from the last commits' }]) }
   answer(id: string, ask: Block, answer: 'once' | 'always' | 'denied') {
     if (ask.t !== 'ask') return
     // A second click must not answer the next request, which takes the place of this one.
@@ -609,14 +617,17 @@ export class Store {
 
   // Verification
   draftVerify(source: string, excerpt: string) {
-    this.verify = { source, excerpt, instruction: 'Try to disprove this before you agree with it:', claudeMd: false, memory: false }
+    this.verify = { source, excerpt, instruction: 'Try to disprove this before you agree with it:', claudeMd: false, memory: false, agent: this.otherAgent(source) }
   }
+  /** Another maker's model has other blind spots, so it checks by default where both are there. */
+  private otherAgent(source: string): Agent { return this.codex.on && !this.get(source)?.agent ? 'codex' : 'claude' }
   startVerify() {
     const v = this.verify
     if (!v) return
     const from = this.get(v.source)!
     const id = uid()
-    this.sessions.unshift({ id, title: `Verify: ${from.title}`, folder: from.folder, when: 'now', status: 'running', source: v.source, fresh: true, run: 'off', modified: Date.now(), context: 0, awake: false, mb: 0, files: [],
+    const title = `Verify: ${from.title}`
+    this.sessions.unshift({ id, title, ...(v.agent === 'codex' && { agent: v.agent, named: title }), folder: from.folder, when: 'now', status: 'running', source: v.source, fresh: true, run: 'off', modified: Date.now(), context: 0, awake: false, mb: 0, files: [],
       turns: this.driver ? [] : [{ id: uid(), role: 'user', blocks: [{ t: 'p', text: v.instruction }, { t: 'p', text: v.excerpt }] }] })
     const i = this.slotOf(v.source)
     if (i >= 0) this.at = i

@@ -10,7 +10,8 @@
   untrack(() => { store.partial[id] ??= { picked: {}, other: {}, own: {}, change: '' } })
   const { picked, other, own } = untrack(() => store.partial[id]!)
   const answer = (i: number) => [...(picked[i] ?? []), ...(own[i] && other[i]?.trim() ? [other[i].trim()] : [])]
-  const ready = $derived(questions.every((_, i) => answer(i).length))
+  const wrong = (i: number) => { const n = questions[i]!.number, t = answer(i)[0]; return !!n && !!t && !(n === 'whole' ? Number.isInteger(Number(t)) : Number.isFinite(Number(t))) }
+  const ready = $derived(questions.every((q, i) => (q.optional || answer(i).length) && !wrong(i)))
   function pick(i: number, label: string, many?: boolean) {
     const was = picked[i] ?? []
     picked[i] = many ? (was.includes(label) ? was.filter((l) => l !== label) : [...was, label]) : [label]
@@ -27,13 +28,15 @@
   {#each questions as q, i}
     <fieldset>
       <legend>{q.question}</legend>
+      {#if q.hint}<small>{q.hint}</small>{/if}
       {#if q.multiSelect}<small>Choose any that apply.</small>{/if}
       {#each q.options as o}
         {const on = $derived(!!picked[i]?.includes(o.label))}
         <label class={{ on }}><input type={q.multiSelect ? 'checkbox' : 'radio'} name="{key}-{i}" checked={on} onchange={() => pick(i, o.label, q.multiSelect)} /><span><b>{o.label}</b>{#if o.description}<small>{o.description}</small>{/if}</span></label>
         {#if on && o.preview}<pre class="scroll">{o.preview}</pre>{/if}
       {/each}
-      <label class={{ on: own[i] }}><input type={q.multiSelect ? 'checkbox' : 'radio'} name="{key}-{i}" checked={!!own[i]} onchange={(e) => { if (e.currentTarget.checked) type(i, q.multiSelect); else own[i] = false }} /><input class="field" id="{key}-other-{i}" aria-label="Your own answer to: {q.question}" placeholder="Something else" value={other[i] ?? ''} oninput={(e) => { other[i] = e.currentTarget.value; type(i, q.multiSelect) }} /></label>
+      {#if q.closed}{:else if !q.options.length}<input class="field" id="{key}-other-{i}" aria-label={q.question} aria-invalid={wrong(i)} placeholder={q.number ? 'A number' : q.optional ? 'Can be left empty' : ''} value={other[i] ?? ''} oninput={(e) => { other[i] = e.currentTarget.value; own[i] = true }} />
+      {:else}<label class={{ on: own[i] }}><input type={q.multiSelect ? 'checkbox' : 'radio'} name="{key}-{i}" checked={!!own[i]} onchange={(e) => { if (e.currentTarget.checked) type(i, q.multiSelect); else own[i] = false }} /><input class="field" id="{key}-other-{i}" aria-label="Your own answer to: {q.question}" placeholder="Something else" value={other[i] ?? ''} oninput={(e) => { other[i] = e.currentTarget.value; type(i, q.multiSelect) }} /></label>{/if}
     </fieldset>
   {/each}
   <div class="acts"><button class="btn go" disabled={!ready}>Answer</button><button type="button" class="btn" onclick={() => store.respond(session, { no: 'The user chose not to answer. Ask in another way, or wait for their next message.' })}>Don’t answer</button></div>
