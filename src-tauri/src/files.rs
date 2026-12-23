@@ -79,14 +79,30 @@ fn find_files_now(folder: &str, names: Vec<String>, seen: Vec<String>) -> Vec<Ve
         l.push((folder.into(), Instant::now(), files.clone()));
         files
     }).clone();
+    // Places the session worked in: folders that came up, and those around its files. The nearest and newest come first.
+    let mut around: Option<Vec<PathBuf>> = None;
+    let mut around = move |seen: &[String]| around.get_or_insert_with(|| {
+        let home = dirs_home();
+        let mut out: Vec<PathBuf> = vec![];
+        for p in seen.iter().filter_map(|p| full_path(p)) {
+            for d in p.ancestors().take(7) {
+                // A drive or the user's folder holds everything.
+                if d.parent().is_none() || home.as_deref().is_some_and(|h| h.starts_with(d)) { break }
+                if !out.iter().any(|x| x == d) && d.is_dir() { out.push(d.into()) }
+            }
+            if out.len() >= 80 { break }
+        }
+        out
+    }).clone();
     let here = |path: &str| Found { folder: folder.into(), path: path.into() };
     let alone = |p: &Path| p.is_file().then(|| Some(Found { folder: p.parent()?.to_string_lossy().replace('/', "\\"), path: p.file_name()?.to_string_lossy().into() })).flatten();
     names.into_iter().take(500).map(|name| {
         let name = name.replace('\\', "/");
         // Looking at a path on another computer would sign in there.
         if name.len() > 400 || name.starts_with('/') || name.contains('\0') { return vec![] }
-        let full = match name.strip_prefix("~/") { Some(rest) => dirs_home().map(|h| h.join(rest)), None => (name.as_bytes().get(1) == Some(&b':')).then(|| PathBuf::from(&name)) };
-        if let Some(p) = full {
+        let dir = |p: PathBuf| p.is_dir().then(|| Found { folder: p.components().collect::<PathBuf>().to_string_lossy().replace('/', "\\"), path: String::new() });
+        if let Some(p) = full_path(&name) {
+            if let Some(d) = dir(p.clone()) { return vec![d] }
             // Inside the folder it is the same file as without the folder in front.
             let root = format!("{}/", folder.replace('\\', "/").trim_end_matches('/')).to_lowercase();
             let text = p.to_string_lossy().replace('\\', "/");
@@ -95,17 +111,24 @@ fn find_files_now(folder: &str, names: Vec<String>, seen: Vec<String>) -> Vec<Ve
         }
         let name = name.trim_start_matches("./");
         if name.starts_with("../") { return alone(&Path::new(folder).join(name)).into_iter().collect() }
+        if name.ends_with('/') { return dir(Path::new(folder).join(name)).or_else(|| around(&seen).iter().find_map(|b| dir(b.join(name)))).into_iter().collect() }
         if Path::new(folder).join(name).is_file() { return vec![here(name)] }
         let low = name.to_lowercase();
         let ends = |f: &str| { let f = f.replace('\\', "/").to_lowercase(); f == low || f.strip_suffix(&low).is_some_and(|r| r.ends_with('/')) };
         let mut mine: Vec<Found> = seen.iter().filter(|f| ends(f) && !f.starts_with(['/', '\\'])).filter_map(|f| if f.as_bytes().get(1) == Some(&b':') { alone(Path::new(f)) } else { Path::new(folder).join(f).is_file().then(|| here(f)) }).collect();
         mine.dedup();
+        if mine.is_empty() { mine.extend(around(&seen).iter().find_map(|b| alone(&b.join(name)))) }
         if !mine.is_empty() { mine.truncate(8); return mine }
         let mut hits: Vec<Found> = list().iter().filter(|f| ends(f)).map(|f| here(f)).collect();
         hits.sort_by_key(|f| (f.path.matches('/').count(), f.path.len()));
         hits.truncate(8);
         hits
     }).collect()
+}
+/// A path on this computer, with ~ for the user's folder. None for one that starts somewhere else.
+fn full_path(name: &str) -> Option<PathBuf> {
+    let name = name.replace('\\', "/");
+    match name.strip_prefix("~/") { Some(rest) => dirs_home().map(|h| h.join(rest)), None => (name.as_bytes().get(1) == Some(&b':') && name.as_bytes().get(2) == Some(&b'/')).then(|| PathBuf::from(&name)) }
 }
 fn dirs_home() -> Option<PathBuf> { std::env::var_os("USERPROFILE").map(PathBuf::from) }
 
@@ -346,6 +369,17 @@ mod tests {
         let out = temp();
         std::fs::write(out.join("far.md"), "x").unwrap();
         assert_eq!(ask(&out.join("far.md").to_string_lossy(), &[]), [format!("{}|far.md", out.to_string_lossy())]);
+        // Another folder that came up in the work, by itself or through a file below it.
+        std::fs::create_dir_all(out.join("my hunt/reports")).unwrap(); std::fs::create_dir_all(out.join("my hunt/poc/repro")).unwrap();
+        for f in ["my hunt/reports/mail.md", "my hunt/poc/run.py"] { std::fs::write(out.join(f), "x").unwrap() }
+        let (hunt, run) = (out.join("my hunt").to_string_lossy().to_string(), out.join("my hunt/poc/run.py").to_string_lossy().to_string());
+        for seen in [&hunt, &format!("{hunt}\\"), &run] {
+            assert_eq!(ask("reports\\mail.md", &[seen]), [format!("{hunt}\\reports|mail.md")]);
+            assert_eq!(ask("poc\\repro\\", &[seen]), [format!("{hunt}\\poc\\repro|")]);
+        }
+        assert_eq!(ask(&format!("{hunt}\\"), &[]), [format!("{hunt}|")]);
+        assert_eq!(ask("docs/", &[]), [format!("{root}\\docs|")]);
+        assert!(ask("reports/mail.md", &[]).is_empty());
     }
     #[test]
     fn a_renamed_or_moved_folder_is_found_by_its_files() {

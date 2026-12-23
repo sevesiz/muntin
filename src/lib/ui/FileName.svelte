@@ -9,7 +9,7 @@
   const found = $derived(links.get(folder, beside).length ? links.get(folder, beside) : links.get(folder, name))
   $effect(() => { links.want(folder, beside, seen); links.want(folder, name, seen) })
   let list = $state<HTMLElement>()
-  const full = (f: Found) => (f.folder === folder ? f.path : `${f.folder}/${f.path}`.replaceAll('/', '\\'))
+  const full = (f: Found) => (!f.path ? f.folder.replaceAll('/', '\\') : f.folder === folder ? f.path : `${f.folder}/${f.path}`.replaceAll('/', '\\'))
   function open(e: MouseEvent | KeyboardEvent) {
     if (found.length === 1) return store.openFound(found[0]!, line)
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -19,7 +19,7 @@
   }
 </script>
 
-{#if found.length}<!-- Not a button element, because that can't wrap like the text around it. --><span class={['file', { code }]} role="button" tabindex="0" title={found.length === 1 ? `Open ${full(found[0]!)}` : `${found.length} files have this name`} onclick={open} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e) } }}>{text}</span>{#if found.length > 1}<span class="list" popover="auto" bind:this={list} role="group" aria-label="Files with this name"><small>Which one?</small>{#each found as f (full(f))}<button onclick={() => { list!.hidePopover(); store.openFound(f, line) }}>{full(f)}</button>{/each}</span>{/if}{:else if code}<code>{text}</code>{:else}{text}{/if}
+{#if found.length}<!-- Not a button element, because that can't wrap like the text around it. --><span class={['file', { code }]} role="button" tabindex="0" title={found.length === 1 ? `${found[0]!.path ? 'Open' : 'Show the files in'} ${full(found[0]!)}` : `${found.length} files have this name`} onclick={open} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e) } }}>{text}</span>{#if found.length > 1}<span class="list" popover="auto" bind:this={list} role="group" aria-label="Files with this name"><small>Which one?</small>{#each found as f (full(f))}<button onclick={() => { list!.hidePopover(); store.openFound(f, line) }}>{full(f)}</button>{/each}</span>{/if}{:else if code}<code>{text}</code>{:else}{text}{/if}
 
 <style>
   .file { cursor: pointer; color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent); text-underline-offset: 3px; overflow-wrap: anywhere; user-select: text; } .file:hover { text-decoration-color: currentColor; }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { from, named, pieces } from '../src/lib/paths.ts'
+import { from, named, pieces, places } from '../src/lib/paths.ts'
 
 const found = (t: string) => pieces(t).flatMap((p) => (typeof p === 'string' ? [] : [p.line ? `${p.name}@${p.line}` : p.name]))
 test('finds file names in running text, also with Korean around them', () => {
@@ -26,4 +26,14 @@ test('a name in a page is found from the folder of that page', () => {
   assert.equal(from('docs', './x.md'), 'docs/x.md')
   assert.equal(from('', '../x.md'), '../x.md')
   assert.equal(from('docs', 'C:\\x\\y.md'), 'C:\\x\\y.md')
+})
+test('a folder is named by a full path or a slash at the end', () => {
+  for (const t of ['C:\\dev\\my hunt\\', 'C:\\dev\\hunt', 'activemq-poc\\repro\\', 'src/', '~/notes']) assert.deepEqual(named(t), { name: t })
+  for (const t of ['C:\\', '/', 'and/or', '//host/x/', '\\\\host\\x\\', '/usr/bin/', 'https://a.b/']) assert.equal(named(t), undefined, t)
+})
+test('finds full paths in commands, output and messages', () => {
+  assert.deepEqual(places('cd "C:\\Users\\me\\깃허브 OSS\\hunt" && python poc/run.py > /c/temp/out.txt'), ['C:\\Users\\me\\깃허브 OSS\\hunt', 'C:/temp/out.txt'])
+  assert.deepEqual(places('C:\\a b\\x.md\nC:\\c\\y.ts:12: let z'), ['C:\\a b\\x.md', 'C:\\c\\y.ts'])
+  assert.deepEqual(places('파일은 `C:\\a\\깃허브 OSS\\hunt\\`에 있습니다.'), ['C:\\a\\깃허브 OSS\\hunt\\'])
+  assert.deepEqual(places('{"path":"C:\\\\dev\\\\x"} https://a.b/c/d'), ['C:\\dev\\x'])
 })

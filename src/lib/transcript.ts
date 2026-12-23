@@ -3,6 +3,7 @@
  * The format is undocumented and changes, so: unknown content is shown as it is, never dropped,
  * and `unreadable` tells the window to fall back to the terminal.
  */
+import { places } from './paths.ts'
 import { REPORT, reportLine } from './manager.ts'
 import { blocksOf, mark, saidIn } from './pastes.ts'
 import type { Block, Turn } from './types'
@@ -79,6 +80,8 @@ export class Transcript {
   title = ''
   private named = false
   files = new Set<string>()
+  /** Full paths that came up in the work: read, searched, in commands and their output, or in messages. The newest are last. */
+  places = new Set<string>()
   /** Messages typed by the user, so a sent message can be matched to its line here. */
   said: { id: string; at?: number; text: string }[] = []
   get prompts() { return this.said.length }
@@ -96,6 +99,7 @@ export class Transcript {
   private home = new Map<string, string>() // line uuid -> turn id
   private tools = new Map<string, { turn: string; at: number; name: string }>()
 
+  private at = ''
   private folder: string
   constructor(folder: string) { this.folder = folder }
 
@@ -121,6 +125,13 @@ export class Transcript {
   cut(id: string) { const i = this.turns.findIndex((t) => t.id === id); if (i >= 0) this.turns.length = i }
   /** How often the conversation was summarized. */
   get cuts() { return this.turns.filter((t) => t.compact).length }
+
+  private went(...paths: string[]) {
+    for (const p of paths) { this.places.delete(p); this.places.add(p) }
+    if (this.places.size > 400) this.places = new Set([...this.places].slice(-300))
+  }
+  /** Long output is mostly a list or a log, so its start will do. */
+  private look(text: string) { if (/[A-Za-z]:[\\/]|~[\\/]|\/[c-h]\//.test(text = text.slice(0, 20_000))) this.went(...places(text)) }
 
   private put(i: number, t: Turn) { this.turns[i] = new LiveTurn(t) }
   private push(role: Turn['role'], blocks: Block[], r: Json, images?: string[]) {
@@ -159,6 +170,8 @@ export class Transcript {
     if (r.type === 'system') { if (r.subtype === 'compact_boundary') this.push('note', [{ t: 'p', text: 'Earlier messages were summarized to free up context' }], r); return }
     if (r.type !== 'user' && r.type !== 'assistant') return
     this.seen++
+    // Claude Code notes where its shell is. Names in commands and answers can start there.
+    if (typeof r.cwd === 'string' && r.cwd !== this.folder && r.cwd !== this.at) this.went((this.at = r.cwd))
     if (r.type === 'assistant') this.assistant(r)
     else if (r.isMeta && typeof r.message?.content === 'string' && r.message.content.startsWith('## Context Usage')) this.push('claude', [{ t: 'p', text: r.message.content }], r)
     else if (!r.isMeta && !r.isCompactSummary) this.user(r.message?.content, r, r.origin?.kind)
@@ -190,7 +203,7 @@ export class Transcript {
       if (b.type === 'image') { if (b.source?.type === 'base64' && /^image\/(png|jpeg|gif|webp)$/.test(b.source.media_type)) images.push(`data:${b.source.media_type};base64,${b.source.data}`); continue }
       if (b.type !== 'text') { blocks.push(unknown(b)); continue }
       const p = readPrompt(String(b.text ?? ''))
-      if (p && 'text' in p) blocks.push(...typed(p))
+      if (p && 'text' in p) { blocks.push(...typed(p)); this.look(p.text) }
       else if (p) note = p.note
     }
     if (note.startsWith('You stopped')) this.stopped = true
@@ -213,6 +226,7 @@ export class Transcript {
     const turn = this.turns[i], was = turn?.blocks[tool.at]
     if (!turn || !was) return
     const output = String(b.content ?? '').replace(/\x1b\[[\d;]*m/g, '').trim()
+    this.look(output)
     let now: Block = was
     if (was.t === 'tool') {
       const n = lines(output).length
@@ -229,11 +243,12 @@ export class Transcript {
       if (b.type === 'thinking' || b.type === 'redacted_thinking' || (b.type === 'text' && !b.text?.trim())) continue
       if (last?.role !== 'claude') { this.push('claude', [], r); last = this.turns.at(-1)! }
       let block: Block
-      if (b.type === 'text') block = { t: 'p', text: b.text }
+      if (b.type === 'text') { block = { t: 'p', text: b.text }; this.look(String(b.text)) }
       else if (b.type === 'tool_use') {
         block = toolBlock(String(b.name), b.input ?? {}, this.folder)
         this.tools.set(b.id, { turn: last.id, at: last.blocks.length, name: b.name })
         if (terminalTools.includes(b.name)) this.question = b.name
+        for (const [k, v] of Object.entries(b.input ?? {})) if (typeof v === 'string') /^(file_path|notebook_path|path|cwd|folder)$/.test(k) ? /^([A-Za-z]:|~)[\\/]/.test(v) && this.went(v) : /^(command|pattern|prompt)$/.test(k) && this.look(v)
         if (['Edit', 'Write', 'NotebookEdit'].includes(b.name)) this.files.add(shortPath(String(b.input?.file_path ?? b.input?.notebook_path ?? ''), this.folder))
       } else block = unknown(b)
       this.put(this.turns.length - 1, { ...last, blocks: [...last.blocks, block], end: time(r) ?? last.end })

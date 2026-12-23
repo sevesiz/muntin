@@ -81,6 +81,8 @@ export type Session = {
   /** The last message failed because Claude Code is signed out. */
   signedOut?: boolean
   unreadable?: boolean
+  /** Full paths that came up in its work, the newest first. They say where a file is that it names. */
+  places?: string[]
   /** Keeps its place on screen, with the message being typed, when a session goes on under another id. */
   view?: string
   /** Its folder no longer exists. */
