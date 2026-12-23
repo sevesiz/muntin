@@ -274,7 +274,7 @@ async function begin(s: Session, o: { prompt?: string }) {
   if (about.missing) { giveBack(s); return fail(s.id, 'Install Claude Code first. Your message is still in the box.') }
   const live = await refreshLive()
   if (!copyOf && live.has(s.id)) { giveBack(s); return fail(s.id, 'This session is open in another terminal. Continue in a copy, or close it there first.') }
-  rest()
+  void rest().catch(console.error)
   const tab = crypto.randomUUID()
   const { term, onData } = terminalFor(tab)
   if (ended[s.id]) { dropTerminal(ended[s.id]!); delete ended[s.id] }
@@ -312,14 +312,29 @@ function restart(s: Session) {
   })().catch(console.error).finally(() => closing.delete(s.id)))
 }
 
-/** Rests the session idle longest when too many are running. */
-function rest() {
-  const mine = store.sessions.filter((s) => tabs[s.id])
-  if (mine.length < prefs.maxAwake) return
+/** What a session set to happen later is lost with its process. */
+const later = (s: Session) => s.turns.some((t) => t.blocks.some((b) => b.t === 'tool' && /^(CronCreate|ScheduleWakeup|Monitor)$/.test(b.name)))
+function sleepers(): Session[] {
   // A manager that sleeps can't be told what came of its work.
   const waits = prefs.work.some((w) => w.state === 'working' || w.state === 'needs')
-  const idle = mine.filter((s) => free(s) && !(waits && s.id === prefs.manager)).sort((a, b) => (a.used ?? 0) - (b.used ?? 0))[0]
-  if (idle) driver.sleep(idle.id)
+  return store.sessions.filter((s) => tabs[s.id] && free(s) && !s.remote && !later(s) && !(waits && s.id === prefs.manager)).sort((a, b) => (a.used ?? 0) - (b.used ?? 0))
+}
+const nap = (s: Session) => invoke<boolean>('rest_tab', { tab: tabs[s.id] })
+/** Rests the session idle longest when too many are running. */
+async function rest() {
+  if (Object.keys(tabs).length < prefs.maxAwake) return
+  for (const s of sleepers()) if (free(s) && await nap(s)) return
+}
+/** Minutes that each session has been idle and off screen. Counted, so the computer's own sleep doesn't add to them. */
+const quiet = new Map<string, number>()
+export async function restIdle() {
+  const seen = new Set(store.shown.flatMap((c) => (c?.kind === 'session' ? [c.id] : []))), list = prefs.restAfter ? sleepers().filter((s) => !seen.has(s.id)) : []
+  for (const id of quiet.keys()) if (!list.some((s) => s.id === id)) quiet.delete(id)
+  for (const s of list) {
+    const n = (quiet.get(s.id) ?? 0) + 1
+    quiet.set(s.id, n)
+    if (n > prefs.restAfter && free(s)) await nap(s)
+  }
 }
 
 /** Waits while Claude Code asks something in the terminal. False when the session ended first. */
@@ -760,6 +775,8 @@ function onHook(tab: string, e: Hook, request?: string, old = false) {
       const old = s
       if (!store.get(id)) store.sessions.unshift({ ...blank(id, old.folder, forks.has(old.id) ? old.title : 'New session'), status: 'idle' })
       s = store.get(id)!
+      s.view = old.view ?? old.id
+      old.view = crypto.randomUUID()
       delete tabs[old.id]
       tabs[id] = tab
       old.run = 'off'
@@ -893,6 +910,7 @@ export async function connect() {
   store.goLive(both)
   await connectSettings()
   setInterval(watch, 400)
+  setInterval(() => void restIdle().catch(console.error), 60_000)
   const dark = matchMedia('(prefers-color-scheme: dark)')
   const paint = () => void paintIcon(dark.matches).catch(console.error)
   dark.addEventListener('change', paint)

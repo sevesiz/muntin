@@ -111,7 +111,7 @@
         <Status {s} />
       </button>
       {#if s.ask}<Allow {s} />{/if}
-    {:else if s}{#key s.id}<SessionView {s} center={alone} dense={!alone} front={alone || store.front === i} />{/key}
+    {:else if s}{#key s.view ?? s.id}<SessionView {s} center={alone} dense={!alone} front={alone || store.front === i} />{/key}
     {:else if cell.kind === 'monitor'}<Monitor {cell} />
     {:else if cell.kind === 'file'}<Editor {cell} />
     {:else if cell.kind === 'changes'}<Changes {cell} />{/if}

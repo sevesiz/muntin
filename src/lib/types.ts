@@ -81,6 +81,8 @@ export type Session = {
   /** The last message failed because Claude Code is signed out. */
   signedOut?: boolean
   unreadable?: boolean
+  /** Keeps its place on screen, with the message being typed, when a session goes on under another id. */
+  view?: string
   /** Its folder no longer exists. */
   gone?: boolean
   /** Its address on claude.ai while Remote Control is on. */
