@@ -87,9 +87,9 @@ export const sessionChoices = {
 /** The same for Codex. Its models and efforts are what the account can use. */
 export const codexChoices = $state<Record<'model' | 'effort' | 'mode', [string, string][]>>({
   model: [['', 'Default']], effort: [['', 'Default']],
-  mode: [['', 'Default'], ['read-only', 'Read only'], ['auto', 'Edit this folder'], ['full-access', 'Full access']],
+  mode: [['', 'Default'], ['no-edits', 'No edits'], ['read-only', 'Ask before edits'], ['auto', 'Edit this folder'], ['full-access', 'Full access']],
 })
-export const codexCommands = [['/compact', 'Summarize to free up context'], ['/clear', 'Start with an empty context'], ['/rewind', 'Go back to an earlier point'], ['/review', 'Review uncommitted changes'], ['/branch', 'Try another direction in a copy']].map(([name, does]) => ({ name: name!, does: does!, run: { type: true } as const }))
+export const codexCommands = [['/compact', 'Summarize to free up context'], ['/clear', 'Start with an empty context'], ['/rewind', 'Go back to an earlier point'], ['/review', 'Review uncommitted changes'], ['/branch', 'Try another direction in a copy'], ['/skills', 'Use, turn on or turn off skills'], ['/mcp', 'See and sign in to MCP servers']].map(([name, does]) => ({ name: name!, does: does!, run: { type: true } as const }))
 
 /** Checked with Claude Code 2.1.354. */
 export const haikuPlans = 'Claude Code plans with Sonnet when Haiku is chosen.'

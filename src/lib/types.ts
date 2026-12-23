@@ -12,7 +12,7 @@ export type Block =
   | { t: 'plan'; text: string; auto?: boolean }
   | { t: 'unknown'; kind: string; text: string }
 
-export type Question = { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string; preview?: string }[] }
+export type Question = { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string; preview?: string }[]; /** Can be left empty. */ optional?: boolean; /** Only the options count, no answer of one's own. */ closed?: boolean; hint?: string; number?: 'any' | 'whole' }
 /** The user's reply to a question or a plan. */
 export type Reply = { answers: Record<string, string> } | { mode: 'auto' | 'acceptEdits' | 'default' } | { no: string }
 
@@ -116,8 +116,8 @@ export type Driver = {
   /** Moves the running command to the background. */
   background(id: string): void
   files(folder: string): Promise<string[]>
-  /** Skills and commands that were added to Claude Code. */
-  added(folder: string): Promise<{ name: string; does: string }[]>
+  /** Skills and commands that were added to the program that runs the session. */
+  added(folder: string, agent?: Agent): Promise<{ name: string; does: string }[]>
   /** Keeps a copy of a dropped file and gives its path. */
   keep(file: File): Promise<string>
   verify(id: string, draft: VerifyDraft): void
@@ -155,7 +155,9 @@ export type Driver = {
   pickFolder(title: string): Promise<string | null>
   link(url: string): void
 }
-export type VerifyDraft = { source: string; excerpt: string; instruction: string; claudeMd: boolean; memory: boolean }
+export type VerifyDraft = { source: string; excerpt: string; instruction: string; /** The project's instructions: CLAUDE.md, or AGENTS.md for Codex. */ claudeMd: boolean; memory: boolean; agent: Agent }
+/** One model to ask, among several. */
+export type Choice = { agent: Agent; model: string; name: string }
 
 /** Work the agent did, as opposed to what it said. */
 export const isWork = (b: Block) => b.t === 'tool' || b.t === 'diff' || b.t === 'ask'

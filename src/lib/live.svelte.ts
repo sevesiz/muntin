@@ -15,7 +15,7 @@ import { asking, busyNow, glance, menuLines, typed, createTerminal, dropTerminal
 import { runTool } from './tools'
 import { pointed, readMenu, standsFor, type Screen } from './menus'
 import { keystrokes, marked, plain, saidIn } from './pastes'
-import { read as readCodex, blankCodex, codex, connectCodex, perSession, working } from './codex.svelte'
+import { addedToCodex, read as readCodex, blankCodex, codex, connectCodex, perSession, verifyCodex, working } from './codex.svelte'
 import { moved } from './manager'
 import { asked, connectManager, followManager, managerTools, runManagerTool } from './manager.svelte'
 import { clashes, edits, fileKey } from './clash'
@@ -579,10 +579,11 @@ const driver: Driver = {
   },
   background(id) { const s = store.get(id), tab = tabs[id]; if (s?.canBack && tab && !asking(tab)) void put(tab, '\x02').catch((e) => fail(id, e)) },
   files: (folder) => invoke('list_files', { folder }),
-  added: (folder) => invoke('list_commands', { folder }),
+  added: (folder, agent) => (agent === 'codex' ? addedToCodex(folder) : invoke('list_commands', { folder })),
   keep: async (file) => invoke('save_copy', await file.arrayBuffer(), { headers: { name: encodeURIComponent(file.name) } }),
   verify(id, draft) {
     const s = store.get(id)!
+    if (s.agent) return verifyCodex(id, draft)
     checks.set(id, draft)
     void deliver(s, `${draft.instruction}\n\n${draft.excerpt}`).catch((e) => fail(id, e))
   },

@@ -60,7 +60,7 @@
   let loading = false
   /** Reads further back, and keeps the line being read where it is. */
   async function earlier(el: HTMLElement) {
-    if (loading || !s.more || !store.driver) return
+    if (loading || !s?.more || !store.driver) return // A closed pane can still scroll once.
     loading = true
     const from = el.scrollHeight - el.scrollTop
     await store.driver.earlier(s.id)

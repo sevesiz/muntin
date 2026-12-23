@@ -90,12 +90,16 @@ The tools only change what is on screen, so they run without a permission prompt
 With OpenAI's Codex CLI installed, each new session can use Claude Code or Codex, and both kinds share the same list, tabs, layouts, notices and permission buttons. Without Codex, nothing changes.
 
 - Replies, edits and commands, approvals, stopping, messages while it works, images, `!`, `/compact`, `/review`, copies, and rewinding the conversation.
+- **Skills.** Type `$` in the message box, or open `/skills` to use them, turn them on or turn them off.
+- **MCP servers.** `/mcp` shows which ones work, why one doesn't, and their tools. Connect again, sign in, or turn one on or off there. What a server asks you for appears in the conversation.
+- **Each checks the other.** *Verify in new session* lets Codex check what Claude Code found, or the other way round. *Ask several models* gives one question to models of both, side by side.
+- Sessions in their own Git worktree, in `.muntin\worktrees` in your user folder. Muntin doesn't remove these.
 - Model, effort and access for one session, or Codex's own defaults in Settings > Codex.
 - Limits next to Claude Code's.
 
 Muntin starts Codex's own `codex app-server` and uses the sign-in that Codex already has. Run `codex login` in a terminal first. Tested with Codex 0.179.0. OpenAI marks this interface as experimental, so an update can break it.
 
-Not there yet: skills and MCP windows, asking several models across both, token history, and a terminal view. Muntin can't tell when a Codex session is also open in a terminal or editor, so continue it in one place at a time. To hide Codex, turn off *Show Codex* in Settings > Muntin.
+Not there yet: Muntin's own tools and the manager role for Codex sessions, token history, and a terminal view. Muntin can't tell when a Codex session is also open in a terminal or editor, so continue it in one place at a time. To hide Codex, turn off *Show Codex* in Settings > Muntin.
 
 ## Install
 

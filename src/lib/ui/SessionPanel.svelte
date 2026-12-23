@@ -18,7 +18,7 @@
   const why = $derived(!store.driver ? 'Commands need the desktop app.' : s?.run === 'elsewhere' ? 'This session is open in another terminal.' : s?.status === 'running' ? 'Commands are available when the reply finishes.' : s?.status === 'waiting' ? `Answer ${nameOf(s)} first.` : '')
   const rows = [['model', 'Model'], ['effort', 'Effort'], ['mode', 'Permissions']] as const
   const run = (command: string) => { if (!store.ownMenu(at.id, command)) store.driver?.command(at.id, command); store.panel = null }
-  const commands: [string, string, string?][] = untrack(() => s?.agent) ? [['/review', 'Review changes'], ['/rewind', 'Rewind'], ['/branch', 'Branch']] : [
+  const commands: [string, string, string?][] = untrack(() => s?.agent) ? [['/review', 'Review changes'], ['/rewind', 'Rewind'], ['/branch', 'Branch'], ['/skills', 'Skills'], ['/mcp', 'MCP servers']] : [
     ['/goal', 'Set a goal', 'Keep working until this is true'], ['/btw', 'Side question', 'Your question. It isn’t added to the conversation'],
     ...(prefs.tools ? [['/muntin:split', 'Split into sessions', 'The task to divide'], ['/muntin:handoff', 'Hand off'], ['/muntin:tour', 'Tour the changes']] as [string, string, string?][] : []),
     ['/code-review', 'Review changes'], ['/rewind', 'Rewind'], ['/branch', 'Branch'], ['/export', 'Export'],

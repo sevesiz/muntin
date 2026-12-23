@@ -2,12 +2,13 @@
 import { getVersion } from '@tauri-apps/api/app'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { access, changeBlocks, commandOf, filesOf, modeOf, reason, textInput, toTurns, type CodexTurn } from './codexItems'
+import { openUrl } from '@tauri-apps/plugin-opener'
+import { access, changeBlocks, commandOf, filesOf, formContent, formQuestions, mcpError, modeOf, reason, textInput, toTurns, type CodexTurn } from './codexItems'
 import { plain, saidIn } from './pastes'
-import { codexChoices, prefs } from './settings.svelte'
+import { codexChoices, prefs, savePrefs } from './settings.svelte'
 import { store } from './store.svelte'
 import type { LiveTurn } from './transcript'
-import type { Ask, Block, Driver, Session } from './types'
+import { base, type Ask, type Block, type Driver, type Session, type VerifyDraft } from './types'
 
 type Json = Record<string, any>
 /** The part of the driver that belongs to one session. */
@@ -165,7 +166,16 @@ async function open(s: Session): Promise<void> {
     s.run = 'starting'
     try {
       if (s.fresh) {
-        const r = await call('thread/start', { cwd: s.folder })
+        const worktree = prefs.options[s.id]?.worktree
+        if (worktree) {
+          s.folder = await invoke<string>('add_worktree', { folder: s.folder, name: s.title })
+          // Made once. Another try after an error goes on in it.
+          prefs.options[s.id] = { ...prefs.options[s.id], worktree: undefined }
+          savePrefs()
+        }
+        const v = checks.get(s.id)
+        const r = await call('thread/start', { cwd: s.folder, ...(v && { config: { ...(!v.claudeMd && { project_doc_max_bytes: 0 }), ...(!v.memory && { memories: { use_memories: false } }) } }) })
+        checks.delete(s.id)
         rename(s, r.thread.id)
         opened(s, r)
         s.fresh = false
@@ -268,10 +278,15 @@ function request(m: Json) {
       first = String(p.questions?.[0]?.question ?? 'Codex has a question for you')
       blocks.push({ t: 'question', questions: p.questions.map((q: Json) => ({ question: q.question, header: q.header, options: q.options ?? [] })) })
       break
-    case 'mcpServer/elicitation/request':
+    case 'mcpServer/elicitation/request': {
+      const from = `Asked by the MCP server ${p.serverName}`, questions = p.mode === 'form' ? formQuestions(p.requestedSchema) : null
+      first = String(p.message)
+      if (p.mode === 'url') { if (webPage(p.url)) blocks.push({ t: 'ask', command: `${first}\n${p.url}`, reason: `${from}. Allow opens this page in your browser.`, noAlways: true }) }
       // A form without fields only asks for a yes, such as before a tool runs.
-      if (p.mode === 'form' && !Object.keys(p.requestedSchema?.properties ?? {}).length) { first = String(p.message); blocks.push({ t: 'ask', command: first, reason: `Asked by the MCP server ${p.serverName}`, noAlways: true }) }
+      else if (questions?.length) blocks.push({ t: 'p', text: `${from}: ${first}` }, { t: 'question', questions })
+      else if (questions) blocks.push({ t: 'ask', command: first, reason: from, noAlways: true })
       break
+    }
   }
   if (!s || !blocks.length) {
     if (m.method === 'mcpServer/elicitation/request') { reply(m.id, { action: 'decline', content: null, _meta: null }); store.notify('failed', `The MCP server ${p.serverName} asked for something that Muntin can’t show yet, so it was declined.`, s?.id); return }
@@ -295,6 +310,12 @@ function settle(s: Session, key: string) {
 
 function note(method: string, p: Json) {
   if (method === 'account/rateLimits/updated') return limits(p.rateLimits)
+  if (method === 'skills/changed') return store.forgetSkills()
+  if (method === 'mcpServer/oauthLogin/completed') {
+    if (p.success) store.notify('note', `Signed in to the MCP server ${p.name}.`)
+    else store.notify('failed', `Signing in to the MCP server ${p.name} didn’t work. ${p.error ?? ''}`.trim())
+  }
+  if (/^mcpServer\/(oauthLogin|startupStatus)/.test(method)) { for (const f of codexMcp.changed) f(); return }
   const s = byThread(p.threadId)
   if (!s) return
   const h = held(s.id)
@@ -381,7 +402,7 @@ export const codex: Pick<Driver, (typeof perSession)[number]> = {
     if (!s?.ask || !r) return
     const yes = answer !== 'denied', always = answer === 'always'
     if (r.method === 'item/permissions/requestApproval') reply(r.id, { permissions: yes ? Object.fromEntries(Object.entries(r.params.permissions ?? {}).filter(([, v]) => v)) : {}, scope: always ? 'session' : 'turn' })
-    else if (r.method === 'mcpServer/elicitation/request') reply(r.id, { action: yes ? 'accept' : 'decline', content: yes ? {} : null, _meta: null })
+    else if (r.method === 'mcpServer/elicitation/request') { if (yes && r.params.mode === 'url') void openUrl(r.params.url); reply(r.id, { action: yes ? 'accept' : 'decline', content: yes && r.params.mode === 'form' ? {} : null, _meta: null }) }
     else reply(r.id, { decision: yes ? (always ? 'acceptForSession' : 'accept') : 'decline' })
     settle(s, s.ask.request)
   },
@@ -389,11 +410,15 @@ export const codex: Pick<Driver, (typeof perSession)[number]> = {
     const s = store.get(id), r = requests.get(s?.ask?.request ?? '')
     if (!s?.ask || !r) return
     const given = 'answers' in answer ? answer.answers : {}
+    if (r.method === 'mcpServer/elicitation/request') {
+      try { reply(r.id, 'answers' in answer ? { action: 'accept', content: formContent(r.params.requestedSchema, given), _meta: null } : { action: 'decline', content: null, _meta: null }) } catch (e) { return fail(id, e) }
+      return settle(s, s.ask.request)
+    }
     reply(r.id, { answers: Object.fromEntries((r.params.questions as Json[]).flatMap((q) => (given[q.question] ? [[q.id, { answers: [given[q.question]] }]] : []))) })
     settle(s, s.ask.request)
   },
   /** Full access is left out here: one key too many shouldn't give it. */
-  nextMode(id) { const s = store.get(id); if (s) store.setOptions(id, { mode: s.mode === 'auto' ? 'read-only' : 'auto' }) },
+  nextMode(id) { const s = store.get(id); if (s) store.setOptions(id, { mode: s.mode === 'auto' || s.mode === 'no-edits' ? 'read-only' : 'auto' }) },
   background() {},
   sleep(id) {
     const s = store.get(id), h = held(id)
@@ -454,6 +479,13 @@ export const codex: Pick<Driver, (typeof perSession)[number]> = {
   setOptions(id) { const s = store.get(id); if (s) showMode(s) },
 }
 
+/** What a verification may load. The program is told when the conversation starts. */
+const checks = new Map<string, VerifyDraft>()
+export function verifyCodex(id: string, v: VerifyDraft) {
+  checks.set(id, v)
+  void say(store.get(id)!, `${v.instruction}\n\n${v.excerpt}`)
+}
+
 /** A new session that exists only here until its first message. */
 export function blankCodex(folder: string, id: string = crypto.randomUUID()): string {
   const s = { ...make(id, folder, 'New session'), fresh: true }
@@ -478,6 +510,58 @@ export async function connectCodex(): Promise<void> {
   const every = (ms: number, job: () => Promise<unknown>) => { const run = () => void job().catch(console.error).finally(() => setTimeout(run, ms)); setTimeout(run, ms) }
   every(12_000, async () => { if (up) await refresh() })
   every(400, async () => { for (const c of [...store.shown, store.peek?.cell]) { const s = c?.kind === 'session' ? store.get(c.id) : undefined; if (s?.agent === 'codex') await read(s) } })
+}
+
+// Skills and MCP servers
+
+const webPage = (url: unknown) => /^https?:\/\//i.test(String(url))
+export type Skill = { name: string; does: string; path: string; on: boolean; from: string }
+export const codexSkills = {
+  async list(folder: string, fresh = false): Promise<{ skills: Skill[]; errors: string[] }> {
+    const d = (await call('skills/list', { cwds: [folder], forceReload: fresh })).data[0] ?? { skills: [], errors: [] }
+    const from = { repo: 'This project', user: 'Yours', system: 'From Codex', admin: 'From your organization' } as Record<string, string>
+    return {
+      skills: d.skills.map((x: Json) => ({ name: x.name, does: x.interface?.shortDescription || x.shortDescription || x.description, path: x.path, on: x.enabled, from: x.pluginId ? 'From plugins' : (from[x.scope] ?? x.scope) })),
+      errors: d.errors.map((e: Json) => `${base(String(e.path))}: ${e.message}`),
+    }
+  },
+  /** Codex keeps this in its own settings, for every session. */
+  async turn(path: string, on: boolean) { await call('skills/config/write', { path, enabled: on }); store.forgetSkills() },
+}
+export const addedToCodex = async (folder: string) => (await codexSkills.list(folder)).skills.filter((x) => x.on).map((x) => ({ name: `$${x.name}`, does: x.does }))
+
+/** `own`: set in the user's own settings file, so it can be turned on and off there. */
+export type McpServer = { name: string; state: 'Failed' | 'Needs sign-in' | 'Connecting' | 'Connected' | 'Starts when needed' | 'Off'; tools: { name: string; does: string }[]; error: string; own: boolean; signIn: boolean }
+export const codexMcp = {
+  /** Called when a server connects, fails or is signed in to. */
+  changed: new Set<() => void>(),
+  async list(id: string): Promise<McpServer[]> {
+    const s = store.get(id), all: Json[] = []
+    let cursor: string | null = null
+    const config = call('config/read', { includeLayers: true, cwd: s?.folder })
+    for (let page = 0; page < 10; page++) {
+      const r: Json = await call('mcpServerStatus/list', { detail: 'toolsAndAuthOnly', cursor, ...(held(id).live && { threadId: id }) })
+      all.push(...r.data)
+      cursor = r.nextCursor
+      if (!cursor) break
+    }
+    const c: Json = await config, own: Json = (c.layers ?? []).find((l: Json) => l.name.type === 'user' && !l.name.profile)?.config.mcp_servers ?? {}
+    return all.map((x) => {
+      const off = x.runtimeStatus === 'disabled' || (!x.runtimeStatus && c.config.mcp_servers?.[x.name]?.enabled === false), signIn = x.runtimeStatus === 'authenticationRequired' || x.authStatus === 'notLoggedIn'
+      return {
+        name: x.name, own: x.name in own, signIn: signIn && !off,
+        state: off ? 'Off' : signIn ? 'Needs sign-in' : x.runtimeStatus === 'failed' || x.runtimeStatus === 'cancelled' || (!x.runtimeStatus && x.toolsError) ? 'Failed' : x.runtimeStatus === 'starting' ? 'Connecting' : x.runtimeStatus === 'notStarted' ? 'Starts when needed' : 'Connected',
+        tools: Object.values<Json>(x.tools ?? {}).map((t) => ({ name: String(t.name), does: String(t.description ?? '') })), error: x.toolsError ? mcpError(x.toolsError) : '',
+      } satisfies McpServer
+    })
+  },
+  async turn(name: string, on: boolean) { await call('config/value/write', { keyPath: `mcp_servers.${name}.enabled`, value: on, mergeStrategy: 'replace' }); await codexMcp.reconnect() },
+  reconnect: () => call('config/mcpServer/reload'),
+  async signIn(id: string, name: string) {
+    const r = await call('mcpServer/oauth/login', { name, ...(held(id).live && { threadId: id }) })
+    if (!webPage(r.authorizationUrl)) throw 'Codex gave no page to sign in on.'
+    await openUrl(r.authorizationUrl)
+  },
 }
 
 /** Codex's own settings file, for the settings window. */

@@ -1,7 +1,7 @@
 /** The only place that knows what the parts of a Codex conversation mean. Checked with Codex 0.179.0. */
 import { blocksOf, lineCount, mark, pieces, plain } from './pastes.ts'
 import { LiveTurn, shortPath } from './transcript.ts'
-import type { Block, Turn } from './types'
+import type { Block, Question, Turn } from './types'
 
 type Json = Record<string, any>
 export type CodexTurn = { id: string; status: string; items: Json[]; error?: Json | null; startedAt?: number | null; completedAt?: number | null }
@@ -115,6 +115,7 @@ export const filesOf = (turns: CodexTurn[], folder: string): string[] => [...new
 
 /** Muntin's names for what Codex may do by itself. */
 export const access = {
+  'no-edits': { approvalPolicy: 'never', sandboxPolicy: { type: 'readOnly', networkAccess: false } },
   'read-only': { approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly', networkAccess: false } },
   auto: { approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite', writableRoots: [], networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: false } },
   'full-access': { approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } },
@@ -122,4 +123,46 @@ export const access = {
 export function modeOf(policy: unknown, sandbox: Json | undefined): string {
   const hit = Object.entries(access).find(([, a]) => a.approvalPolicy === policy && a.sandboxPolicy.type === sandbox?.type)
   return hit?.[0] ?? 'custom'
+}
+
+// What an MCP server asks
+
+/** The fields of a form as questions. Null when one of them is of a kind that isn't known. */
+export function formQuestions(schema: Json | undefined): Question[] | null {
+  const need: string[] = schema?.required ?? [], out: Question[] = []
+  for (const [key, f] of Object.entries<Json>(schema?.properties ?? {})) {
+    const many = f.type === 'array', from = many ? (f.items ?? {}) : f
+    const options = f.type === 'boolean' ? [{ label: 'Yes' }, { label: 'No' }]
+      : (from.oneOf ?? from.anyOf)?.map((o: Json) => ({ label: String(o.title ?? o.const) })) ?? from.enum?.map((v: unknown, i: number) => ({ label: String(from.enumNames?.[i] ?? v) }))
+    if (!options && !['string', 'number', 'integer'].includes(f.type)) return null
+    const name = String(f.title || key), title = out.some((q) => q.question === name) ? `${name} (${key})` : name
+    const usual = f.default === undefined ? '' : `Usually ${f.type === 'boolean' ? (f.default ? 'Yes' : 'No') : [f.default].flat().join(', ')}`
+    out.push({ question: title, options: options ?? [], closed: !!options, optional: !need.includes(key), hint: [f.description, usual].filter(Boolean).join('. ') || undefined, ...(many && { multiSelect: true }), ...(!options && f.type !== 'string' && { number: f.type === 'integer' ? 'whole' : 'any' }) })
+  }
+  return out
+}
+/** The answers in the form's own terms. Throws with what to correct. */
+export function formContent(schema: Json, answers: Record<string, string>): Json {
+  const out: Json = {}, all = Object.entries<Json>(schema.properties ?? {}), questions = formQuestions(schema) ?? []
+  all.forEach(([key, f], i) => {
+    const q = questions[i]!, said = answers[q.question]?.trim()
+    if (!said) return
+    const many = f.type === 'array', from = many ? (f.items ?? {}) : f, list: Json[] | undefined = from.oneOf ?? from.anyOf
+    const value = (label: string) => (list ? list.find((o) => String(o.title ?? o.const) === label)?.const : from.enum ? from.enum[q.options.findIndex((o) => o.label === label)] : label)
+    // Labels can hold commas themselves.
+    if (many) out[key] = q.options.filter((o) => `, ${said}, `.includes(`, ${o.label}, `)).map((o) => value(o.label))
+    else if (f.type === 'boolean') out[key] = said === 'Yes'
+    else if (f.type === 'number' || f.type === 'integer') {
+      const n = Number(said)
+      if (!Number.isFinite(n) || (f.type === 'integer' && !Number.isInteger(n))) throw `“${q.question}” needs a ${f.type === 'integer' ? 'whole ' : ''}number.`
+      out[key] = n
+    } else out[key] = value(said)
+  })
+  return out
+}
+
+/** A server's failure without the program's own type names. */
+export function mcpError(e: string): string {
+  const text = e.replace(/^(MCP client for `[^`]*` failed to start: )?(MCP startup failed: )?/, ''), inner = /Client error: (.+?)(?:, when |$)/s.exec(text)?.[1]
+  return clip(first(inner ?? text), 220)
 }

@@ -320,9 +320,59 @@ fn run_command_now(folder: String, command: String) -> Result<String, String> {
     Ok(all.split_inclusive(|b| *b == b'\n').map(decode).collect())
 }
 
+/// A Git worktree with a branch of its own, for a session that must not touch the files of others. Claude Code makes its own; this one is for Codex.
+#[tauri::command(async)]
+pub fn add_worktree(folder: String, name: String) -> Result<String, String> {
+    // Not in Documents, which is often synced, and not in Muntin's data, which an uninstall may remove.
+    let home = std::env::var_os("MUNTIN_HOME").map(PathBuf::from).or_else(|| std::env::home_dir().map(|d| d.join(".muntin"))).ok_or("Your home folder isn’t known.")?;
+    make_worktree(&home.join("worktrees"), &folder, &name).map(|p| p.to_string_lossy().into_owned())
+}
+fn make_worktree(home: &Path, folder: &str, name: &str) -> Result<PathBuf, String> {
+    let run = |args: &[&str]| -> Result<String, String> {
+        let o = git(folder).args(args).output().map_err(|_| "Git isn’t installed.")?;
+        if o.status.success() { Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_owned()) }
+    };
+    let top = run(&["rev-parse", "--show-toplevel"]).map_err(|_| "This folder isn’t in a Git repository, so it can’t have a worktree.")?;
+    if run(&["rev-parse", "--verify", "-q", "HEAD"]).is_err() { return Err("A worktree needs a first commit in this repository.".into()) }
+    let inside = run(&["rev-parse", "--show-prefix"])?;
+    let words: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+    let words = words.split('-').filter(|w| !w.is_empty()).take(5).collect::<Vec<_>>().join("-");
+    let id = &uuid::Uuid::new_v4().simple().to_string()[..6];
+    let short = if words.is_empty() { id.to_owned() } else { format!("{}-{id}", words.chars().take(30).collect::<String>()) };
+    let repo = Path::new(&top).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "repo".into());
+    std::fs::create_dir_all(home).map_err(|e| e.to_string())?;
+    let dir = home.join(format!("{repo}-{short}"));
+    run(&["worktree", "add", "-b", &format!("muntin/{short}"), &dir.to_string_lossy(), "HEAD"])?;
+    // The same folder within the repository, unless Git doesn't know it yet.
+    let there = if inside.is_empty() { dir.clone() } else { dir.join(inside.trim_end_matches('/').replace('/', std::path::MAIN_SEPARATOR_STR)) };
+    Ok(if there.is_dir() { there } else { dir })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worktree_has_its_own_branch_and_opens_the_same_folder() {
+        let d = std::env::temp_dir().join(format!("muntin-{}", uuid::Uuid::new_v4()));
+        let (repo, home) = (d.join("My app"), d.join("home"));
+        std::fs::create_dir_all(repo.join("web")).unwrap();
+        let text = |p: &Path| p.to_string_lossy().into_owned();
+        let run = |args: &[&str]| assert!(git(&text(&repo)).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap().status.success(), "{args:?}");
+        assert!(make_worktree(&home, &text(&repo), "x").unwrap_err().contains("isn’t in a Git repository"));
+        run(&["init", "-q"]);
+        assert!(make_worktree(&home, &text(&repo), "x").unwrap_err().contains("first commit"));
+        std::fs::write(repo.join("web/a.txt"), "a").unwrap();
+        run(&["add", "."]);
+        run(&["commit", "-qm", "one"]);
+        let (one, two) = (make_worktree(&home, &text(&repo.join("web")), "-b: 새 버튼 / Fix `it`!").unwrap(), make_worktree(&home, &text(&repo), "Fix it").unwrap());
+        assert!(one.ends_with("web") && one.join("a.txt").is_file() && one.starts_with(&home), "{one:?}");
+        assert!(one.parent().unwrap().file_name().unwrap().to_string_lossy().starts_with("My app-b-fix-it-"), "{one:?}");
+        assert_ne!(one.parent(), Some(two.as_path()));
+        let branch = git(&text(&two)).args(["branch", "--show-current"]).output().unwrap();
+        assert!(String::from_utf8_lossy(&branch.stdout).starts_with("muntin/fix-it-"));
+        std::fs::remove_dir_all(d).unwrap();
+    }
 
     fn temp() -> PathBuf { let d = std::env::temp_dir().join(format!("muntin-test-{}", uuid::Uuid::new_v4())); std::fs::create_dir_all(&d).unwrap(); d }
 

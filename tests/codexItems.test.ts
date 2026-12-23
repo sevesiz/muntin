@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { changeBlocks, commandOf, filesOf, modeOf, patchLines, reason, textInput, toTurns } from '../src/lib/codexItems.ts'
+import { changeBlocks, commandOf, filesOf, formContent, formQuestions, mcpError, modeOf, patchLines, reason, textInput, toTurns } from '../src/lib/codexItems.ts'
 import { mark } from '../src/lib/pastes.ts'
 
 const F = 'C:\\work\\app'
@@ -45,4 +45,22 @@ test('Codex keeps which part was pasted, also with letters of several bytes', ()
 test('a command of the user shows what it printed', () => {
   const t = toTurns({ id: 't', status: 'completed', items: [{ type: 'commandExecution', id: 'c', source: 'userShell', command: 'x', commandActions: [{ command: 'git status' }], aggregatedOutput: 'clean\r\n', status: 'completed', exitCode: 0 }] }, F)
   assert.deepEqual(t.map((x) => [x.role, x.blocks[0]]), [['user', { t: 'p', text: '! git status' }], ['note', { t: 'p', text: 'clean' }]])
+})
+
+test('an MCP server’s form becomes questions, and the answers go back in its own terms', () => {
+  const schema = { required: ['place', 'count'], properties: {
+    place: { type: 'string', title: 'Place', oneOf: [{ const: 'n', title: 'North, or up' }, { const: 's', title: 'South' }] }, count: { type: 'integer' }, quick: { type: 'boolean', title: 'Quick', default: true },
+    tags: { type: 'array', title: 'Tags', items: { type: 'string', enum: ['a', 'b, c'] } }, old: { type: 'string', enum: ['x'], enumNames: ['Ex'] }, note: { type: 'string', title: 'Place' } } }
+  const q = formQuestions(schema)!
+  assert.deepEqual(q.map((x) => [x.question, x.options.map((o) => o.label), !!x.closed, !!x.optional]), [
+    ['Place', ['North, or up', 'South'], true, false], ['count', [], false, false], ['Quick', ['Yes', 'No'], true, true], ['Tags', ['a', 'b, c'], true, true], ['old', ['Ex'], true, true], ['Place (note)', [], false, true]])
+  assert.deepEqual([q[1]!.number, q[2]!.hint, q[3]!.multiSelect], ['whole', 'Usually Yes', true])
+  assert.deepEqual(formContent(schema, { Place: 'North, or up', count: ' 3 ', Quick: 'No', Tags: 'a, b, c', old: 'Ex', 'Place (note)': '' }), { place: 'n', count: 3, quick: false, tags: ['a', 'b, c'], old: 'x' })
+  assert.throws(() => formContent(schema, { count: '3.5' }), (e) => /whole number/.test(String(e)))
+  assert.equal(formQuestions({ properties: { deep: { type: 'object' } } }), null)
+  assert.deepEqual(formQuestions({ properties: {} }), [])
+})
+test('an MCP server’s failure is told without type names', () => {
+  assert.equal(mcpError('MCP startup failed: program not found'), 'program not found')
+  assert.equal(mcpError('MCP startup failed: handshaking with MCP server failed: Send message error Transport [a::B<c::D>] error: Client error: HTTP request failed: no route, when send initialize request'), 'HTTP request failed: no route')
 })

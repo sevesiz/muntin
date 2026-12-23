@@ -22,19 +22,20 @@
   const commands = $derived<Command[]>([
     ...prefs.prompts.map((p) => ({ name: `/${p.name}`, does: p.text.split('\n')[0]!.slice(0, 80), run: { insert: p.text } })),
     ...(s?.agent ? codexCommands : store.driver ? slashCommands.map((c) => ('settings' in c.run ? { ...c, run: { type: true } as const } : c)) : slashCommands),
-    ...(s?.agent ? [] : added).filter((a) => !slashCommands.some((c) => c.name === a.name)).map((a) => ({ ...a, run: { type: true } as const })),
+    ...added.filter((a) => !slashCommands.some((c) => c.name === a.name)).map((a) => ({ ...a, run: { type: true } as const })),
   ])
   /** The file name being typed after an @, up to the cursor. */
   const at = $derived(/(?:^|\s)@([^\s"@]*)$/.exec(text.slice(0, caret))?.[1])
   const hits = $derived.by((): Command[] => {
     if (hidden) return []
-    if (/^\/\S*$/.test(text)) { const q = text.toLowerCase(), all = commands.filter((c) => c.name.toLowerCase().includes(q.slice(1))); return [...all.filter((c) => c.name.toLowerCase().startsWith(q)), ...all.filter((c) => !c.name.toLowerCase().startsWith(q))] }
+    if (/^\/\S*$/.test(text) || (s?.agent && /^\$\S*$/.test(text))) { const q = text.toLowerCase(), all = commands.filter((c) => c.name.toLowerCase().includes(q.slice(1)) && (q[0] === '/' || c.name[0] === '$')); return [...all.filter((c) => c.name.toLowerCase().startsWith(q)), ...all.filter((c) => !c.name.toLowerCase().startsWith(q))] }
     if (at === undefined) return []
     const q = at.toLowerCase(), name = (f: string) => f.slice(f.lastIndexOf('/') + 1).toLowerCase(), all = files.filter((f) => f.toLowerCase().includes(q))
     return [...all.filter((f) => name(f).startsWith(q)), ...all.filter((f) => !name(f).startsWith(q))].slice(0, 40).map((f) => ({ name: f.slice(f.lastIndexOf('/') + 1), does: f, run: { file: f } }))
   })
   const folder = $derived(s?.folder)
-  $effect(() => { if (folder && text.startsWith('/')) void store.addedIn(folder).then((l) => (added = l)) })
+  const agent = $derived(s?.agent)
+  $effect(() => { if (folder && /^[/$]/.test(text)) void store.addedIn(folder, agent).then((l) => (added = l), () => {}) })
   $effect(() => { if (folder && at !== undefined) void store.filesIn(folder).then((l) => (files = l)) })
   const mode = $derived(s?.mode ?? prefs.options[session]?.mode ?? '')
   const modeName = $derived((s?.agent ? codexChoices : sessionChoices).mode.find(([v]) => v && v === mode)?.[1] ?? (mode ? mode[0]!.toUpperCase() + mode.slice(1) : 'Default'))

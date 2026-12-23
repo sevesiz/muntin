@@ -9,6 +9,8 @@
   import Compare from './lib/ui/Compare.svelte'
   import SessionPanel from './lib/ui/SessionPanel.svelte'
   import SelectionMenu from './lib/ui/SelectionMenu.svelte'
+  import CodexMcp from './lib/ui/CodexMcp.svelte'
+  import CodexSkills from './lib/ui/CodexSkills.svelte'
   import Mcp from './lib/ui/Mcp.svelte'
   import Rewind from './lib/ui/Rewind.svelte'
   import Settings from './lib/ui/Settings.svelte'
@@ -91,7 +93,7 @@
     <!-- Keyed, so that one opened again while it is still leaving starts afresh. -->
     {#if store.switcher}{#key store.switcher && {}}<Switcher />{/key}{/if}
     {#if settingsOpen}{#key settingsOpen && {}}<Settings />{/key}{/if}
-    {#if store.menu}{#key store.menu}{#if store.menu?.what === 'mcp'}<Mcp />{:else}<Rewind />{/if}{/key}{/if}
+    {#if store.menu}{#key store.menu}{#if store.menu?.what === 'skills'}<CodexSkills />{:else if store.menu?.what === 'mcp' && store.get(store.menu.id)?.agent}<CodexMcp />{:else if store.menu?.what === 'mcp'}<Mcp />{:else}<Rewind />{/if}{/key}{/if}
     {#if store.compare}{#key store.compare}<Compare />{/key}{/if}
     {#if store.panel}{#key store.panel}<SessionPanel at={store.panel} />{/key}{/if}
   </div></div>
