@@ -16,7 +16,7 @@ use tauri::{Manager, State};
 #[derive(Clone, Serialize)]
 pub struct Meta { id: String, path: String, title: String, cwd: String, modified: u64, size: u64, used: Option<String>, /** The folder no longer exists. */ gone: bool }
 #[derive(Default)]
-pub struct Cache(Mutex<HashMap<PathBuf, (u64, u64, Option<Meta>)>>);
+pub struct Cache(Mutex<HashMap<PathBuf, (u64, u64, Option<Meta>, Option<Option<String>>)>>);
 
 fn read_range(path: &Path, from: u64, len: u64) -> std::io::Result<Vec<u8>> {
     let mut f = File::open(path)?;
@@ -33,28 +33,63 @@ fn plain(s: &str) -> Option<String> {
     (!line.is_empty() && !line.starts_with('<')).then(|| line.chars().take(90).collect())
 }
 
-fn meta(path: &Path, modified: u64, size: u64) -> Option<Meta> {
+/// Whether Claude Code keeps the sessions of `folder` in the directory `dir`. It cuts long names and adds letters of its own.
+fn keeps(dir: &str, folder: &str) -> bool {
+    let name = crate::files::project_name(folder);
+    if name.len() > 200 { dir.starts_with(&name[..200]) } else { dir == name }
+}
+/// The folder that a session belongs to, the only one it can be resumed from. Each line names the folder that Claude was in
+/// at that moment, and a `cd` in a command changes it. `seen` has the folders found so far, the last one first.
+/// `known` keeps what a search of the whole file found.
+fn home(path: &Path, seen: &[String], known: &mut Option<Option<String>>) -> Option<String> {
+    let dir = path.parent()?.file_name()?.to_string_lossy().into_owned();
+    if let Some(c) = seen.iter().find(|c| keeps(&dir, c)) { *known = Some(Some(c.clone())) }
+    // A session that moved here can name its folder anywhere.
+    let home = known.get_or_insert_with(|| {
+        use std::io::BufRead;
+        let find = regex::bytes::Regex::new(r#""cwd":("(?:[^"\\]|\\.)*")"#).unwrap();
+        let (mut file, mut line, mut last) = (std::io::BufReader::with_capacity(1 << 20, File::open(path).ok()?), Vec::new(), Vec::new());
+        while file.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
+            if let Some(c) = find.captures(&line).map(|c| c[1].to_vec()).filter(|c| *c != last) {
+                if let Some(folder) = crate::json::<String>(&c).ok().filter(|f| keeps(&dir, f)) { return Some(folder) }
+                last = c;
+            }
+            line.clear();
+        }
+        None
+    }).clone();
+    // Its own worktree works too, and has its files and changes.
+    if let Some(h) = &home {
+        let inside = Path::new(h).join(".claude").join("worktrees");
+        let own = Path::new(seen.first()?).strip_prefix(&inside).ok().and_then(|r| r.components().next()).map(|w| inside.join(w).to_string_lossy().into_owned());
+        if let Some(own) = own.filter(|o| crate::is_dir(o)) { return Some(own) }
+    }
+    // When a folder was renamed, its sessions name only the old one, where they began.
+    home.or_else(|| seen.last().cloned())
+}
+
+fn meta(path: &Path, modified: u64, size: u64, known: &mut Option<Option<String>>) -> Option<Meta> {
     const PART: u64 = 192 * 1024;
     let tail = read_range(path, size.saturating_sub(PART), PART).ok()?;
-    let (mut named, mut generated, mut prompt, mut cwd) = (None, None, None, None);
+    let (mut named, mut generated, mut prompt, mut folders) = (None, None, None, Vec::<String>::new());
     let mut scan = |v: Value| {
         let s = |k: &str| v[k].as_str().map(str::to_owned);
         named = named.take().or_else(|| s("customTitle"));
         generated = generated.take().or_else(|| s("aiTitle"));
         prompt = prompt.take().or_else(|| s("lastPrompt").as_deref().and_then(plain));
-        cwd = cwd.take().or_else(|| s("cwd"));
+        if let Some(c) = v["cwd"].as_str().filter(|c| folders.last().is_none_or(|l| l != c)) { folders.push(c.into()) }
     };
     rows(&tail).rev().for_each(&mut scan);
     // The last message. Claude Code also touches the file when a session is only opened or closed.
     let used = rows(&tail).rev().filter(|v| matches!(v["type"].as_str(), Some("user" | "assistant")) && v["isMeta"] != true)
         .find_map(|v| v["timestamp"].as_str().map(str::to_owned));
-    if size > PART { rows(&read_range(path, 0, PART).ok()?).for_each(&mut scan) }
+    if size > PART { rows(&read_range(path, 0, PART).ok()?).rev().for_each(&mut scan) }
     // Such as when a pasted picture fills the part that was read.
     let first = || rows(&read_range(path, 0, PART).ok()?).filter(|v| v["type"] == "user").find_map(|v| plain(&spoken(&v))).or_else(|| used.is_some().then(|| "Untitled".into()));
     let title = named.or(generated).or(prompt).or_else(first)?;
     Some(Meta {
         id: path.file_stem()?.to_string_lossy().into_owned(), path: path.to_string_lossy().into_owned(),
-        title, cwd: cwd?, modified, size, used, gone: false,
+        title, cwd: home(path, &folders, known)?, modified, size, used, gone: false,
     })
 }
 
@@ -69,8 +104,8 @@ fn list(cache: &Cache) -> Vec<Meta> {
         if path.extension().is_none_or(|e| e != "jsonl") { continue }
         let Ok(m) = std::fs::metadata(&path) else { continue };
         let modified = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
-        let entry = cache.entry(path.clone()).or_insert((0, 0, None));
-        if (entry.0, entry.1) != (modified, m.len()) { *entry = (modified, m.len(), meta(&path, modified, m.len())) }
+        let entry = cache.entry(path.clone()).or_insert((0, 0, None, None));
+        if (entry.0, entry.1) != (modified, m.len()) { let mut known = entry.3.take(); *entry = (modified, m.len(), meta(&path, modified, m.len(), &mut known), known) }
         out.extend(entry.2.clone());
     }
     out.sort_by_key(|m| std::cmp::Reverse(m.modified));
@@ -401,14 +436,38 @@ mod tests {
         let row = |kind: &str, hour: u32, more: &str| format!(r#"{{"type":"{kind}","timestamp":"2026-12-22T{hour:02}:00:00Z","cwd":"C:\\a","customTitle":"t"{more}}}"#);
         let mut text = [row("user", 1, ""), row("assistant", 2, ""), row("user", 3, r#","isMeta":true"#), row("system", 4, "")].join("\n");
         std::fs::write(&f, &text).unwrap();
-        let short = meta(&f, 9, text.len() as u64).unwrap().used;
+        let short = meta(&f, 9, text.len() as u64, &mut None).unwrap().used;
         // The message is out of reach of the part that is read from the end.
         text += &format!("\n{}", row("system", 5, &format!(r#","pad":"{}""#, "x".repeat(400_000))));
         text += &format!("\n{}", row("system", 6, ""));
         std::fs::write(&f, &text).unwrap();
-        let long = meta(&f, 9, text.len() as u64).unwrap().used;
+        let long = meta(&f, 9, text.len() as u64, &mut None).unwrap().used;
         std::fs::remove_file(&f).unwrap();
         assert_eq!((short.as_deref(), long), (Some("2026-12-22T02:00:00Z"), None));
+    }
+
+    #[test]
+    fn a_session_belongs_to_the_folder_that_keeps_it() {
+        let root = std::env::temp_dir().join(format!("muntin-{}", uuid::Uuid::new_v4()));
+        let text = |p: &Path| p.to_string_lossy().into_owned();
+        let (own, away) = (root.join("own 폴더"), root.join("away"));
+        let trees = own.join(".claude").join("worktrees");
+        std::fs::create_dir_all(trees.join("w").join("src")).unwrap();
+        let dir = root.join(crate::files::project_name(&text(&own)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("a.jsonl");
+        let row = |cwd: &Path, pad: usize| json!({ "type": "user", "timestamp": "2026-12-22T01:00:00Z", "cwd": text(cwd), "customTitle": "t", "pad": "x".repeat(pad) }).to_string();
+        let go = |rows: &[String]| { let all = rows.join("\n"); std::fs::write(&f, &all).unwrap(); meta(&f, 9, all.len() as u64, &mut None).unwrap().cwd };
+        assert_eq!(go(&[row(&own, 0), row(&away, 0)]), text(&own));
+        assert_eq!(go(&[row(&own, 0), row(&own.join("src"), 0)]), text(&own));
+        assert_eq!(go(&[row(&own, 0), row(&trees.join("w").join("src"), 0)]), text(&trees.join("w")));
+        assert_eq!(go(&[row(&own, 0), row(&trees.join("removed"), 0)]), text(&own));
+        // It moved here from another folder, and names this one only in the middle.
+        let far = || (0..5).map(|_| row(&away, 60_000));
+        assert_eq!(go(&far().chain([row(&own, 0)]).chain(far()).collect::<Vec<_>>()), text(&own));
+        // The folder was renamed.
+        assert_eq!(go(&[row(&root.join("old"), 0), row(&away, 0)]), text(&root.join("old")));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

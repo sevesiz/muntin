@@ -167,8 +167,9 @@ fn find_moved_now(folder: &str, files: &[String]) -> Vec<Moved> {
 pub fn is_folder(path: String) -> bool { crate::is_dir(&path) }
 
 /// Claude Code's name for the folder that holds what belongs to a project.
+pub fn project_name(folder: &str) -> String { folder.encode_utf16().map(|c| char::from_u32(c.into()).filter(char::is_ascii_alphanumeric).unwrap_or('-')).collect() }
 fn project(folder: &str) -> Option<PathBuf> {
-    let name: String = folder.encode_utf16().map(|c| char::from_u32(c.into()).filter(char::is_ascii_alphanumeric).unwrap_or('-')).collect();
+    let name = project_name(folder);
     // It shortens longer names in a way of its own.
     (name.len() <= 200).then(|| crate::config_dir().join("projects").join(name))
 }
