@@ -5,6 +5,7 @@
   import { call } from '../files.svelte'
   import AgentList from './AgentList.svelte'
   import History from './History.svelte'
+  import Limits from './Limits.svelte'
   import Log from './Log.svelte'
   import Overview from './Overview.svelte'
   import Todo from './Todo.svelte'
@@ -37,10 +38,10 @@
   })
 </script>
 
-{#snippet bar(label: string, value: number, note: string)}
+{#snippet bar(label: string, value: number)}
   <div class="meter"><b>{label}</b><span class="v">{value}%</span>
     <div class="track" role="meter" aria-label={label} aria-valuenow={value} aria-valuemin="0" aria-valuemax="100"><i class={{ high: value >= 80 }} style:width="{value}%"></i></div>
-    {#if note}<small>{note}</small>{/if}</div>
+  </div>
 {/snippet}
 
 {#if cell.view === 'activity'}
@@ -52,11 +53,9 @@
     {:else if cell.view === 'todo'}<Todo />
     {:else if cell.view === 'history'}<History />
     {:else if cell.view === 'usage'}
-      {#if store.usage.fiveHour !== null}{@render bar('5-hour limit', store.usage.fiveHour, `Resets ${store.usage.fiveHourReset}`)}{:else}<p class="off first">Limits appear after the first reply from a session that Muntin runs.</p>{/if}
-      {#if store.usage.week !== null}{@render bar('Weekly limit', store.usage.week, `Resets ${store.usage.weekReset}`)}{/if}
-      {#each store.codex.limits as l (l.name)}{@render bar(`Codex, ${l.name.toLowerCase()}`, l.used, l.reset && `Resets ${l.reset}`)}{/each}
+      <Limits />
       {#if using.length}<h3>Context used by session</h3>{/if}
-      {#each using as s (s.id)}{@render bar(s.title, s.context, '')}{/each}
+      {#each using as s (s.id)}{@render bar(s.title, s.context)}{/each}
     {:else if cell.view === 'files'}
       {#if !files.length}<p class="off first">Files that open sessions change appear here.</p>{/if}
       {#each files as f (f.folder + f.file)}
@@ -83,7 +82,7 @@
   .meter { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; margin-bottom: 14px; }
   .meter b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .v { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .track, .meter small { grid-column: 1 / -1; }
+  .track { grid-column: 1 / -1; }
   .track { height: 7px; border-radius: 4px; background: var(--soft); overflow: hidden; }
   .track i { display: block; height: 100%; background: var(--accent); border-radius: 4px; transition: width .5s cubic-bezier(.2,.8,.2,1), background .3s; @starting-style { width: 0 !important; } }
   .track .high { background: var(--wait); }

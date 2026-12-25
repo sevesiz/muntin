@@ -1,3 +1,4 @@
+import type { Limit } from './limits'
 import type { Session } from './types'
 
 const ago = (min: number) => Date.now() - min * 60_000
@@ -84,4 +85,9 @@ export const sampleAgents = (): Session[] => [
   { id: 'agent-2', parent: 'retry', kind: 'general-purpose', model: 'claude-opus-5-6', recent: true, context: 0, awake: true, mb: 0, files: [], title: 'Write backoff tests', folder: '~/dev/atlas-api', when: 'now', status: 'running', turns: [
     { id: 'k1', role: 'user', blocks: [{ t: 'p', text: 'Write tests for src/http/backoff.ts.' }] },
     { id: 'k2', role: 'claude', blocks: [{ t: 'p', text: 'Next I’ll test that the delay never passes the cap.' }, { t: 'tool', name: 'Write', arg: 'src/http/backoff.test.ts', result: '61 lines' }, { t: 'tool', name: 'Bash', arg: 'npm test -- backoff', result: 'Running' }] }] },
+]
+
+export const sampleLimits = (): Limit[] => [
+  { key: 'claude 300', agent: 'claude', name: '5-hour limit', used: 62, reset: Date.now() + 128 * 60_000, length: 300 * 60_000, at: Date.now(), past: [[ago(170), 4], [ago(110), 22], [ago(61), 41], [ago(20), 55], [ago(2), 62]], told: 0 },
+  { key: 'claude 10080', agent: 'claude', name: 'Weekly limit', used: 41, reset: Date.now() + 3.4 * 86_400_000, length: 7 * 86_400_000, at: Date.now(), past: [[ago(3000), 18], [ago(1500), 30], [ago(2), 41]], told: 0 },
 ]

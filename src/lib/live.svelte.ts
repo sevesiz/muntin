@@ -9,6 +9,8 @@ import { ask, open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { prefs, savePrefs, sessionChoices } from './settings.svelte'
 import { unsaved } from './files.svelte'
+import { limitName } from './limits'
+import { loadLimits, reading } from './limits.svelte'
 import { grid, SLOTS, validTree } from './layout'
 import { about, store, type WorkTab } from './store.svelte'
 import { asking, busyNow, glance, menuLines, typed, createTerminal, dropTerminal } from './terminals'
@@ -860,18 +862,16 @@ function onStatus(s: Session, e: Hook) {
   s.model = e.model?.display_name ?? s.model
   s.effort = e.effort?.level ?? s.effort
   s.context = Math.round(e.context_window?.used_percentage ?? s.context)
-  const five = e.rate_limits?.five_hour, week = e.rate_limits?.seven_day
-  const at = (sec: unknown) => (typeof sec === 'number' ? new Date(sec * 1000).toLocaleString('en', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) : '')
-  const limit = (l: Hook | undefined, was: number | null, name: string) => {
-    if (typeof l?.used_percentage !== 'number') return null
-    const now = Math.round(l.used_percentage)
-    for (const mark of [80, 95]) if ((was ?? 0) < mark && now >= mark) { store.notify('limit', `${now}% of the ${name} limit is used. It resets ${at(l.resets_at)}.`); break }
-    return { now, reset: at(l.resets_at) }
+  // The line is also drawn without a new reply, and then has the numbers of the last one.
+  const same = JSON.stringify(e.rate_limits ?? null), before = lastLimits.get(s.id)
+  if (same === before || same === 'null') return
+  lastLimits.set(s.id, same)
+  for (const [part, minutes] of [['five_hour', 300], ['seven_day', 10_080]] as const) {
+    const l = e.rate_limits[part]
+    if (typeof l?.used_percentage === 'number') reading({ key: `claude ${minutes}`, agent: 'claude', name: limitName(minutes), used: Math.round(l.used_percentage), reset: typeof l.resets_at === 'number' ? l.resets_at * 1000 : 0, length: minutes * 60_000 }, before !== undefined)
   }
-  const u = store.usage, f = limit(five, u.fiveHour, '5-hour'), w = limit(week, u.week, 'weekly')
-  if (f) { u.fiveHour = f.now; u.fiveHourReset = f.reset }
-  if (w) { u.week = w.now; u.weekReset = w.reset }
 }
+const lastLimits = new Map<string, string>()
 
 // Starting up
 
@@ -915,6 +915,7 @@ export async function connect() {
   let place: object | undefined, saving: ReturnType<typeof setTimeout> | undefined
   const savePlace = () => { clearTimeout(saving); if (place) try { localStorage.setItem(PLACE, JSON.stringify(place)) } catch (e) { console.error(e) } }
   store.goLive(both)
+  loadLimits()
   await connectSettings()
   setInterval(watch, 400)
   setInterval(() => void restIdle().catch(console.error), 60_000)
