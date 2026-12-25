@@ -1,6 +1,8 @@
 import { blocksOf } from './pastes'
 import { grid, insertSlot, mainAndSide, moveSlot, place, removeSlot, shape, SLOTS, slotsOf, type Side, type Tree } from './layout'
-import { sample, sampleAgents } from './sample'
+import type { Limit } from './limits'
+import { reading } from './limits.svelte'
+import { sample, sampleAgents, sampleLimits } from './sample'
 import { prefs, savePrefs } from './settings.svelte'
 import { sampleMenus } from './sampleMenus'
 import { base, cellKey, monitorLabel, noticeLabel, type monitorKinds, type Agent, type Block, type Cell, type Driver, type Reply, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Options, type Choice, type Session, type Suggestion, type Todo, type VerifyDraft } from './types'
@@ -102,13 +104,14 @@ export class Store {
     { id: 'n4', kind: 'done', session: 'ci', text: 'The cache key now uses the lockfile hash.', at: ago(38), read: true },
   ])
   toasts = $state<string[]>([])
-  usage = $state<{ fiveHour: number | null; fiveHourReset: string; week: number | null; weekReset: string }>({ fiveHour: 62, fiveHourReset: 'today 14:20', week: 41, weekReset: 'Friday 09:00' })
+  /** The usage limits of Claude and Codex. src/lib/limits.svelte.ts keeps them. */
+  limits = $state<Limit[]>(sampleLimits())
   /** Muntin's folder in Documents. */
   home = $state('')
   /** `installed`: this copy came from the setup file. `ready`: the version that has been downloaded. `waiting`: install it once nothing is working. */
   update = $state({ version: '', installed: false, ready: '', checked: 0, checking: false, waiting: false, busy: 0, error: '', /** Files whose changes would be lost. */ files: [] as { folder: string; path: string }[], check: async () => {}, install: async () => {} })
   /** `on`: Codex is installed and shown. */
-  codex = $state<{ on: boolean; version: string; limits: { name: string; used: number; reset: string }[] }>({ on: false, version: '', limits: [] })
+  codex = $state<{ on: boolean; version: string }>({ on: false, version: '' })
   driver = $state.raw<Driver | null>(null)
   ready = $state(true)
   /** The start screen, over the layout from last time. `folder` is where Muntin was opened. */
@@ -150,7 +153,7 @@ export class Store {
     this.agents = []
     this.cells = Array(SLOTS).fill(null)
     this.notices = []
-    this.usage = { fiveHour: null, fiveHourReset: '', week: null, weekReset: '' }
+    this.limits = []
   }
 
   get = (id: string) => this.sessions.find((s) => s.id === id) ?? this.agents.find((s) => s.id === id)
@@ -654,7 +657,7 @@ export class Store {
       () => this.suggest(this.get('auth')!, [{ id: uid(), title: 'One refresh per session', prompt: 'Goal: keep one pending refresh per session instead of one for the whole process.', worktree: true, on: true }, { id: uid(), title: 'Tests for expired tokens', prompt: 'Goal: cover expired and rotated tokens.', model: 'haiku', worktree: true, on: true }]),
       () => { docs.status = 'idle'; docs.turns.push({ id: uid(), role: 'claude', blocks: [{ t: 'p', text: 'The guide is rewritten, and every link works.' }] }); this.notify('done', 'The guide is rewritten, and every link works.', 'docs') },
       () => { csv.turns.push({ id: uid(), role: 'claude', blocks: [{ t: 'p', text: 'The build failed because `worker.ts` isn’t in the bundle.' }] }); this.notify('failed', 'The build failed because worker.ts isn’t in the bundle.', 'csv') },
-      () => { this.usage.fiveHour = 85; this.notify('limit', '85% of the 5-hour limit is used. It resets today at 14:20.') },
+      () => { const l = this.limits[0]!; reading({ ...l, used: 85 }) },
     ]
     events[this.step++ % events.length]!()
   }

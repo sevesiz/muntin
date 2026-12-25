@@ -4,6 +4,8 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { access, changeBlocks, commandOf, filesOf, formContent, formQuestions, mcpError, modeOf, reason, textInput, toTurns, type CodexTurn } from './codexItems'
+import { limitName } from './limits'
+import { reading } from './limits.svelte'
 import { plain, saidIn } from './pastes'
 import { codexChoices, prefs, savePrefs } from './settings.svelte'
 import { store } from './store.svelte'
@@ -132,14 +134,10 @@ export async function read(s: Session) {
 }
 
 function limits(r: Json | undefined) {
-  if (!r) return
-  const at = (x: number) => new Date(x * 1000).toLocaleString('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
-  const name = (m?: number | null) => (!m ? 'Limit' : m < 1440 ? `${Math.round(m / 60)}-hour limit` : m < 10_000 ? `${Math.round(m / 1440)}-day limit` : m < 11_000 ? 'Weekly limit' : `${Math.round(m / 1440)}-day limit`)
-  const was = store.codex.limits
-  store.codex.limits = [r.primary, r.secondary].flatMap((w: Json | null) => (w ? [{ name: name(w.windowDurationMins), used: Math.round(w.usedPercent), reset: w.resetsAt ? at(w.resetsAt) : '' }] : []))
-  for (const l of store.codex.limits) {
-    const before = was.find((x) => x.name === l.name)?.used
-    for (const mark of [95, 80]) if (before !== undefined && before < mark && l.used >= mark) { store.notify('limit', `${l.used}% of Codex’s ${l.name.toLowerCase()} is used.${l.reset ? ` It resets ${l.reset}.` : ''}`); break }
+  for (const w of [r?.primary, r?.secondary] as (Json | null)[]) {
+    if (typeof w?.usedPercent !== 'number') continue
+    const minutes = w.windowDurationMins ?? 0
+    reading({ key: `codex ${minutes}`, agent: 'codex', name: limitName(minutes), used: Math.round(w.usedPercent), reset: w.resetsAt ? w.resetsAt * 1000 : 0, length: minutes * 60_000 })
   }
 }
 

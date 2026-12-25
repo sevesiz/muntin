@@ -49,6 +49,8 @@ const defaults = {
   leaveMargin: 20,
   /** Resting on a tab shows what is in it. */
   tabLook: true,
+  /** How many days the token history shows. */
+  historyDays: 14 as 7 | 14 | 30,
   maxAwake: 6,
   /** Minutes without work after which a session that isn't on screen sleeps. 0 is never. */
   restAfter: 60,

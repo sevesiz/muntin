@@ -16,7 +16,7 @@ type Commands = {
   write_config: null
 }
 export type ConfigFiles = Record<'user' | 'shared' | 'folder', Record<string, Json>>
-export type Used = { day: string; folder: string; model: string; replies: number; output: number; input: number; cached: number }
+export type Used = { day: string; folder: string; model: string; session: string; codex: boolean; replies: number; output: number; input: number; cached: number }
 const live = '__TAURI_INTERNALS__' in window
 
 export async function call<K extends keyof Commands>(name: K, args: Record<string, unknown>): Promise<Commands[K]> {
@@ -110,7 +110,11 @@ const sample = {
     return null
   },
   run_command: ({ command }: any) => `$ ${command}\nSample output`,
-  usage_history: () => Array.from({ length: 26 }, (_, i) => { const d = new Date(Date.now() - i * 86_400_000); return { day: d.toLocaleDateString('sv'), folder: ['~/dev/atlas-api', '~/dev/handbook', '~/dev/ledger'][i % 3]!, model: i % 4 ? 'claude-opus-5-6' : 'claude-haiku-5-5', replies: 40 + ((i * 37) % 90), output: d.getDay() % 6 ? 60_000 + ((i * 7919) % 11) * 21_000 : 14_000, input: 0, cached: 0 } }),
+  usage_history: ({ codex }: any) => Array.from({ length: 28 * 3 }, (_, n) => {
+    const i = Math.floor(n / 3), d = new Date(Date.now() - i * 86_400_000), [session, folder] = ([['auth', '~/dev/atlas-api'], ['docs', '~/dev/handbook'], ['csv', '~/dev/ledger'], ['old', '~/dev/atlas-api']] as const)[(n + (i >> 1)) % 4]!
+    const output = Math.round((d.getDay() % 6 ? 24_000 + ((n * 7919) % 11) * 8_000 : 5_000) * (i < 14 ? 1.3 : 1))
+    return { day: d.toLocaleDateString('sv'), folder, session, codex: codex && n % 7 === 3, model: codex && n % 7 === 3 ? 'gpt-6-luna' : n % 4 ? 'claude-opus-5-6' : 'claude-haiku-5-5', replies: 14 + ((n * 37) % 30), output, input: output * 3, cached: output * 60 }
+  }),
   search_sessions: ({ query }: any) => store.sessions.flatMap((s) => {
     const said = s.turns.flatMap((t) => t.blocks.flatMap((b) => (b.t === 'p' && b.text.toLowerCase().includes(query.toLowerCase()) ? [b.text] : []))).at(-1)
     return said ? [{ id: s.id, text: said.slice(0, 170) }] : []

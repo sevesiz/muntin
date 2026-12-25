@@ -12,6 +12,8 @@
   import Peek from './lib/ui/Peek.svelte'
   import Setup from './lib/ui/Setup.svelte'
   import SessionMenu from './lib/ui/SessionMenu.svelte'
+  import { over, told, type Limit } from './lib/limits'
+  import { time } from './lib/limits.svelte'
   import Side from './lib/ui/Side.svelte'
   import Start from './lib/ui/Start.svelte'
   import Tabs from './lib/ui/Tabs.svelte'
@@ -20,7 +22,7 @@
   import Verify from './lib/ui/Verify.svelte'
   import WindowButtons from './lib/ui/WindowButtons.svelte'
   /** The limit you would reach first. */
-  const tight = $derived((store.usage.week ?? 0) > (store.usage.fiveHour ?? 0) ? { name: 'Weekly', used: store.usage.week! } : { name: '5-hour', used: store.usage.fiveHour })
+  const tight = $derived(store.limits.filter((l) => !over(l, time.now) && (l.agent === 'claude' || store.codex.on)).reduce<Limit | undefined>((a, b) => (a && a.used >= b.used ? a : b), undefined))
   /** Nothing is current while the start screen covers the panes. */
   const current = $derived(store.start ? undefined : store.current)
   /** With one session on screen, the window carries its name. */
@@ -43,7 +45,7 @@
   <div class="end right" data-tauri-drag-region>
   {#if store.needy.length}<button class="count needs" title="Go to the one that has waited longest" onclick={() => store.nextNeedy()}><b>{store.needy.length === 1 ? '1 needs you' : `${store.needy.length} need you`}</b><kbd>Ctrl J</kbd></button>{/if}
   <Update />
-  {#if tight.used !== null}<button class={['use', { high: tight.used >= 80 }]} title="Usage limits" onclick={() => store.openMonitor('usage')}>{tight.name} {tight.used}%</button>{/if}
+  {#if tight}<button class={['use', { high: tight.used >= 80 }]} title={told(tight, time.now) || 'Usage limits'} onclick={() => store.openMonitor('usage')}>{tight.agent === 'codex' ? 'Codex ' : ''}{(tight.agent === 'codex' ? tight.name.replace(/^W/, 'w') : tight.name).replace(' limit', '')} {Math.round(tight.used)}%</button>{/if}
   <button class="icon" aria-label="Terminal" title="Terminal (Ctrl `)" aria-pressed={!!store.raw[current?.id ?? '']} disabled={!current || !!current.agent} onclick={() => store.toggleTerminal()}><Icon name="terminal" /></button>
   {#if current}<SessionMenu s={current} />{/if}
   {#if !rail}<button class="icon" aria-label="All sessions" title="All sessions" onclick={() => store.openMonitor('overview')}><Icon name="overview" /></button>{/if}

@@ -45,6 +45,9 @@ fn find_in(dir: &Path) -> Option<PathBuf> {
     found.or_else(|| (!cfg!(windows)).then(|| dir.join(name)).filter(|f| f.is_file()))
 }
 
+/// Where Codex keeps its sessions.
+pub fn home() -> Option<PathBuf> { std::env::var_os("CODEX_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).or_else(|| Some(std::env::home_dir()?.join(".codex"))) }
+
 #[tauri::command(async)]
 pub fn codex_found() -> bool { codex_exe().is_some() }
 

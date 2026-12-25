@@ -34,7 +34,8 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 - **Current work at a glance.** Panes you aren't using show the last thing Claude said it was doing, with its latest steps below.
 - **A closer look by resting the pointer.** A pane in a crowded layout grows when the pointer rests on it, and goes back when it leaves. Settings › Pointer shows a moving example while you change the area and the times.
 - **A side bar like an editor's.** Its first tab lists what is open: drag to reorder, change what a pane shows, or bring in a session that's running off screen. The other tabs are dashboards.
-- **Dashboards in the side bar or as panes:** all sessions sorted by who needs you, agents, to-dos you can hand to a new session, token history, limits, changed files, memory use, and your own commands.
+- **Dashboards in the side bar or as panes:** all sessions sorted by who needs you, agents, to-dos you can hand to a new session, changed files, memory use, and your own commands.
+- **Usage of Claude and Codex:** when each limit would run out at your pace, a notice at 80% and 95%, tokens per day, and which sessions, projects and models used the most.
 - **Permission requests as buttons**, also in small panes and pop-ups, with a log and a badge on each pane. `Ctrl+J` goes to the session that has waited longest.
 - **A warning when two sessions edit one file**, and a note in the request before the second one does.
 
@@ -99,7 +100,7 @@ With OpenAI's Codex CLI installed, each new session can use Claude Code or Codex
 
 Muntin starts Codex's own `codex app-server` and uses the sign-in that Codex already has. Run `codex login` in a terminal first. Tested with Codex 0.179.0. OpenAI marks this interface as experimental, so an update can break it.
 
-Not there yet: Muntin's own tools and the manager role for Codex sessions, token history, and a terminal view. Muntin can't tell when a Codex session is also open in a terminal or editor, so continue it in one place at a time. To hide Codex, turn off *Show Codex* in Settings > Muntin.
+Not there yet: Muntin's own tools and the manager role for Codex sessions, and a terminal view. Muntin can't tell when a Codex session is also open in a terminal or editor, so continue it in one place at a time. To hide Codex, turn off *Show Codex* in Settings > Muntin.
 
 ## Install
 
