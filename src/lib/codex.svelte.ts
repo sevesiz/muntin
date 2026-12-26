@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { access, changeBlocks, commandOf, filesOf, formContent, formQuestions, mcpError, modeOf, reason, textInput, toTurns, type CodexTurn } from './codexItems'
 import { limitName } from './limits'
-import { reading } from './limits.svelte'
+import { forgetLimits, reading } from './limits.svelte'
 import { plain, saidIn } from './pastes'
 import { codexChoices, prefs, savePrefs } from './settings.svelte'
 import { store } from './store.svelte'
@@ -54,6 +54,7 @@ function hear(m: Json) {
 /** The process ended. Conversations are on disk, so the next message starts it again. */
 function ended(why: string) {
   up = null
+  if (store.codex.login && !store.codex.login.error) store.codex.login = failed('Codex closed.')
   for (const w of waiting.values()) w.no('Codex closed.')
   waiting.clear()
   requests.clear()
@@ -222,6 +223,14 @@ async function checkSandbox(s: Session) {
 }
 async function say(s: Session, text: string) {
   const h = held(s.id)
+  // Someone may have signed in from a terminal since.
+  if (store.codex.out && !/^!\s*\S/.test(text)) {
+    await codexAccount.read().catch(console.error)
+    // Codex looks at its files only after it answered from memory.
+    if (store.codex.out) { await new Promise((r) => setTimeout(r, 700)); await codexAccount.read().catch(console.error) }
+    if (store.codex.out) { h.sent.push(text); giveBack(s, h); store.say('Sign in to Codex first'); return }
+    abilities()
+  }
   h.sent.push(text)
   s.status = 'running'
   s.used = s.modified = Date.now()
@@ -308,6 +317,15 @@ function settle(s: Session, key: string) {
 
 function note(method: string, p: Json) {
   if (method === 'account/rateLimits/updated') return limits(p.rateLimits)
+  if (method === 'account/updated') return void codexAccount.read().then(() => store.codex.out || abilities()).catch(console.error)
+  if (method === 'account/login/completed') {
+    // One that was given up ends too.
+    if (p.loginId && p.loginId !== store.codex.login?.id) return
+    if (!p.success) { store.codex.login = failed(String(p.error ?? 'It didn’t work.')); return }
+    Object.assign(store.codex, { login: null, expired: false })
+    store.notify('note', 'Signed in to Codex.')
+    return void codexAccount.read().catch(console.error)
+  }
   if (method === 'skills/changed') return store.forgetSkills()
   if (method === 'mcpServer/oauthLogin/completed') {
     if (p.success) store.notify('note', `Signed in to the MCP server ${p.name}.`)
@@ -353,6 +371,8 @@ function note(method: string, p: Json) {
       Object.assign(s, { ask: undefined, asks: [], status: 'idle', used: Date.now(), modified: Date.now() })
       paint(s)
       const words = String(t.items.findLast((i) => i.type === 'agentMessage')?.text ?? '').replaceAll(/[*`#]/g, '').trim().slice(0, 240)
+      if (p.turn.error?.codexErrorInfo === 'unauthorized') store.codex.expired = true
+      else if (p.turn.status === 'completed') store.codex.expired = false
       if (p.turn.status === 'failed') store.notify(/LimitExceeded$/.test(String(p.turn.error?.codexErrorInfo)) ? 'limit' : 'failed', reason(p.turn.error).slice(0, 240), s.id)
       else if (p.turn.status === 'completed') store.notify('reply', words, s.id)
       // What waited goes out now. After a stop or an error it goes back to be looked at.
@@ -426,7 +446,7 @@ export const codex: Pick<Driver, (typeof perSession)[number]> = {
     void ask('thread/unsubscribe', { threadId: id }).catch(console.error)
   },
   stop(id) { const h = held(id); if (h.turn) void ask('turn/interrupt', { threadId: id, turnId: h.turn }).catch((e) => fail(id, e)) },
-  signIn: (id) => store.notify('note', 'Run “codex login” in a terminal to sign in to Codex.', id),
+  signIn: () => void codexAccount.signIn(),
   terminal: (id) => store.notify('note', 'Codex sessions have no terminal view. Everything they do is shown here.', id),
   openMenu: async () => none(), look: () => null, choose: async () => none(), menuBack: async () => null, closeMenu: async () => {}, showMenu() {},
   async rewindTo(id, message) {
@@ -498,16 +518,63 @@ export async function connectCodex(): Promise<void> {
   store.codex.on = true
   await listen<string>('codex-exit', ({ payload }) => ended(payload))
   try { await start() } catch (e) { fail(undefined, `Codex didn’t start. ${e}`); return }
+  await codexAccount.read().catch(console.error)
+  abilities()
+  await refresh().catch((e) => fail(undefined, e))
+  const every = (ms: number, job: () => Promise<unknown>) => { const run = () => void job().catch(console.error).finally(() => setTimeout(run, ms)); setTimeout(run, ms) }
+  every(12_000, async () => { if (up) { await refresh(); if (store.codex.out) { await codexAccount.read(); if (!store.codex.out) abilities() } } })
+  every(400, async () => { for (const c of [...store.shown, store.peek?.cell]) { const s = c?.kind === 'session' ? store.get(c.id) : undefined; if (s?.agent === 'codex') await read(s) } })
+}
+/** What the account can use, and its limits. */
+function abilities() {
   void ask('model/list', {}).then((r) => {
     codexChoices.model = [['', 'Default'], ...r.data.filter((m: Json) => !m.hidden).map((m: Json) => [m.model, m.displayName])]
     const efforts = [...new Set<string>(r.data.flatMap((m: Json) => m.supportedReasoningEfforts.map((e: Json) => e.reasoningEffort)))]
     codexChoices.effort = [['', 'Default'], ...efforts.map((e): [string, string] => [e, e === 'xhigh' ? 'Extra high' : e[0]!.toUpperCase() + e.slice(1)])]
   }).catch(console.error)
-  void ask('account/rateLimits/read').then((r) => limits(r.rateLimits)).catch(() => {}) // Signed out, or an API key.
-  await refresh().catch((e) => fail(undefined, e))
-  const every = (ms: number, job: () => Promise<unknown>) => { const run = () => void job().catch(console.error).finally(() => setTimeout(run, ms)); setTimeout(run, ms) }
-  every(12_000, async () => { if (up) await refresh() })
-  every(400, async () => { for (const c of [...store.shown, store.peek?.cell]) { const s = c?.kind === 'session' ? store.get(c.id) : undefined; if (s?.agent === 'codex') await read(s) } })
+  if (!store.codex.out) void ask('account/rateLimits/read').then((r) => limits(r.rateLimits)).catch(() => {}) // An API key has none.
+}
+
+// Signing in
+
+const failed = (why: string) => ({ id: '', url: '', code: '', error: why.replace(/^Login server error: /, '').replace(/([^.!?])$/, '$1.'), starting: false, instead: false })
+/** The browser comes back to a fixed port, which Windows can have set aside for something else, such as WSL. */
+const noPort = (e: unknown) => /failed to start login server|os error 100(13|48)|address (is )?already in use/i.test(String(e))
+/** The page belongs to OpenAI, so nothing else is opened. */
+const theirs = (url: unknown) => /^https:\/\/([\w-]+\.)*(openai|chatgpt)\.com(\/|$)/i.test(String(url))
+let attempt = 0
+/** Codex makes the sign-in page, waits for the browser and keeps the account. Muntin never sees a password or a token. */
+export const codexAccount = {
+  async read() {
+    const r = await ask('account/read'), a = r.account
+    store.codex.account = a && { kind: a.type, who: a.email ?? '', plan: a.planType && a.planType !== 'unknown' ? String(a.planType) : '' }
+    store.codex.out = !a && !!r.requiresOpenaiAuth
+    if (!store.codex.out && !store.codex.expired && store.codex.login?.error) store.codex.login = null
+  },
+  /** `code`: type a code on the page instead, for when the browser can't reach back to this computer. */
+  async signIn(code = false) {
+    const mine = ++attempt, before = store.codex.login?.id
+    store.codex.login = { id: '', url: '', code: '', error: '', starting: true, instead: false }
+    try {
+      if (before) await ask('account/login/cancel', { loginId: before }).catch(() => {})
+      const page = (byCode: boolean) => call('account/login/start', { type: byCode ? 'chatgptDeviceCode' : 'chatgpt' })
+      let instead = false
+      const r = await page(code).catch((e) => { if (code || !noPort(e) || mine !== attempt) throw e; instead = true; return page(true) })
+      const url = r.authUrl ?? r.verificationUrl
+      if (mine !== attempt) { void ask('account/login/cancel', { loginId: r.loginId }).catch(() => {}); return }
+      if (!theirs(url)) { void ask('account/login/cancel', { loginId: r.loginId }).catch(() => {}); throw 'Codex gave a page that isn’t OpenAI’s, so it wasn’t opened.' }
+      store.codex.login = { id: r.loginId, url, code: r.userCode ?? '', error: '', starting: false, instead }
+      await codexAccount.open()
+    } catch (e) { if (mine === attempt) store.codex.login = failed(String(e)) }
+  },
+  open: async () => { const url = store.codex.login?.url; if (theirs(url)) await openUrl(url!) },
+  cancel() {
+    const id = store.codex.login?.id
+    attempt++
+    store.codex.login = null
+    if (id) void ask('account/login/cancel', { loginId: id }).catch(console.error)
+  },
+  async signOut() { await call('account/logout'); forgetLimits('codex'); await codexAccount.read() },
 }
 
 // Skills and MCP servers

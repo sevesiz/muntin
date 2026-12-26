@@ -104,7 +104,7 @@ export function toTurns(t: CodexTurn, folder: string): LiveTurn[] {
 
 /** Why a reply failed, in words that say what to do where that is known. */
 export function reason(e?: Json | null): string {
-  if (e?.codexErrorInfo === 'unauthorized') return 'Codex is signed out. Run “codex login” in a terminal, then send your message again.'
+  if (e?.codexErrorInfo === 'unauthorized') return 'Codex needs you to sign in again. Then send your message once more.'
   let text = String(e?.message ?? '').trim()
   // Some errors arrive as the server's raw answer.
   try { const j = JSON.parse(text); text = j.error?.message ?? j.detail ?? j.message ?? text } catch { /* Already a sentence. */ }

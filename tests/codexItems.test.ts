@@ -31,7 +31,7 @@ test('content that Muntin does not know is shown, not dropped', () => {
 test('errors and access read as words', () => {
   assert.equal(reason({ message: '{"error":{"message":"No such model"}}' }), 'No such model')
   assert.match(reason({ message: "The 'a' model is not supported when using Codex with a ChatGPT account." }), /Settings > Codex/)
-  assert.match(reason({ message: 'x', codexErrorInfo: 'unauthorized' }), /codex login/)
+  assert.match(reason({ message: 'x', codexErrorInfo: 'unauthorized' }), /sign in again/)
   assert.equal(modeOf('never', { type: 'dangerFullAccess' }), 'full-access')
   assert.equal(modeOf('untrusted', { type: 'readOnly' }), 'custom')
   assert.equal(commandOf({ command: 'x' }), 'x')

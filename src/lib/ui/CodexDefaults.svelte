@@ -1,6 +1,7 @@
 <!-- Codex's defaults, kept in its own settings file. -->
 <script lang="ts">
-  import { codexConfig } from '../codex.svelte'
+  import { codexAccount, codexConfig } from '../codex.svelte'
+  import CodexSignIn from './CodexSignIn.svelte'
   import { codexChoices } from '../settings.svelte'
   import { store } from '../store.svelte'
   const rows = $derived([
@@ -17,9 +18,18 @@
     try { await codexConfig.write(key, value || null) } catch (e) { error = String(e) }
     await load()
   }
+  const c = $derived(store.codex)
+  let sure = $state(false)
+  const plan = $derived(c.account?.plan ? `, ${c.account.plan[0]!.toUpperCase()}${c.account.plan.slice(1)} plan` : '')
+  async function signOut() { sure = false; error = ''; try { await codexAccount.signOut() } catch (e) { error = String(e) } }
   const risky = $derived(config?.approval_policy === 'never' && config?.sandbox_mode === 'danger-full-access')
 </script>
 
+{#if c.out || c.expired || c.login}<div class="account"><CodexSignIn /></div>
+{:else if c.account}
+  <div class="row"><span class="who">Account<small>{c.account.kind === 'chatgpt' ? `Signed in with ChatGPT${c.account.who ? ` as ${c.account.who}` : ''}${plan}.` : c.account.kind === 'apiKey' ? 'Signed in with an API key, which OpenAI bills by use.' : 'Signed in through another service.'}{#if sure} Signing out also signs out Codex in your terminal and editor.{/if}</small></span>
+    {#if sure}<span class="acts"><button class="btn" onclick={() => (sure = false)}>Keep</button><button class="btn go" onclick={signOut}>Sign out</button></span>{:else}<button class="btn" onclick={() => (sure = true)}>Sign out</button>{/if}</div>
+{/if}
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
 {#if config}
   {#each rows as r (r.key)}
@@ -40,6 +50,7 @@
 
 <style>
   .row { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .account { padding-top: 12px; } .who { font-weight: 600; overflow-wrap: anywhere; } .acts { display: flex; gap: 8px; } .btn { flex: none; }
   label { font-weight: 600; } small { display: block; font-weight: 420; font-size: 13.5px; line-height: 1.45; color: var(--dim); max-width: 44ch; }
   select { max-width: 230px; }
   p { font-size: 14px; color: var(--dim); margin: 14px 0 0; } .bad { color: var(--del); overflow-wrap: anywhere; }
