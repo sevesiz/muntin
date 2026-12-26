@@ -5,6 +5,8 @@
   import { pop } from '../motion'
   import { codexChoices, haikuPlans, sessionChoices, prefs } from '../settings.svelte'
   import { store } from '../store.svelte'
+  import { inherited, setNews } from '../manager.svelte'
+  import { newsLabel } from '../manager'
   import { nameOf } from '../types'
   let { at: opened }: { at: { id: string; x: number; y: number } } = $props()
   // Kept from when it opened: the store lets go of it before the closing animation ends.
@@ -12,6 +14,7 @@
   const s = $derived(store.get(at.id))
   const choices = $derived(s?.agent ? codexChoices : sessionChoices)
   const own = $derived(prefs.options[at.id] ?? {})
+  const news = $derived(prefs.news.find((r) => r.on === 'session' && r.key === at.id)?.level ?? '')
   let ask = $state<null | { command: string; label: string; optional?: boolean }>(null)
   let text = $state('')
   /** Commands go into Claude Code's own input, so they wait until it is free. */
@@ -50,6 +53,8 @@
         <div class="row" role="group" aria-label={label}><span>{label}</span><div class="seg slide">{#each choices[key] as [value, name] (value)}<button aria-pressed={(own[key] ?? '') === value} onclick={() => store.setOptions(at.id, { [key]: value })}>{name}</button>{/each}</div></div>
       {/each}
       <small>{s.restart ? s.behind ? 'Applies when its background command has ended.' : 'Applies when the current work finishes.' : 'Only for this session, from your next message.'}{#if s.model}{' '}Now using {s.model}{s.effort ? `, ${s.effort} effort` : ''}.{/if}{#if own.model === 'haiku' && own.mode === 'plan'} {haikuPlans}{/if}</small>
+      {#if store.get(prefs.manager) && s.id !== prefs.manager}
+        <div class="row" role="group" aria-label="News from the manager"><span>Manager</span><div class="seg slide">{#each [['', 'Default'], ['all', 'Every time'], ['important', 'Important'], ['off', 'Nothing']] as const as [value, name] (value)}<button title={value ? newsLabel[value] : `As its tab, folder or the default: ${inherited(s)}`} aria-pressed={news === value} onclick={() => setNews('session', s.id, value)}>{name}</button>{/each}</div></div>{/if}
       <div class="row ctx"><span>Context</span><div class="track" role="meter" aria-label="Context used" aria-valuenow={s.context} aria-valuemin="0" aria-valuemax="100"><i class={{ high: s.context >= 80 }} style:width="{s.context}%"></i></div><em>{s.context}%</em>
         <button class="btn" disabled={!!why} title="Summarize the conversation to free up context" onclick={() => run('/compact')}>Compact</button><button class="btn" disabled={!!why} title="Start with an empty context. This conversation stays in the list." onclick={() => run('/clear')}>Clear</button></div>
       {#if !s.agent}<div class="row"><span>Remote</span>{#if s.remote && s.awake}<p>On. Continue on your phone or at claude.ai.</p><button class="btn" onclick={() => { store.driver?.link(s.remote!); store.panel = null }}>Open</button><button class="btn" disabled={!!why} onclick={() => run('/remote-control')}>QR code or turn off</button>{:else}<p>Continue this session on your phone.</p><button class="btn" disabled={!!why} title="/remote-control" onclick={() => run('/remote-control')}>Turn on</button>{/if}</div>{/if}

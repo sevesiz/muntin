@@ -54,7 +54,7 @@
   {#if tab}
     <section aria-label={label(tab)} style:width="{prefs.sideWidth}px">
       <header><h2>{label(tab)}</h2>
-        {#if tab === 'manager' && m}<button class="icon" aria-label="Fresh manager" title="Fresh manager. Its successor sees the list of sessions and work, but not this conversation." onclick={() => newManager()}><Icon name="plus" /></button><button class="icon" aria-label="Show the manager as a pane" title="Show as a pane" onclick={() => { choose('manager'); store.beside({ kind: 'session', id: m.id }) }}><Icon name="panes" /></button><SessionMenu s={m} />{/if}
+        {#if tab === 'manager' && m}<button class="icon" aria-label="What it tells you about" title="What it tells you about" onclick={() => (store.settings = 'manager')}><Icon name="bell" /></button><button class="icon" aria-label="Fresh manager" title="Fresh manager. Its successor sees the list of sessions and work, but not this conversation." onclick={() => newManager()}><Icon name="plus" /></button><button class="icon" aria-label="Show the manager as a pane" title="Show as a pane" onclick={() => { choose('manager'); store.beside({ kind: 'session', id: m.id }) }}><Icon name="panes" /></button><SessionMenu s={m} />{/if}
         {#if cell}<button class="icon" aria-label="Show {label(tab)} as a pane" title="Show as a pane" onclick={() => store.beside({ ...cell })}><Icon name="panes" /></button>{/if}
         <button class="icon" aria-label="Close side bar" title="Close" onclick={() => choose(tab)}><Icon name="close" /></button></header>
       {#if cell}<Monitor {cell} />{:else if tab === 'chat'}<Chat />{:else if tab === 'manager'}<Room />{:else}<Open />{/if}
