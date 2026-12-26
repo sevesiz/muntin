@@ -115,6 +115,15 @@ If Claude Code isn't installed, Muntin offers to run Anthropic's installer. If y
 
 The setup file isn't code-signed, so Windows SmartScreen may warn you. To check that GitHub built it from this repository, run `gh attestation verify <file> --repo sevesiz/muntin`.
 
+### macOS (test build)
+
+There is no macOS release yet. Each run of the [macOS workflow](https://github.com/sevesiz/muntin/actions/workflows/macos.yml) builds an app for Apple silicon and Intel, for macOS 14 or later. Sign in to GitHub, open the newest successful run and download `muntin-macos`.
+
+1. Open the `.dmg` and drag Muntin into Applications.
+2. Open it. macOS refuses the first time, because the app isn't notarized by Apple. Go to System Settings > Privacy & Security and press *Open Anyway*.
+
+Shortcuts use Command where Windows uses Ctrl, except Control Tab, Control \` and Control M. Settings are kept in `~/Muntin`. The test build doesn't update itself. It is checked on GitHub's Macs with the real Claude Code, but hasn't had everyday use, and Codex hasn't been tried on a Mac: please [report](https://github.com/sevesiz/muntin/issues) what doesn't work.
+
 ## Privacy
 
 Muntin has no server, account or telemetry. To look for updates, it asks GitHub for the newest release once a day, which you can turn off. An update is installed only if it's signed with this project's key.
@@ -125,7 +134,7 @@ Command monitors run the commands you type, on a timer, with your permissions.
 
 ## Develop
 
-You need Node 24, Rust (tested with 1.94), and the Visual Studio C++ build tools.
+You need Node 24, Rust (tested with 1.94), and the Visual Studio C++ build tools, or Xcode's command line tools on a Mac. `?os=mac` shows the sample interface as on a Mac.
 
     npm ci
     npm run dev                      # the interface with sample data, at http://127.0.0.1:5199
@@ -152,7 +161,7 @@ If Rust can't find `link.exe`, put `scripts\msvc.cmd` in front of the command.
 - `src/lib/tools.ts` carries out what Claude asks of the window. The skills are in `src-tauri/plugin/`.
 - `src/lib/layout.ts` holds the layout as a tree of splits.
 - `src/lib/themes.ts` holds the themes. A test checks that their text is readable.
-- `src-tauri/src/`: `host.rs` runs the sessions in a process of its own, `link.rs` connects the window to it over the messages in `wire.rs`, `pty.rs` starts `claude.exe`, `hook.rs` passes on its hooks, `codex.rs` runs Codex, `tools.rs` offers the window's tools to Claude, `transcripts.rs` reads sessions, `config.rs` changes Claude Code's defaults, `files.rs` serves the editor, Git and command monitors, `home.rs` keeps the folder in Documents, `update.rs` installs updates.
+- `src-tauri/src/`: `host.rs` runs the sessions in a process of its own, `link.rs` connects the window to it over the messages in `wire.rs`, `pty.rs` starts `claude.exe`, `hook.rs` passes on its hooks, `codex.rs` runs Codex, `tools.rs` offers the window's tools to Claude, `transcripts.rs` reads sessions, `config.rs` changes Claude Code's defaults, `files.rs` serves the editor, Git and command monitors, `home.rs` keeps the folder in Documents, `system.rs` holds what differs between Windows and macOS, `update.rs` installs updates.
 
 To release, set the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, then push a matching tag such as `v0.1.0`. The workflow signs the setup file with the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. A fork needs its own key pair (`npx tauri signer generate`), with the public key and address in `src-tauri/tauri.conf.json`. While testing, set `MUNTIN_HOME` to use another folder than `Documents\Muntin`, and `MUNTIN_DATA` for another than Muntin's data folder, so that you don't take over the sessions of a window in use.
 
@@ -162,7 +171,8 @@ After a Claude Code update, run `tests/local-transcripts.ts`, try the app, then 
 
 - A code-signed installer
 - Codex sessions that outlive the window
-- macOS and Linux
+- A macOS release: notarized by Apple, with updates
+- Linux
 
 ## Credits
 

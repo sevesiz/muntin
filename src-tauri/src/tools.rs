@@ -11,6 +11,7 @@ const NAMES: [&str; 6] = ["show_file", "show_changes", "list_sessions", "add_tod
 
 /// Only for the manager session. The first ones only read or change the screen. Claude Code asks about the others, as the user has set it.
 const READS: [&str; 4] = ["find_sessions", "read_session", "show_session", "find_folder"];
+#[cfg(test)]
 const ACTS: [&str; 4] = ["send_message", "start_session", "stop_session", "move_folder"];
 
 /// The role of the manager session, with what the user added to it.

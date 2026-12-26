@@ -26,22 +26,17 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           lipo -archs "$app/Contents/MacOS/mtn"
           node tests/mac/host.mjs "$PWD/$app/Contents/MacOS/mtn"
-      - name: Install from the disk image and open it
+      - name: Install from the disk image and talk to Claude Code in it
         run: |
           hdiutil attach -nobrowse -mountpoint /tmp/muntin src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
           cp -R /tmp/muntin/Muntin.app /Applications/
           hdiutil detach /tmp/muntin
-          open /Applications/Muntin.app
-          sleep 12
-          pgrep -x mtn || { log show --last 1m --predicate 'process == "mtn"' | tail -40; exit 1; }
-          screencapture -x window.png || true
-          osascript -e 'tell application "Muntin" to quit' || true
-          sleep 3
-          ! pgrep -x mtn
+          curl -fsSL https://claude.ai/install.sh | bash
+          node tests/mac/app.mjs "$PWD/screens"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: muntin-macos
           path: |
             src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
-            window.png
+            screens
