@@ -451,7 +451,7 @@ export const codex: Pick<Driver, (typeof perSession)[number]> = {
   openMenu: async () => none(), look: () => null, choose: async () => none(), menuBack: async () => null, closeMenu: async () => {}, showMenu() {},
   async rewindTo(id, message) {
     if (!turnWith(id, message)) throw 'Codex keeps no point to go back to for this message.'
-    return { kind: 'options', title: 'Rewind', fields: [], at: 0, notes: ['The code will be unchanged. Codex restores only the conversation.'], options: [RESTORE] }
+    return { kind: 'options', art: [], title: 'Rewind', fields: [], at: 0, notes: ['The code will be unchanged. Codex restores only the conversation.'], options: [RESTORE] }
   },
   async rewind(id, message) {
     const s = store.get(id)!, text = saidIn(s.turns.find((t) => t.id === message))

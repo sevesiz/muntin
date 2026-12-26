@@ -6,6 +6,7 @@
   import { openManager } from './lib/manager.svelte'
   import { layouts, store, type LayoutName } from './lib/store.svelte'
   import { fonts, themeStyle } from './lib/themes'
+  import Command from './lib/ui/Command.svelte'
   import Compare from './lib/ui/Compare.svelte'
   import SessionPanel from './lib/ui/SessionPanel.svelte'
   import SelectionMenu from './lib/ui/SelectionMenu.svelte'
@@ -93,7 +94,7 @@
     <!-- Keyed, so that one opened again while it is still leaving starts afresh. -->
     {#if store.switcher}{#key store.switcher && {}}<Switcher />{/key}{/if}
     {#if settingsOpen}{#key settingsOpen && {}}<Settings />{/key}{/if}
-    {#if store.menu}{#key store.menu}{#if store.menu?.what === 'skills'}<CodexSkills />{:else if store.menu?.what === 'mcp' && store.get(store.menu.id)?.agent}<CodexMcp />{:else if store.menu?.what === 'mcp'}<Mcp />{:else}<Rewind />{/if}{/key}{/if}
+    {#if store.menu}{#key store.menu}{#if store.menu?.what === 'command'}<Command />{:else if store.menu?.what === 'skills'}<CodexSkills />{:else if store.menu?.what === 'mcp' && store.get(store.menu.id)?.agent}<CodexMcp />{:else if store.menu?.what === 'mcp'}<Mcp />{:else}<Rewind />{/if}{/key}{/if}
     {#if store.compare}{#key store.compare}<Compare />{/key}{/if}
     {#if store.panel}{#key store.panel}<SessionPanel at={store.panel} />{/key}{/if}
   </div></div>

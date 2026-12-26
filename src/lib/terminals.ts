@@ -45,9 +45,9 @@ export function showTerminal(tab: string, into: HTMLElement, take: boolean) {
   return () => { watch.disconnect(); if (t.host.parentElement === into) t.host.remove() }
 }
 /** The last lines that aren't empty, the lowest first. */
-function foot(tab: string, n: number): string[] {
+function foot(tab: string, n: number, trim = true): string[] {
   const b = all.get(tab)?.term.buffer.active, last: string[] = []
-  if (b) for (let i = b.length - 1; i >= 0 && last.length < n; i--) { const l = b.getLine(i)?.translateToString(true).trim(); if (l) last.push(l) }
+  if (b) for (let i = b.length - 1; i >= 0 && last.length < n; i--) { const l = b.getLine(i)?.translateToString(true) ?? ''; if (l.trim()) last.push(trim ? l.trim() : l) }
   return last
 }
 /** What the terminal's lowest lines say about the session. `ready`: the message box is there, so no menu covers it. */
@@ -68,6 +68,18 @@ export function menuLines(tab: string): string[] {
     if (/^[▔─]{10}/.test(l)) return out
   }
   return []
+}
+/** What the last command printed above the message box, where the conversation doesn't tell it. `note`: a line of its own, without the command. */
+export function printed(tab: string): { text: string; note: boolean } {
+  const l = foot(tab, 60, false), at = l.findIndex((x) => /^─{10}/.test(x)), top = l.findIndex((x, i) => i > at && /^─{10}/.test(x)), out: string[] = []
+  if (at < 0 || top < 0) return { text: '', note: false }
+  for (const x of l.slice(top + 1)) {
+    if (/^\s{24}/.test(x)) continue // The effort, on the right.
+    if (/^\s*[❯●✻▎]/.test(x)) break
+    out.unshift(x.replace(/^\s*[⎿∷]?\s*/, ''))
+    if (/^\s*∷/.test(x)) return { text: out.join(' '), note: true }
+  }
+  return { text: out.join(' '), note: false }
 }
 /** Claude Code says that it is at work. */
 export const busyNow = (tab: string) => foot(tab, 14).some((l) => /esc to (interrupt|cancel)/i.test(l))

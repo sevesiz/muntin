@@ -3,8 +3,11 @@
 export type Server = { name: string; mark: string; info: string; group: string }
 export type Screen =
   | { kind: 'servers'; servers: Server[]; total: number }
-  | { kind: 'options'; title: string; fields: [string, string][]; notes: string[]; options: string[]; at: number }
+  | { kind: 'options'; title: string; fields: [string, string][]; notes: string[]; options: string[]; at: number; /** A QR code. */ art: string[] }
   | { kind: 'text'; title: string; lines: string[] }
+
+/** A screen with what else its keys do, such as ['esc', 'close']. */
+export type Look = { screen: Screen; keys: [string, string][]; /** It takes typing, or marks more than one line. */ odd: boolean }
 
 const cursor = /^\s*❯\s/
 const bare = (l: string) => l.replace(cursor, '').trim()
@@ -18,7 +21,7 @@ export function readMenu(lines: string[]): Screen | null {
   const title = rows[first]!.trim(), rest = rows.slice(first + 1)
   if (/^(Manage )?MCP servers$/i.test(title)) return servers(rest)
   const at = rest.findIndex((l) => cursor.test(l))
-  if (at < 0) return { kind: 'text', title, lines: rest.map((l) => l.trim()).filter(Boolean) }
+  if (at < 0) return { kind: 'text', title, lines: dedent(rest) }
   // Options stand together. A gap ends them on both sides.
   let from = at, to = at
   const indent = (l: string) => l.replace('❯', ' ').search(/\S/)
@@ -27,15 +30,35 @@ export function readMenu(lines: string[]): Screen | null {
   const number = (l: string | undefined) => /^\d+\.\s/.test(bare(l ?? ''))
   while (from > 0 && same(rest[from - 1]) && number(rest[from - 1])) from--
   while (to + 1 < rest.length && same(rest[to + 1]) && !/^\s*[⚠↑↓]/.test(rest[to + 1]!)) to++
-  const fields: [string, string][] = [], notes: string[] = []
+  const fields: [string, string][] = [], notes: string[] = [], block = /[▀▄█]{3}/, art = rest.filter((l) => block.test(l))
   let inField = false
   for (const l of [...rest.slice(0, from), ...rest.slice(to + 1)]) {
+    if (block.test(l)) continue
     const f = /^\s*([A-Z][\w .-]*):\s{2,}(\S.*)$/.exec(l), t = l.trim()
     if (f) { fields.push([f[1]!, f[2]!.trim()]); inField = true }
     else if (t && inField && l.search(/\S/) > 12) fields.at(-1)![1] += /[\\/]\S*$/.test(fields.at(-1)![1]) ? t : ` ${t}`
     else { inField = false; if (t) notes.push(t) }
   }
-  return { kind: 'options', title, fields, notes, options: rest.slice(from, to + 1).map((l) => bare(l).replace(/^\d+\.\s+/, '')), at: at - from }
+  return { kind: 'options', title, fields, notes, options: rest.slice(from, to + 1).map((l) => bare(l).replace(/^\d+\.\s+/, '')), at: at - from, art: dedent(art) }
+}
+
+/** Without the margin that all lines share, and without empty lines around them. */
+function dedent(rows: string[]): string[] {
+  const from = rows.findIndex((l) => l.trim()), list = rows.slice(from < 0 ? rows.length : from, rows.findLastIndex((l) => l.trim()) + 1).map((l) => l.trimEnd())
+  const by = Math.min(...list.filter(Boolean).map((l) => l.search(/\S/)))
+  return list.map((l) => l.slice(by))
+}
+export function readLook(lines: string[]): Look | null {
+  const screen = readMenu(lines), last = lines.findLast((l) => l.trim()) ?? ''
+  if (!screen) return null
+  const keys = last.split('·').flatMap((x): [string, string][] => { const m = /^\s*(\S+) to (.+?)\s*$/.exec(x); return m ? [[m[1]!, m[2]!]] : [] })
+  return { screen, keys, odd: lines.some((l) => /^\s*[>⌕](\s|$)/.test(l)) || lines.filter((l) => cursor.test(l)).length > 1 }
+}
+/** Whether a window with buttons can stand in for this screen. */
+export function fits({ screen, keys, odd }: Look): boolean {
+  if (odd || screen.kind === 'servers' || keys.some(([k]) => k === 'space' || k === '/')) return false
+  // One choice among lines that were read as text means that the list wasn't understood.
+  return screen.kind === 'text' || screen.options.length > 1 || !keys.some(([k]) => k === '↑/↓')
 }
 
 function servers(rows: string[]): Screen {

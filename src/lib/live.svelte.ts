@@ -13,9 +13,9 @@ import { limitName } from './limits'
 import { loadLimits, reading } from './limits.svelte'
 import { grid, SLOTS, validTree } from './layout'
 import { about, store, type WorkTab } from './store.svelte'
-import { asking, busyNow, glance, menuLines, typed, createTerminal, dropTerminal } from './terminals'
+import { asking, busyNow, glance, menuLines, printed, typed, createTerminal, dropTerminal } from './terminals'
 import { runTool } from './tools'
-import { pointed, readMenu, standsFor, type Screen } from './menus'
+import { fits, pointed, readLook, readMenu, standsFor, type Screen } from './menus'
 import { keystrokes, marked, plain, saidIn } from './pastes'
 import { addedToCodex, read as readCodex, blankCodex, codex, connectCodex, perSession, verifyCodex, working } from './codex.svelte'
 import { moved } from './manager'
@@ -392,16 +392,36 @@ async function takeBack(s: Session) {
   toBox(s.id, text)
 }
 
-/** Shows the terminal only if a command opened a menu there, or did something the conversation doesn't show. */
+/** The last line that a command printed for each terminal. It stays there, so another command must not be taken for its cause. */
+const noted = new Map<string, { command: string; text: string }>()
+/** Shows what a command did where the conversation doesn't tell it: as a window, or a message. The terminal is for the rest. */
 async function afterCommand(s: Session, tab: string, text: string) {
   if (/^\/(login|logout)\b/.test(text)) { store.raw[s.id] = true; return }
-  const before = s.turns.length
-  for (let i = 0; i < 14; i++) {
-    await new Promise((r) => setTimeout(r, 250))
-    if (tabs[s.id] !== tab || store.raw[s.id] || s.status !== 'idle') return
-    if (asking(tab)) { lent.set(s.id, 'menu'); store.raw[s.id] = true; return }
-    if (i > 3 && s.turns.length > before) return
+  const before = s.turns.length, had = s.remote, command = text.split(/\s/)[0]!, phone = /^\/(remote-control|rc)$/.test(command)
+  const own = () => visible().includes(s) && !store.over
+  const note = () => {
+    const p = printed(tab), was = noted.get(tab)
+    if (!p.text || p.text.length > 400 || (p.note && was?.text === p.text && was.command !== command)) return false
+    noted.set(tab, { command, text: p.text })
+    store.notify('note', p.text, s.id, true)
+    return true
   }
+  for (let i = 0; i < (phone ? 80 : 14); i++) {
+    await pause(250)
+    if (tabs[s.id] !== tab || store.raw[s.id] || s.status !== 'idle') return
+    if (asking(tab)) {
+      await pause(120)
+      const m = lookNow(s.id)
+      if (m && fits(m) && own()) { driving.add(s.id); store.menu = { id: s.id, what: 'command', command } }
+      else if (asking(tab)) { lent.set(s.id, 'menu'); store.raw[s.id] = true }
+      return
+    }
+    if (phone && i % 4 === 3) await read(s)
+    if (phone && s.remote && s.remote !== had) { if (own()) store.menu = { id: s.id, what: 'command', command: '/remote-control' }; return }
+    if (i > 2) { const p = printed(tab); if (p.note && p.text.includes(command) && note()) return }
+    if (!phone && i > 3 && s.turns.length > before) return
+  }
+  if (note()) return
   if (!/^\/(compact|clear|rename|goal)\b/.test(text)) store.raw[s.id] = true
 }
 
@@ -411,6 +431,7 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const key = { up: '\x1b[A', down: '\x1b[B', enter: '\r', esc: '\x1b' }
 const press = (id: string, data: string) => { const tab = tabs[id]; if (!tab) throw 'This session has ended.'; return put(tab, data) }
 const lines = (id: string) => (tabs[id] ? menuLines(tabs[id]) : [])
+const lookNow = (id: string) => { const l = lines(id); return l.length ? readLook(l) : null }
 const menuNow = (id: string) => { const l = lines(id); return l.length ? readMenu(l) : null }
 /** Presses a key and waits until the terminal has drawn the answer. */
 async function act(id: string, data: string, ms = 1500): Promise<boolean> {
@@ -618,7 +639,8 @@ const driver: Driver = {
     }
     return m
   },
-  look: (id) => menuNow(id),
+  look: (id) => lookNow(id),
+  async press(id, k) { await act(id, { left: '\x1b[D', right: '\x1b[C', enter: key.enter }[k] ?? k) },
   async choose(id, line) {
     const m = menuNow(id), is = (l: string) => { const t = l.replace(/^\d+\.\s+/, ''); return t === line || (m?.kind === 'servers' && t.replace(/^\S+ /, '').split(/\s{2,}/)[0] === line) }
     if (!(await seek(id, is, key.down, 220)) && !(await seek(id, is, key.up, 220))) throw 'Claude Code’s menu has changed. Open it again.'
