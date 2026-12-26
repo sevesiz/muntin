@@ -52,11 +52,11 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 
 **One conversation for all of it**
 
-`Ctrl+M` opens the manager, a session that you talk to about all the others.
+`Ctrl+M` opens the manager, a session that you talk to about all the others. Its chat stands in the side bar, so your panes stay as they are. A button there makes it a pane.
 
 - **It passes on your words, not its own.** Muntin checks that what it sends is an exact passage from your messages. Anything it adds, such as a file path, is marked as a note that isn't from you. So the sessions that do the work keep their own judgment.
 - **It can't do the work itself.** It has no tools to edit files or run commands, and it can't answer a permission request. Claude Code asks you before it sends something, starts or stops a session, as your permission mode says.
-- **It keeps you posted.** When any session finishes, gets stuck or needs you, the manager tells you in its conversation, also about work you started elsewhere. Answer it there, and it passes that on. What is in progress stands above the message box, with requests you can answer.
+- **It keeps you posted.** When any session finishes, gets stuck or needs you, the manager tells you in its conversation, also about work you started elsewhere. Answer it there, and it passes that on. What is in progress stands at the top, with requests you can answer.
 - **Replace it at any time.** A fresh one starts from the list of sessions and work, without the old one's opinions. Any session can take the role from its menu, or give it back.
 - **Renamed and moved folders.** Say where a folder is now, or pick what Muntin found, and its sessions, to-dos and layouts go on there. This also works without a manager.
 

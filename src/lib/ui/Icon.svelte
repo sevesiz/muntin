@@ -12,13 +12,14 @@
     todo: 'M2 4.200l1.200 1.200L5.500 3M8 4.200h6M2 11.200l1.200 1.200 2.300-2.400M8 11.200h6', files: 'M3.500 1.800H9l3.500 3.500v8.900h-9zM9 1.800v3.500h3.500M6 8.500h4M6 11h4',
     history: 'M2.500 13.500V9M6.200 13.500V5M9.800 13.500V7.500M13.500 13.500V2.500', processes: 'M4.500 4.500h7v7h-7zM6.500 2v2.500M9.500 2v2.500M6.500 11.500V14M9.500 11.500V14M2 6.500h2.500M2 9.500h2.500M11.500 6.500H14M11.500 9.500H14',
     manager: 'M8 5.8a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8zM8 5.8v3M3 11.5V10.300a1.500 1.500 0 0 1 1.500-1.500h7a1.500 1.500 0 0 1 1.500 1.500v1.200M1.800 11.500h2.400v2.400H1.800zM6.800 11.500h2.400v2.400H6.800zM8 8.800v2.700M11.800 11.500h2.400v2.400h-2.400z',
+    copy: 'M5.5 5.5h8v8h-8zM10.500 5.500v-3h-8v8h3',
     more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
     pin: 'M5.5 2h5l-.7 5 2.2 2.2H4L6.2 7zM8 9.2V14',
     overview: 'M2 3.5h2M6.5 3.5H14M2 8h2M6.5 8H14M2 12.5h2M6.5 12.5H14',
     plus: 'M8 3v10M3 8h10', phone: 'M5 1.800h6v12.400H5zM7.300 12h1.400', right: 'M6 3.500 10.500 8 6 12.500', down: 'M3.500 6 8 10.500 12.500 6',
   }
   export type IconName = keyof typeof icons
-  export const tabIcon: Record<SideTab, IconName> = { open: 'panes', chat: 'reply', overview: 'overview', agents: 'agents', todo: 'todo', files: 'files', usage: 'limit', history: 'history', processes: 'processes', activity: 'bell' }
+  export const tabIcon: Record<SideTab, IconName> = { open: 'panes', chat: 'reply', manager: 'manager', overview: 'overview', agents: 'agents', todo: 'todo', files: 'files', usage: 'limit', history: 'history', processes: 'processes', activity: 'bell' }
 </script>
 
 <script lang="ts">

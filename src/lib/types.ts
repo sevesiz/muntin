@@ -204,7 +204,7 @@ export const monitorLabel: Record<MonitorKind, string> = {
 }
 /** Dashboards that need no setup, in the order they are offered. */
 export const monitorKinds = ['overview', 'agents', 'todo', 'files', 'usage', 'history', 'processes', 'activity'] as const
-export type SideTab = 'open' | 'chat' | (typeof monitorKinds)[number]
+export type SideTab = 'open' | 'chat' | 'manager' | (typeof monitorKinds)[number]
 export function cellKey(c: Cell): string {
   if (c.kind === 'session') return c.id
   if (c.kind === 'monitor') return c.view === 'command' ? `command:${c.name}` : c.view

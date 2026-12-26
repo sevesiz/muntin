@@ -19,6 +19,7 @@ const defaults = {
   /** The session that passes work on to the others, what the user added to its instructions, and what it gave out. */
   manager: '',
   managerNotes: '',
+  workFolded: false,
   /** What it is told about: every session, only what it passed on, or nothing. */
   managerReports: 'all' as 'all' | 'given' | 'off',
   work: [] as Work[],

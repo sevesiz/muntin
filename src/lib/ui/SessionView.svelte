@@ -22,7 +22,7 @@
   import Suggest from './Suggest.svelte'
   import Status from './Status.svelte'
   /** `front`: this is the pane in use. The others show what is going on in them instead of a message box. */
-  let { s, dense = false, autofocus = false, front = true, center = false }: { s: Session; dense?: boolean; autofocus?: boolean; front?: boolean; center?: boolean } = $props()
+  let { s, dense = false, autofocus = false, front = true, center = false, room = false }: { s: Session; dense?: boolean; autofocus?: boolean; front?: boolean; center?: boolean; /** The narrow chat of the manager. */ room?: boolean } = $props()
   let w = $state(0)
   const agents = $derived(store.agentsOf(s.id))
   const rail = $derived(front && agents.length > 0 && prefs.agentSide !== 'off' && w >= 760)
@@ -33,7 +33,7 @@
   $effect(() => { if (s.loaded !== false && s.turns.length) { const t = setTimeout(() => (settled = true), 600); return () => clearTimeout(t) } })
   const last = $derived(s.turns.findLast((t) => t.role === 'user'))
   let before: Exchange[] = []
-  const list = $derived((before = exchanges(s.turns, before)))
+  const list = $derived((before = exchanges(s.turns, before, room)))
   /** What the reader sent last, so sending goes to the end of the conversation. */
   const sent = $derived(`${last?.id ?? ''} ${s.queued?.length ?? 0}`)
   let talk = $state<HTMLElement>(), col = $state<HTMLElement>()
@@ -74,13 +74,15 @@
 {#if store.raw[s.id]}<Raw {s} />{:else}
 <div class={['split', prefs.agentSide]} bind:clientWidth={w}>
 {#if rail}<aside class="scroll" aria-label="Agents">{#each agents as a (a.id)}<div animate:flip={glide()} transition:side={{ x: prefs.agentSide === 'left' ? -20 : 20 }}><AgentTile {a} /></div>{/each}</aside>{/if}
-<div class="col" bind:this={col} style:--shift="{shift}px">
+<div class={['col', { room }]} bind:this={col} style:--shift="{shift}px">
+  {#if room}<Work room />{/if}
   <div class="scroll talk" bind:this={talk} data-session={s.id} onscroll={(e) => { if (e.currentTarget.scrollTop < 150) void earlier(e.currentTarget) }} {@attach stick(() => sent, s.id)}>
     <article class={{ dense, settled }}>
       {#if s.more}<button class="btn more" onclick={(e) => earlier(e.currentTarget.closest<HTMLElement>('.talk')!)}>Show earlier messages</button>{/if}
-      {#if s.fresh && !s.turns.length && !s.queued?.length}<p class="note">New session in {s.folder}. {s.agent ? 'Codex' : 'Claude Code'} starts when you send a message.</p>{/if}
+      {#if room && !s.turns.length && !s.queued?.length}<p class="note">Say what you want done, in any of your sessions or a new one. The manager passes it on, and tells you when something finishes or needs you.</p>
+      {:else if s.fresh && !s.turns.length && !s.queued?.length}<p class="note">New session in {s.folder}. {s.agent ? 'Codex' : 'Claude Code'} starts when you send a message.</p>{/if}
       {#if s.unreadable && !s.turns.length}<p class="note">Muntin can’t read this conversation. {s.agent ? 'Its file may be damaged, or from another version of Codex.' : 'This version of Claude Code may store it differently. The terminal still works.'}</p>{/if}
-      {#each list as e, i (e.id)}<ExchangeView {e} {s} live={i === list.length - 1 && s.status !== 'idle'} />{/each}
+      {#each list as e, i (e.id)}<ExchangeView {e} {s} {room} live={i === list.length - 1 && s.status !== 'idle'} />{/each}
       {#each s.queued ?? [] as q}<div class={['sent', { waits: s.waiting }]}><b>You{#if s.waiting}<span>Waiting for the current step</span>{/if}</b><Said turn={{ id: 'q', role: 'user', blocks: blocksOf(q) }} /></div>{/each}
       {#if s.waiting && s.queued?.length}<div class="hold"><button onclick={() => { store.takeBack(s.id); document.getElementById(`in-${s.id}`)?.focus() }}>Edit<kbd>↑</kbd></button><button onclick={() => store.sendNow(s.id)}>Send now<kbd>Ctrl Enter</kbd></button></div>{/if}
       {#if s.asks?.length}<p class="note">{s.asks.length} more {s.asks.length === 1 ? 'request' : 'requests'} after this one</p>{/if}
@@ -104,7 +106,7 @@
       {#if s.signedOut}<div class="other out"><span>{about.signedOut ? 'Claude Code is signed out, so your message wasn’t answered.' : 'You’re signed in again.'}</span><span class="acts">{#if about.signedOut}<button class="btn go" onclick={() => store.driver?.signIn(s.id)}>Sign in</button>{/if}{#if last}<button class="btn" onclick={() => store.driver?.send(s.id, turnText(last), [])}>Send again</button>{/if}</span></div>{/if}
       {#if s.agent === 'codex' && (store.codex.out || store.codex.expired || store.codex.login)}<CodexSignIn />{/if}
       {#if s.gone}<Gone {s} />{/if}
-      {#if prefs.manager === s.id}<Work />{/if}
+      {#if prefs.manager === s.id && !room}<Work />{/if}
       <Composer session={s.id} {autofocus} />{/if}
   </div>
 </div>
@@ -136,4 +138,9 @@
   .dense { font-size: calc(var(--text, 16px) - 1px); }
   article.dense { padding: 14px 18px 20px; }
   .foot.dense { padding: 0 10px 10px; }
+  .room article { padding: 10px 12px 14px; } .room .note { margin-bottom: 12px; }
+  .room .sent { width: fit-content; max-width: 88%; margin: 0 0 10px auto; padding: 7px 12px 8px; border-radius: 14px 14px 4px 14px; } .room .sent b { font-size: 12.5px; }
+  /* The message gets the whole width, and the buttons stand below it. */
+  .room :global(.composer .row) { flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; } .room :global(.composer textarea) { flex: 1 0 100%; } .room :global(.composer .mode) { display: block; margin-right: auto; }
+  .room :global(.composer .slash button) { display: grid; gap: 0; }
 </style>

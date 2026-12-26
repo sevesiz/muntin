@@ -1,18 +1,21 @@
 <!-- One question with what came of it. The work behind an answer stays folded above it. -->
 <script lang="ts">
-  import { changed, clock, parts, span, tally, type Exchange, type Step } from '../exchange'
+  import { changed, clock, isReport, parts, span, tally, type Exchange, type Step } from '../exchange'
+  import { copy } from '../copy'
   import { store } from '../store.svelte'
-  import { nameOf, type Block, type Session } from '../types'
+  import { nameOf, turnText, type Block, type Session } from '../types'
   import Blocks from './Blocks.svelte'
   import Icon from './Icon.svelte'
   import Said from './Said.svelte'
   import TurnActions from './TurnActions.svelte'
   /** `live`: Claude is working on this one now. */
-  let { e, s, live }: { e: Exchange; s: Session; live: boolean } = $props()
+  let { e, s, live, room = false }: { e: Exchange; s: Session; live: boolean; room?: boolean } = $props()
   let el = $state<HTMLElement>()
   let whole = $state(false)
 
-  const p = $derived(parts(e.rest))
+  /** In the manager's chat, what it says about a report stands below it. */
+  const report = $derived(room && isReport(e.rest[0]) ? turnText(e.rest[0]!) : '')
+  const p = $derived(parts(report ? e.rest.slice(1) : e.rest))
   const files = $derived(changed(p.steps))
   const text = $derived(e.ask?.blocks.flatMap((b) => (b.t === 'p' && !b.pasted ? [b.text] : [])) ?? [])
   const long = $derived(text.join('\n').length > 900 || text.join('\n').split('\n').length > 14)
@@ -37,16 +40,17 @@
   })
 </script>
 
-  <section bind:this={el} class="open" data-exchange={e.id}>
+  <section bind:this={el} class={['open', { room }]} data-exchange={e.id}>
     {#if e.ask}
-      <div class="you">
-        <div class="who"><b>You</b><span>{clock(e.ask.at)}</span>{#if s.status === 'idle' && !s.parent && s.run !== 'elsewhere'}<button class="rewind" onclick={() => (store.menu = { id: s.id, what: 'rewind', turn: e.id })}>Rewind to here</button>{/if}</div>
+      <div class="you" title={room ? clock(e.ask.at) : undefined}>
+        {#if !room}<div class="who"><b>You</b><span>{clock(e.ask.at)}</span>{#if s.status === 'idle' && !s.parent && s.run !== 'elsewhere'}<button class="rewind" onclick={() => (store.menu = { id: s.id, what: 'rewind', turn: e.id })}>Rewind to here</button>{/if}</div>{/if}
         <div class={['said', { cut: long && !whole }]}><Said turn={e.ask} /></div>
         {#if long}<button class="all" onclick={() => (whole = !whole)}>{whole ? 'Show less' : 'Show all of it'}</button>{/if}
       </div>
     {/if}
+    {#if report}<p class="note">{report}</p>{/if}
     {#if e.rest.length}
-      <div class="who claude"><b>{nameOf(s)}</b>{#if took && !live}<span>{took}</span>{/if}</div>
+      {#if !room}<div class="who claude"><b>{nameOf(s)}</b>{#if took && !live}<span>{took}</span>{/if}</div>{/if}
       {#if p.steps.length}
         <div class={['work', { shown: work }]}>
           <button class="sum" aria-expanded={work} onclick={() => (store.opened[key] = !work)}><Icon name={work ? 'down' : 'right'} />{live ? 'Work so far' : 'Work'}: {tally(p.steps)}</button>
@@ -54,9 +58,9 @@
           {#if files.length}<div class="files">{#each files as f (f.file)}<button title="Edit this file" onclick={() => store.openFile(s.folder, f.file)}>{f.file}{#if f.add || f.del}<i class="add">+{f.add}</i><i class="del">−{f.del}</i>{/if}</button>{/each}</div>{/if}
         </div>
       {/if}
-      <Blocks blocks={p.answer} session={s.id} />
+      {#if room}{#if p.answer.length}<div class="reply"><Blocks blocks={p.answer} session={s.id} /><button class="icon" aria-label="Copy" title="Copy" onclick={() => copy(turnText({ id: e.id, role: 'claude', blocks: p.answer }))}><Icon name="copy" /></button></div>{/if}{:else}<Blocks blocks={p.answer} session={s.id} />{/if}
       {#each p.notes as n}<p class="note">{n}</p>{/each}
-      {#if p.answer.length}<TurnActions turn={{ id: e.id, role: 'claude', blocks: p.answer }} session={s.id} />{/if}
+      {#if p.answer.length && !room}<TurnActions turn={{ id: e.id, role: 'claude', blocks: p.answer }} session={s.id} />{/if}
     {/if}
   </section>
 {#if p.compacted}<p class="cut-here">{nameOf(s)} summarized everything above to free up context. You can still read all of it here.</p>{/if}
@@ -70,6 +74,10 @@
   .claude { margin-bottom: 6px; } .claude b { color: var(--ink); }
   .said { font-weight: 520; line-height: 1.55; } .cut { max-height: 15em; overflow: hidden; mask-image: linear-gradient(#000 75%, transparent); }
   .all { margin-top: 4px; font-size: 13.5px; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; } .all:hover { color: var(--ink); }
+  .room { padding: 0 0 4px; contain-intrinsic-size: auto 120px; } .room .work { margin-bottom: 6px; } .room .note { margin: 2px 4px 10px; text-align: center; font-size: 13px; line-height: 1.4; }
+  .room .you { width: fit-content; max-width: 88%; margin: 6px 0 10px auto; padding: 7px 12px 8px; border-radius: 14px 14px 4px 14px; } .room .said { font-weight: 450; }
+  .reply { position: relative; width: fit-content; max-width: 100%; margin: 0 0 10px; padding: 8px 12px; border-radius: 14px 14px 14px 4px; background: var(--soft); line-height: 1.5; overflow-wrap: anywhere; } .reply > :global(:nth-last-child(2)) { margin-bottom: 0; }
+  .reply .icon { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; background: var(--soft); opacity: 0; } .reply:hover .icon, .reply .icon:focus-visible { opacity: 1; }
   .work { margin: 0 0 14px; font-size: 13.5px; }
   .sum { display: flex; align-items: center; gap: 7px; min-height: 28px; color: var(--dim); text-align: left; } .sum:hover { color: var(--ink); } .sum :global(svg) { width: 13px; height: 13px; }
   .steps { margin: 6px 0 4px; padding: 12px 14px 0; border: 1px solid var(--line); border-radius: var(--r); font-size: .95rem; overflow: hidden; }

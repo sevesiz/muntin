@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { changed, exchanges, gist, parts, span, tally } from '../src/lib/exchange.ts'
+import { changed, exchanges, isReport, gist, parts, span, tally } from '../src/lib/exchange.ts'
 import { Transcript } from '../src/lib/transcript.ts'
 import type { Block, Turn } from '../src/lib/types.ts'
 
@@ -47,4 +47,12 @@ test('a summarized conversation keeps every earlier message', () => {
   const e = exchanges(t.turns)
   assert.deepEqual(e.map((x) => x.ask?.blocks[0]), [p('first'), p('second')])
   assert.equal(parts(e[0]!.rest).compacted, true); assert.equal(e[0]!.ask!.at, Date.parse(at))
+})
+
+test('a report begins an exchange of its own, only where asked', () => {
+  const t = [turn('1', 'user', p('go')), turn('2', 'claude', p('Sent.')), turn('3', 'note', p('Report: A finished')), turn('4', 'claude', p('A is done.')), turn('5', 'note', p('Interrupted'))]
+  assert.equal(exchanges(t).length, 1)
+  const e = exchanges(t, [], true)
+  assert.deepEqual(e.map((x) => [x.id, x.rest.map((r) => r.id)]), [['1', ['2']], ['3', ['3', '4', '5']]])
+  assert.ok(isReport(e[1]!.rest[0]) && !isReport(t[4]))
 })
