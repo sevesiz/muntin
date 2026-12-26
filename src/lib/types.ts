@@ -53,6 +53,8 @@ export type Session = {
   used?: number
   /** `elsewhere`: another terminal has this session open, so Muntin only reads it. */
   run?: 'off' | 'starting' | 'ready' | 'elsewhere'
+  /** Why: another Muntin window has it, or the program that runs it doesn't answer (yet). Without this, it is a terminal. */
+  away?: 'window' | 'slow' | 'stuck'
   /** New options wait for the current work to finish. */
   restart?: boolean
   /** Not on disk yet. */
@@ -144,6 +146,8 @@ export type Driver = {
   makeFolder(name: string): Promise<string>
   terminal(id: string): void
   copy(id: string): void
+  /** Brings sessions here that another window has, or that are stuck. */
+  takeOver(id: string): Promise<void>
   earlier(id: string): Promise<void>
   /** `beside` keeps what is open and splits. */
   create(folder: string, beside?: boolean, options?: Options, agent?: Agent): string

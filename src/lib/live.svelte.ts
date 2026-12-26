@@ -90,7 +90,7 @@ async function refreshList() {
 }
 
 async function refreshLive() {
-  const live = new Map((await invoke<{ id: string; mb: number; ours: boolean; behind: boolean }[]>('live_sessions')).map((l) => [l.id, l]))
+  const live = new Map((await invoke<{ id: string; mb: number; ours: boolean; behind: boolean; away?: Session['away'] }[]>('live_sessions')).map((l) => [l.id, l]))
   for (const s of store.sessions) {
     if (s.agent || closing.has(s.id)) continue
     const l = live.get(s.id), mine = !!tabs[s.id]
@@ -98,6 +98,7 @@ async function refreshLive() {
     s.mb = l?.mb ?? 0
     s.behind = mine && !!l?.behind
     if (!mine) s.run = l && !l.ours ? 'elsewhere' : 'off'
+    s.away = l?.away ?? undefined
   }
   return live
 }
@@ -249,7 +250,9 @@ function terminalFor(tab: string, replay = false) {
 type Kept = { tab: string; cwd: string; session: string; cols: number; rows: number; busy: boolean }
 /** Takes over the sessions that went on while no window was open. */
 async function adopt(first: boolean): Promise<number> {
-  const all = await invoke<Kept[]>('adopt_tabs', { first })
+  return join(await invoke<Kept[]>('adopt_tabs', { first }))
+}
+async function join(all: Kept[]): Promise<number> {
   for (const k of all) {
     if (!store.get(k.session)) store.sessions.unshift({ ...blank(k.session, k.cwd, 'New session'), fresh: true })
     const s = store.get(k.session)!, { term, onData } = terminalFor(k.tab, true)
@@ -293,7 +296,7 @@ async function begin(s: Session, o: { prompt?: string }) {
   await closing.get(s.id)
   if (about.missing) { giveBack(s); return fail(s.id, 'Install Claude Code first. Your message is still in the box.') }
   const live = await refreshLive()
-  if (!copyOf && live.has(s.id)) { giveBack(s); return fail(s.id, 'This session is open in another terminal. Continue in a copy, or close it there first.') }
+  if (!copyOf && live.has(s.id)) { giveBack(s); return fail(s.id, s.away ? 'This session isn’t connected to this window. Use the button below the conversation.' : 'This session is open in another terminal. Continue in a copy, or close it there first.') }
   void rest().catch(console.error)
   const tab = crypto.randomUUID()
   const { term, onData } = terminalFor(tab)
@@ -715,6 +718,7 @@ const driver: Driver = {
     store.raw[id] = !store.raw[id]
     if (store.raw[id] && !tabs[id]) void start(s)
   },
+  async takeOver(id) { await join(await invoke<Kept[]>('take_over', { restart: store.get(id)?.away === 'stuck' })); await refreshLive() },
   copy(id) {
     const s = store.get(id)
     if (!s) return
@@ -1078,5 +1082,6 @@ export async function connect() {
     savePlace()
     await saveNow()
     if (stop) await invoke('stop_tabs').catch(() => {})
+    await invoke('leave_tabs').catch(() => {})
   })
 }

@@ -6,18 +6,20 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-struct Link { out: Mutex<TcpStream>, replies: Mutex<HashMap<u64, SyncSender<Value>>>, next: AtomicU64, exe: PathBuf, port: u16, open: Mutex<bool> }
+struct Link { out: Mutex<TcpStream>, replies: Mutex<HashMap<u64, SyncSender<Value>>>, next: AtomicU64, exe: PathBuf, port: u16, open: Mutex<bool>, left: AtomicBool, conn: Option<TcpStream> }
 enum Sink { Live(Channel<InvokeResponseBody>), Held(Vec<wire::Frame>) }
 struct Tab { link: Arc<Link>, pid: Option<u32>, sink: Sink }
 #[derive(Default)]
-pub struct Sessions { links: Mutex<Vec<Arc<Link>>>, tabs: Mutex<HashMap<String, Tab>> }
+pub struct Sessions { links: Mutex<Vec<Arc<Link>>>, tabs: Mutex<HashMap<String, Tab>>, away: Mutex<HashMap<u32, Away>>, closing: AtomicBool }
+/// A host that this window couldn't join: another window has it, or it doesn't answer.
+struct Away { file: PathBuf, busy: bool, fails: u32, tried: Instant }
 /// Where the skills are, if they could be written.
 pub struct Plugin(pub Option<PathBuf>);
 
@@ -43,6 +45,16 @@ impl Link {
 
 impl Sessions {
     pub fn pids(&self) -> Vec<u32> { self.tabs.lock().unwrap().values().filter_map(|t| t.pid).collect() }
+    /// Why this window can't use the sessions of a host.
+    pub fn away(&self, host: u32) -> Option<&'static str> {
+        self.away.lock().unwrap().get(&host).map(|a| if a.busy { "window" } else if a.fails > 1 { "stuck" } else { "slow" })
+    }
+    /// Lets go of every host, so that the next window can have them even while this one is still closing.
+    pub fn leave(&self) {
+        self.closing.store(true, Ordering::Relaxed);
+        // Not through `out`: something may be waiting to write to a host that doesn't read.
+        for l in self.links.lock().unwrap().iter() { l.left.store(true, Ordering::Relaxed); if let Some(c) = &l.conn { let _ = c.shutdown(std::net::Shutdown::Both); } }
+    }
     fn link(&self, tab: &str) -> Result<Arc<Link>, String> { self.tabs.lock().unwrap().get(tab).map(|t| t.link.clone()).ok_or_else(|| "This session isn’t running.".into()) }
 }
 
@@ -80,19 +92,20 @@ fn alive(pid: u32, name: &str) -> bool {
     sys.process(pid).is_some_and(|p| p.name().to_string_lossy().contains(name))
 }
 
-fn connect(app: &AppHandle, about: &Value) -> Result<(Arc<Link>, Vec<Value>), No> {
+fn connect(app: &AppHandle, about: &Value, take: bool) -> Result<(Arc<Link>, Vec<Value>), No> {
     // Version 0.1.8 didn't save the process id.
     let slow = match about["pid"].as_u64() { Some(p) if !alive(p as u32, "muntin-host") => return Err(No::Gone), Some(_) => || No::Slow, None => || No::Gone };
     let port = about["port"].as_u64().and_then(|p| u16::try_from(p).ok()).ok_or(No::Gone)?;
     let mut stream = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2)).map_err(|_| slow())?;
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    writeln!(stream, "{}", json!({ "window": about["key"] })).map_err(|_| slow())?;
+    writeln!(stream, "{}", json!({ "window": about["key"], "take": take })).map_err(|_| slow())?;
     let mut from = std::io::BufReader::new(stream.try_clone().map_err(|_| slow())?);
     let Some(wire::Frame::Json(hello)) = wire::read(&mut from) else { return Err(slow()) };
     if hello["on"] != "hello" { return Err(No::Busy) }
     let _ = from.get_ref().set_read_timeout(None);
-    let link = Arc::new(Link { out: Mutex::new(stream), replies: Mutex::default(), next: AtomicU64::new(1), exe: about["exe"].as_str().unwrap_or_default().into(), port, open: Mutex::new(true) });
+    let conn = stream.try_clone().ok();
+    let link = Arc::new(Link { conn, out: Mutex::new(stream), replies: Mutex::default(), next: AtomicU64::new(1), exe: about["exe"].as_str().unwrap_or_default().into(), port, open: Mutex::new(true), left: AtomicBool::new(false) });
     let tabs = hello["tabs"].as_array().cloned().unwrap_or_default();
     let sessions = app.state::<Sessions>();
     for t in &tabs {
@@ -103,6 +116,7 @@ fn connect(app: &AppHandle, about: &Value) -> Result<(Arc<Link>, Vec<Value>), No
     let (app, l) = (app.clone(), link.clone());
     std::thread::spawn(move || {
         while let Some(f) = wire::read(&mut from) { arrived(&app, &l, f) }
+        if l.left.load(Ordering::Relaxed) { return }
         // Without the host its sessions are gone too.
         *l.open.lock().unwrap() = false;
         l.replies.lock().unwrap().clear();
@@ -167,7 +181,7 @@ fn spawn(app: &AppHandle) -> Result<Arc<Link>, String> {
     let end = Instant::now() + Duration::from_secs(15);
     while Instant::now() < end {
         if let Some(about) = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
-            if let Ok((link, _)) = connect(app, &about) { return Ok(link) }
+            if let Ok((link, _)) = connect(app, &about, false) { return Ok(link) }
         }
         std::thread::sleep(Duration::from_millis(40));
     }
@@ -195,20 +209,65 @@ fn adopt(app: AppHandle, first: bool) -> Vec<Value> {
         if about["v"] != wire::VERSION || about["config"] != json!(crate::config_dir()) { continue }
         // Another window has just started it, and is about to connect.
         let new = std::fs::metadata(&file).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < Duration::from_secs(20)));
-        if new && about["by"].as_u64().is_some_and(|p| p as u32 != std::process::id() && alive(p as u32, "mtn")) { continue }
+        if new && about["by"].as_u64().is_some_and(|p| p as u32 != std::process::id() && alive(p as u32, "mtn")) {
+            let pid = about["pid"].as_u64().unwrap_or_default() as u32;
+            app.state::<Sessions>().away.lock().unwrap().insert(pid, Away { file, busy: true, fails: 0, tried: Instant::now() });
+            continue
+        }
+        if app.state::<Sessions>().closing.load(Ordering::Relaxed) { break }
         if app.state::<Sessions>().links.lock().unwrap().iter().any(|l| about["port"] == l.port) { continue }
+        let (state, pid) = (app.state::<Sessions>(), about["pid"].as_u64().unwrap_or_default() as u32);
+        // Waiting for one that doesn't answer holds up new sessions, so that is tried less often.
+        if state.away.lock().unwrap().get(&pid).is_some_and(|a| a.fails > 1 && a.tried.elapsed() < Duration::from_secs(30)) { continue }
+        let failed = |busy: bool| {
+            let mut all = state.away.lock().unwrap();
+            let fails = if busy { 0 } else { all.get(&pid).map_or(0, |a| a.fails) + 1 };
+            all.insert(pid, Away { file: file.clone(), busy, fails, tried: Instant::now() });
+        };
         // The window before this one may still be closing.
         for i in if first { 0..8 } else { 7..8 } {
-            match connect(&app, &about) {
-                Ok((_, tabs)) => { out.extend(tabs); break }
-                Err(No::Gone) => { let _ = std::fs::remove_file(&file); break }
+            match connect(&app, &about, false) {
+                Ok((_, tabs)) => { state.away.lock().unwrap().remove(&pid); out.extend(tabs); break }
+                Err(No::Gone) => { state.away.lock().unwrap().remove(&pid); let _ = std::fs::remove_file(&file); break }
                 Err(No::Busy) if i < 7 => std::thread::sleep(Duration::from_millis(150)),
-                Err(_) => break,
+                Err(no) => { failed(matches!(no, No::Busy)); break }
             }
         }
     }
     if first { let _ = std::thread::Builder::new().spawn(move || tidy(&dir)); }
     out
+}
+
+/// Brings the sessions here that another window has. With `restart`, instead ends the hosts that don't answer, and their
+/// sessions with them: they can start again.
+#[tauri::command]
+pub async fn take_over(app: AppHandle, restart: bool) -> Result<Vec<Value>, String> { crate::apart(move || take(app, restart)).await }
+fn take(app: AppHandle, restart: bool) -> Result<Vec<Value>, String> {
+    let _one = STARTING.lock().unwrap();
+    let (state, mut out, mut held) = (app.state::<Sessions>(), vec![], false);
+    let all: Vec<(u32, PathBuf)> = state.away.lock().unwrap().iter().filter(|(_, a)| if restart { a.fails > 1 } else { a.busy }).map(|(p, a)| (*p, a.file.clone())).collect();
+    for (pid, file) in all {
+        let about: Value = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        match connect(&app, &about, !restart) {
+            Ok((_, tabs)) => out.extend(tabs),
+            Err(No::Gone) => {}
+            // A host from before 0.1.18 can't be taken from its window.
+            Err(No::Busy) => { held = true; continue }
+            Err(No::Slow) if !restart => { held = true; continue }
+            Err(No::Slow) => { if about["pid"] == pid && alive(pid, "muntin-host") { crate::end(pid) } let _ = std::fs::remove_file(&file); }
+        }
+        state.away.lock().unwrap().remove(&pid);
+    }
+    if held && out.is_empty() { return Err("Another Muntin window still has it. Close that window, and it comes here by itself.".into()) }
+    Ok(out)
+}
+
+/// The window is about to close.
+#[tauri::command(async)]
+pub fn leave_tabs(sessions: State<'_, Sessions>) {
+    sessions.leave();
+    // Should something keep this program from ending, it still does.
+    std::thread::spawn(|| { std::thread::sleep(Duration::from_secs(8)); std::process::exit(0) });
 }
 
 /// Passes on what arrived so far, and everything from now on.
