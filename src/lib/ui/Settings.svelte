@@ -14,7 +14,7 @@
   import Icon from './Icon.svelte'
 
   const pages = $derived([['claude', 'Claude Code'] as const, ...(store.codex.on ? [['codex', 'Codex'] as const] : []), ['look', 'Appearance'] as const, ['hover', 'Pointer'] as const, ['muntin', 'Muntin'] as const, ['manager', 'Manager'] as const, ['prompts', 'Saved prompts'] as const, ['notify', 'Notifications'] as const])
-  let page = $state<'claude' | 'codex' | 'look' | 'hover' | 'muntin' | 'manager' | 'prompts' | 'notify'>('claude')
+  let page = $state<'claude' | 'codex' | 'look' | 'hover' | 'muntin' | 'manager' | 'prompts' | 'notify'>(store.settings === 'manager' ? 'manager' : 'claude')
   let name = $state(''), text = $state('')
   function addPrompt(e: SubmitEvent) {
     e.preventDefault()

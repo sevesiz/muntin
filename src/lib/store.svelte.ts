@@ -147,6 +147,7 @@ export class Store {
     prefs.pinned = prefs.pinned.map((p) => (p === from ? to : p))
     if (prefs.manager === from) prefs.manager = to
     for (const w of prefs.work) if (w.session === from) w.session = to
+    for (const r of prefs.news) if (r.on === 'session' && r.key === from) r.key = to
     for (const t of prefs.todos) if (t.session === from) t.session = to
     for (const n of this.notices) if (n.session === from) n.session = to
     const s = this.sessions.find((x) => x.id === from)
@@ -317,6 +318,13 @@ export class Store {
   }
   /** Another tab that has this session on screen. */
   tabOf = (id: string) => (this.slotOf(id) >= 0 ? undefined : this.tabs.find((t) => t.id !== this.tab && slotsOf(t.tree).some((i) => { const c = t.cells[i]; return c?.kind === 'session' && c.id === id })))
+
+  /** The tab that has this session in its layout. */
+  homeOf = (id: string) => (this.slotOf(id) >= 0 ? this.tabs.find((t) => t.id === this.tab) : this.tabOf(id))
+  sessionsIn(t: WorkTab): Session[] {
+    const v = this.view(t)
+    return slotsOf(v.tree).flatMap((i) => { const c = v.cells[i]; return (c?.kind === 'session' && this.get(c.id)) || [] })
+  }
 
   // Layout
   /** The slot on screen that holds this, or -1. */

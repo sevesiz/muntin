@@ -14,6 +14,18 @@ export type Work = {
   /** The state that the manager was told about. */
   told?: Work['state']
 }
+/** How much the manager hears. Important: it needs the user, stopped without an answer, or finished something the manager passed on. */
+export type NewsLevel = 'all' | 'important' | 'off'
+export type News = { on: 'session' | 'tab' | 'folder'; key: string; level: NewsLevel }
+export const newsLabel: Record<NewsLevel, string> = { all: 'Every time', important: 'Only what’s important', off: 'Nothing' }
+const flatPath = (p: string) => p.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()
+/** The choice closest to a session: its own, its tab's, or that of the nearest folder above it. */
+export function newsRule(rules: News[], s: { id: string; folder: string; tab?: string }): News | undefined {
+  const at = flatPath(s.folder), over = (r: News) => at === flatPath(r.key) || at.startsWith(`${flatPath(r.key)}/`)
+  return rules.find((r) => r.on === 'session' && r.key === s.id) ?? rules.find((r) => r.on === 'tab' && r.key === s.tab)
+    ?? rules.filter((r) => r.on === 'folder' && over(r)).sort((a, b) => flatPath(b.key).length - flatPath(a.key).length)[0]
+}
+export const worth = (level: NewsLevel, w: Pick<Work, 'state' | 'own'>) => level === 'all' || (level === 'important' && (w.state !== 'done' || !w.own))
 export const REPORT = '<muntin-report>'
 
 const flat = (t: string) => t.normalize('NFC').replaceAll(/\s+/g, ' ').trim()

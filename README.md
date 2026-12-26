@@ -58,6 +58,7 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 - **It passes on your words, not its own.** Muntin checks that what it sends is an exact passage from your messages. Anything it adds, such as a file path, is marked as a note that isn't from you. So the sessions that do the work keep their own judgment.
 - **It can't do the work itself.** It has no tools to edit files or run commands, and it can't answer a permission request. Claude Code asks you before it sends something, starts or stops a session, as your permission mode says.
 - **It keeps you posted.** When any session finishes, gets stuck or needs you, the manager tells you in its conversation, also about work you started elsewhere. Answer it there, and it passes that on. What is in progress stands at the top, with requests you can answer.
+- **You choose the news.** Every time, only what's important, or nothing: for a session, a tab, a folder, or all of them. Tell the manager, such as "from this tab only what needs me, and nothing about the docs", or set it in Settings > Manager. What you leave out doesn't wake the manager, so it uses none of your limit.
 - **Replace it at any time.** A fresh one starts from the list of sessions and work, without the old one's opinions. Any session can take the role from its menu, or give it back.
 - **Renamed and moved folders.** Say where a folder is now, or pick what Muntin found, and its sessions, to-dos and layouts go on there. This also works without a manager.
 

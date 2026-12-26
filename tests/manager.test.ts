@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compose, moved, notSaid, report, reportLine, tail, userSaid } from '../src/lib/manager.ts'
+import { compose, moved, newsRule, notSaid, report, reportLine, tail, userSaid, worth, type News } from '../src/lib/manager.ts'
 import { Transcript } from '../src/lib/transcript.ts'
 import type { Turn } from '../src/lib/types.ts'
 
@@ -35,4 +35,17 @@ test('a moved folder also moves what is inside it', () => {
   assert.equal(moved('c:/dev/old', map), 'D:\\work\\new')
   assert.equal(moved('C:\\dev\\older', map), 'C:\\dev\\older')
   assert.equal(moved('C:\\a', { 'C:\\a': 'C:\\b', 'C:\\b': 'C:\\a' }).length, 4)
+})
+test('the closest choice says what the manager hears', () => {
+  const rules: News[] = [{ on: 'folder', key: 'C:\\dev', level: 'off' }, { on: 'folder', key: 'C:\\dev\\atlas\\', level: 'important' }, { on: 'tab', key: 't1', level: 'all' }, { on: 'session', key: 'a', level: 'off' }]
+  const at = (id: string, folder: string, tab?: string) => newsRule(rules, { id, folder, tab })?.level
+  assert.equal(at('a', 'C:\\dev\\atlas', 't1'), 'off')
+  assert.equal(at('b', 'C:\\dev\\atlas', 't1'), 'all')
+  assert.equal(at('b', 'c:/dev/atlas/api', 't2'), 'important')
+  assert.equal(at('b', 'C:\\dev\\atlas-old'), 'off')
+  assert.equal(at('b', 'D:\\dev'), undefined)
+})
+test('important news is what needs the user, or an answer to them', () => {
+  assert.deepEqual((['needs', 'stopped', 'done'] as const).map((state) => worth('important', { state, own: true })), [true, true, false])
+  assert.ok(worth('important', { state: 'done' }) && worth('all', { state: 'done', own: true }) && !worth('off', { state: 'needs' }))
 })

@@ -1,5 +1,5 @@
 import type { Zone } from './hover'
-import type { Work } from './manager'
+import type { News, Work } from './manager'
 import type { Tree } from './layout'
 import type { FontName, ThemeName } from './themes'
 import type { Agent, Cell, NoticeKind, Options, SideTab, Todo } from './types'
@@ -20,8 +20,9 @@ const defaults = {
   manager: '',
   managerNotes: '',
   workFolded: false,
-  /** What it is told about: every session, only what it passed on, or nothing. */
-  managerReports: 'all' as 'all' | 'given' | 'off',
+  /** What it is told about where `news` has no closer choice. `given`: only what it passed on. */
+  managerReports: 'all' as 'all' | 'important' | 'given' | 'off',
+  news: [] as News[],
   work: [] as Work[],
   /** Folders that were renamed or moved, and where they are now. */
   moved: {} as Record<string, string>,
