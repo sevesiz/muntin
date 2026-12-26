@@ -1,0 +1,47 @@
+name: macOS
+# A test version for Macs. It isn't part of a release yet.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['src-tauri/**', 'tests/mac/**', 'package-lock.json', '.github/workflows/macos.yml']
+permissions: { contents: read }
+jobs:
+  app:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: npm run tauri build -- --target universal-apple-darwin -- --locked
+      - name: Check the app and its signature
+        run: |
+          app=src-tauri/target/universal-apple-darwin/release/bundle/macos/Muntin.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          lipo -archs "$app/Contents/MacOS/mtn"
+          node tests/mac/host.mjs "$PWD/$app/Contents/MacOS/mtn"
+      - name: Install from the disk image and open it
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/muntin src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          cp -R /tmp/muntin/Muntin.app /Applications/
+          hdiutil detach /tmp/muntin
+          open /Applications/Muntin.app
+          sleep 12
+          pgrep -x mtn || { log show --last 1m --predicate 'process == "mtn"' | tail -40; exit 1; }
+          screencapture -x window.png || true
+          osascript -e 'tell application "Muntin" to quit' || true
+          sleep 3
+          ! pgrep -x mtn
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: muntin-macos
+          path: |
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            window.png

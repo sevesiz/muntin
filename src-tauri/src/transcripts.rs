@@ -114,7 +114,7 @@ fn list(cache: &Cache) -> Vec<Meta> {
     out.retain(|m| seen.insert(m.id.clone()));
     let mut there: HashMap<String, bool> = HashMap::new();
     // A folder on another computer can take long to answer, so those aren't looked at.
-    for m in &mut out { m.gone = !m.cwd.starts_with(['\\', '/']) && !*there.entry(m.cwd.clone()).or_insert_with(|| crate::is_dir(&m.cwd)) }
+    for m in &mut out { m.gone = !crate::system::elsewhere(&m.cwd) && !*there.entry(m.cwd.clone()).or_insert_with(|| crate::is_dir(&m.cwd)) }
     out
 }
 

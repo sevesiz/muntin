@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from '../system'
   import { blocksOf } from '../pastes'
   import { about, store } from '../store.svelte'
   import { activity } from '../activity'
@@ -82,7 +83,7 @@
       {#if s.unreadable && !s.turns.length}<p class="note">Muntin can’t read this conversation. {s.agent ? 'Its file may be damaged, or from another version of Codex.' : 'This version of Claude Code may store it differently. The terminal still works.'}</p>{/if}
       {#each list as e, i (e.id)}<ExchangeView {e} {s} live={i === list.length - 1 && s.status !== 'idle'} />{/each}
       {#each s.queued ?? [] as q}<div class={['sent', { waits: s.waiting }]}><b>You{#if s.waiting}<span>Waiting for the current step</span>{/if}</b><Said turn={{ id: 'q', role: 'user', blocks: blocksOf(q) }} /></div>{/each}
-      {#if s.waiting && s.queued?.length}<div class="hold"><button onclick={() => { store.takeBack(s.id); document.getElementById(`in-${s.id}`)?.focus() }}>Edit<kbd>↑</kbd></button><button onclick={() => store.sendNow(s.id)}>Send now<kbd>Ctrl Enter</kbd></button></div>{/if}
+      {#if s.waiting && s.queued?.length}<div class="hold"><button onclick={() => { store.takeBack(s.id); document.getElementById(`in-${s.id}`)?.focus() }}>Edit<kbd>↑</kbd></button><button onclick={() => store.sendNow(s.id)}>Send now<kbd>{keys('Ctrl Enter')}</kbd></button></div>{/if}
       {#if s.asks?.length}<p class="note">{s.asks.length} more {s.asks.length === 1 ? 'request' : 'requests'} after this one</p>{/if}
       {#if s.ask}{#key s.ask.request}<Blocks blocks={s.ask.blocks} session={s.id} />{/key}{/if}
       {#if s.suggested?.length}<Suggest {s} />{/if}

@@ -6,8 +6,8 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .app {
-  --mono: 'JetBrains Mono Variable', 'Cascadia Mono', Consolas, 'Malgun Gothic', monospace;
-  --kr: 'Pretendard Variable', Pretendard, 'Malgun Gothic', sans-serif;
+  --mono: 'JetBrains Mono Variable', 'Cascadia Mono', Consolas, Menlo, 'Malgun Gothic', 'Apple SD Gothic Neo', monospace;
+  --kr: 'Pretendard Variable', Pretendard, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
   --add: light-dark(#0b6b3a, #7fd6a0);
   --add-bg: light-dark(#e2f5e9, #17342a);
   --del: light-dark(#a3232b, #ff9d9a);
@@ -42,6 +42,8 @@ kbd { margin-left: 6px; font: 12px/1 var(--mono); color: inherit; opacity: .75; 
 .slide { position: relative; isolation: isolate; anchor-scope: --on; }
 .slide > :is([aria-pressed='true'], [aria-current='true']) { anchor-name: --on; }
 .slide::before { content: ''; position: absolute; z-index: -1; inset: anchor(--on top) anchor(--on right) anchor(--on bottom) anchor(--on left); border-radius: var(--slide-r, var(--r)); background: var(--slide, var(--panel)); transition: inset .22s cubic-bezier(.2,.8,.2,1); }
+/* Safari before 26 can't slide it. */
+@supports not (anchor-name: --on) { .slide::before { display: none; } .slide.slide.slide > :is([aria-pressed='true'], [aria-current='true']) { background: var(--slide, var(--panel)); border-radius: var(--slide-r, var(--r)); } }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .22s; }
 /* Show => and != exactly as typed. */
 .app.app :is(pre, code, .arg, .cmd) { font-variant-ligatures: none; }

@@ -1,4 +1,5 @@
 //! The small editor, the Git view and command monitors.
+use crate::system::{elsewhere, end_tree, is_full, own};
 use serde::Serialize;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -95,12 +96,12 @@ fn find_files_now(folder: &str, names: Vec<String>, seen: Vec<String>) -> Vec<Ve
         out
     }).clone();
     let here = |path: &str| Found { folder: folder.into(), path: path.into() };
-    let alone = |p: &Path| p.is_file().then(|| Some(Found { folder: p.parent()?.to_string_lossy().replace('/', "\\"), path: p.file_name()?.to_string_lossy().into() })).flatten();
+    let alone = |p: &Path| p.is_file().then(|| Some(Found { folder: own(&p.parent()?.to_string_lossy()), path: p.file_name()?.to_string_lossy().into() })).flatten();
     names.into_iter().take(500).map(|name| {
         let name = name.replace('\\', "/");
         // Looking at a path on another computer would sign in there.
-        if name.len() > 400 || name.starts_with('/') || name.contains('\0') { return vec![] }
-        let dir = |p: PathBuf| p.is_dir().then(|| Found { folder: p.components().collect::<PathBuf>().to_string_lossy().replace('/', "\\"), path: String::new() });
+        if name.len() > 400 || elsewhere(&name) || name.contains('\0') { return vec![] }
+        let dir = |p: PathBuf| p.is_dir().then(|| Found { folder: own(&p.components().collect::<PathBuf>().to_string_lossy()), path: String::new() });
         if let Some(p) = full_path(&name) {
             if let Some(d) = dir(p.clone()) { return vec![d] }
             // Inside the folder it is the same file as without the folder in front.
@@ -115,7 +116,7 @@ fn find_files_now(folder: &str, names: Vec<String>, seen: Vec<String>) -> Vec<Ve
         if Path::new(folder).join(name).is_file() { return vec![here(name)] }
         let low = name.to_lowercase();
         let ends = |f: &str| { let f = f.replace('\\', "/").to_lowercase(); f == low || f.strip_suffix(&low).is_some_and(|r| r.ends_with('/')) };
-        let mut mine: Vec<Found> = seen.iter().filter(|f| ends(f) && !f.starts_with(['/', '\\'])).filter_map(|f| if f.as_bytes().get(1) == Some(&b':') { alone(Path::new(f)) } else { Path::new(folder).join(f).is_file().then(|| here(f)) }).collect();
+        let mut mine: Vec<Found> = seen.iter().filter(|f| ends(f) && !elsewhere(f)).filter_map(|f| if is_full(f) { alone(Path::new(f)) } else { Path::new(folder).join(f).is_file().then(|| here(f)) }).collect();
         mine.dedup();
         if mine.is_empty() { mine.extend(around(&seen).iter().find_map(|b| alone(&b.join(name)))) }
         if !mine.is_empty() { mine.truncate(8); return mine }
@@ -128,9 +129,9 @@ fn find_files_now(folder: &str, names: Vec<String>, seen: Vec<String>) -> Vec<Ve
 /// A path on this computer, with ~ for the user's folder. None for one that starts somewhere else.
 fn full_path(name: &str) -> Option<PathBuf> {
     let name = name.replace('\\', "/");
-    match name.strip_prefix("~/") { Some(rest) => dirs_home().map(|h| h.join(rest)), None => (name.as_bytes().get(1) == Some(&b':') && name.as_bytes().get(2) == Some(&b'/')).then(|| PathBuf::from(&name)) }
+    match name.strip_prefix("~/") { Some(rest) => dirs_home().map(|h| h.join(rest)), None => is_full(&name).then(|| PathBuf::from(&name)) }
 }
-fn dirs_home() -> Option<PathBuf> { std::env::var_os("USERPROFILE").map(PathBuf::from) }
+fn dirs_home() -> Option<PathBuf> { std::env::home_dir() }
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Moved { folder: String, found: usize }
@@ -140,7 +141,7 @@ pub struct Moved { folder: String, found: usize }
 pub async fn find_moved(folder: String, files: Vec<String>) -> Vec<Moved> { crate::apart(move || find_moved_now(&folder, &files)).await }
 fn find_moved_now(folder: &str, files: &[String]) -> Vec<Moved> {
     let old = Path::new(folder);
-    if folder.starts_with(['/', '\\']) || old.is_dir() { return vec![] }
+    if elsewhere(folder) || old.is_dir() { return vec![] }
     // The part that is missing can be further up: `old/app` when `old` was renamed.
     let Some(top) = old.ancestors().skip(1).find(|p| p.is_dir()) else { return vec![] };
     let Ok(rest) = old.strip_prefix(top) else { return vec![] };
@@ -155,7 +156,7 @@ fn find_moved_now(folder: &str, files: &[String]) -> Vec<Moved> {
     places.extend(beside);
     let mut seen = std::collections::HashSet::new();
     let mut out: Vec<(bool, Moved)> = places.into_iter().map(|p| if below.as_os_str().is_empty() { p } else { p.join(below) }).filter(|p| p.is_dir() && seen.insert(p.clone())).filter_map(|p| {
-        let found = files.iter().take(200).filter(|f| !f.starts_with(['/', '\\']) && f.as_bytes().get(1) != Some(&b':') && !f.contains("..") && p.join(f).is_file()).count();
+        let found = files.iter().take(200).filter(|f| !elsewhere(f) && !is_full(f) && !f.contains("..") && p.join(f).is_file()).count();
         let named = p.file_name() == old.file_name() && below.as_os_str().is_empty();
         (found > 0 || named).then(|| (named, Moved { folder: p.to_string_lossy().into_owned(), found }))
     }).collect();
@@ -227,6 +228,13 @@ fn save(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
         }
         let _ = std::fs::remove_file(&new);
     }
+    #[cfg(not(windows))]
+    {
+        let new = file.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
+        let done = std::fs::write(&new, bytes).and_then(|_| std::fs::set_permissions(&new, std::fs::metadata(file)?.permissions())).and_then(|_| std::fs::rename(&new, file));
+        if done.is_ok() { return Ok(()) }
+        let _ = std::fs::remove_file(&new);
+    }
     std::fs::write(file, bytes)
 }
 
@@ -276,6 +284,9 @@ fn real_changes(diff: &str) -> String {
 }
 
 /// Most tools write UTF-8. Those built into Windows use its older code page, such as 949 for Korean.
+#[cfg(not(windows))]
+fn decode(line: &[u8]) -> String { String::from_utf8_lossy(line).into_owned() }
+#[cfg(windows)]
 fn decode(line: &[u8]) -> String {
     #[link(name = "kernel32")]
     extern "system" { fn MultiByteToWideChar(page: u32, flags: u32, from: *const u8, len: i32, to: *mut u16, max: i32) -> i32; }
@@ -290,10 +301,12 @@ fn decode(line: &[u8]) -> String {
 #[tauri::command]
 pub async fn run_command(folder: String, command: String) -> Result<String, String> { crate::apart(move || run_command_now(folder, command)).await }
 fn run_command_now(folder: String, command: String) -> Result<String, String> {
-    use std::os::windows::process::CommandExt;
     if !crate::is_dir(&folder) { return Err(format!("{folder} no longer exists.")) }
-    let mut c = Command::new("cmd");
-    crate::quiet(&mut c).raw_arg(format!("/d /s /c \"{command}\"")).current_dir(&folder).stdin(Stdio::null());
+    #[cfg(windows)]
+    let mut c = { use std::os::windows::process::CommandExt; let mut c = Command::new("cmd"); c.raw_arg(format!("/d /s /c \"{command}\"")); c };
+    #[cfg(not(windows))]
+    let mut c = { let mut c = Command::new("/bin/sh"); c.args(["-c", &command]); c };
+    crate::quiet(&mut c).current_dir(&folder).stdin(Stdio::null());
     let (mut pipe, write) = std::io::pipe().map_err(|e| e.to_string())?;
     c.stdout(write.try_clone().map_err(|e| e.to_string())?).stderr(write);
     let mut child = c.spawn().map_err(|e| e.to_string())?;
@@ -308,8 +321,8 @@ fn run_command_now(folder: String, command: String) -> Result<String, String> {
     let start = Instant::now();
     while child.try_wait().map_err(|e| e.to_string())?.is_none() {
         if start.elapsed() > Duration::from_secs(30) {
-            // End what the command started too, not only cmd itself.
-            let _ = crate::quiet(Command::new("taskkill").args(["/PID", &child.id().to_string(), "/T", "/F"])).output();
+            // End what the command started too, not only the shell itself.
+            end_tree(child.id());
             let _ = child.wait();
             return Err("Stopped after 30 seconds.".into());
         }
@@ -384,7 +397,7 @@ mod tests {
     #[test]
     fn a_command_that_leaves_something_running_still_answers() {
         let t = Instant::now();
-        let out = run_command_now(temp().to_string_lossy().into_owned(), "echo hi& start /b ping -n 9 127.0.0.1".into()).unwrap();
+        let out = run_command_now(temp().to_string_lossy().into_owned(), if cfg!(windows) { "echo hi& start /b ping -n 9 127.0.0.1" } else { "echo hi; sleep 9 &" }.into()).unwrap();
         assert!(out.starts_with("hi") && t.elapsed() < Duration::from_secs(6));
     }
     #[test]
@@ -425,11 +438,11 @@ mod tests {
         for f in ["my hunt/reports/mail.md", "my hunt/poc/run.py"] { std::fs::write(out.join(f), "x").unwrap() }
         let (hunt, run) = (out.join("my hunt").to_string_lossy().to_string(), out.join("my hunt/poc/run.py").to_string_lossy().to_string());
         for seen in [&hunt, &format!("{hunt}\\"), &run] {
-            assert_eq!(ask("reports\\mail.md", &[seen]), [format!("{hunt}\\reports|mail.md")]);
-            assert_eq!(ask("poc\\repro\\", &[seen]), [format!("{hunt}\\poc\\repro|")]);
+            assert_eq!(ask("reports\\mail.md", &[seen]), [own(&format!("{hunt}/reports|mail.md"))]);
+            assert_eq!(ask("poc\\repro\\", &[seen]), [own(&format!("{hunt}/poc/repro|"))]);
         }
         assert_eq!(ask(&format!("{hunt}\\"), &[]), [format!("{hunt}|")]);
-        assert_eq!(ask("docs/", &[]), [format!("{root}\\docs|")]);
+        assert_eq!(ask("docs/", &[]), [own(&format!("{root}/docs|"))]);
         assert!(ask("reports/mail.md", &[]).is_empty());
     }
     #[test]
@@ -470,7 +483,8 @@ mod tests {
     fn commands_report_output_and_errors() {
         let d = temp(); let f = d.to_string_lossy().into_owned();
         std::fs::write(d.join("utf8.txt"), "한글\n").unwrap();
-        assert_eq!(run_command_now(f.clone(), "echo \"a b\"& type utf8.txt".into()).unwrap().replace("\r\n", "\n"), "\"a b\"\n한글\n");
+        let show = if cfg!(windows) { "echo \"a b\"& type utf8.txt" } else { "echo '\"a b\"'; cat utf8.txt" };
+        assert_eq!(run_command_now(f.clone(), show.into()).unwrap().replace("\r\n", "\n"), "\"a b\"\n한글\n");
         // cmd itself writes ?? when Windows' code page has no Korean, as on an English system.
         assert!(["한글", "??"].contains(&run_command_now(f.clone(), "echo 한글".into()).unwrap().trim()));
         assert!(!run_command_now(f, "no-such-program-here".into()).unwrap().is_empty());

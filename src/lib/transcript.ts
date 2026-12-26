@@ -3,7 +3,7 @@
  * The format is undocumented and changes, so: unknown content is shown as it is, never dropped,
  * and `unreadable` tells the window to fall back to the terminal.
  */
-import { places } from './paths.ts'
+import { HAS_PLACE, isFull, places } from './paths.ts'
 import { REPORT, reportLine } from './manager.ts'
 import { blocksOf, mark, saidIn } from './pastes.ts'
 import type { Block, Turn } from './types'
@@ -131,7 +131,7 @@ export class Transcript {
     if (this.places.size > 400) this.places = new Set([...this.places].slice(-300))
   }
   /** Long output is mostly a list or a log, so its start will do. */
-  private look(text: string) { if (/[A-Za-z]:[\\/]|~[\\/]|\/[c-h]\//.test(text = text.slice(0, 20_000))) this.went(...places(text)) }
+  private look(text: string) { if (HAS_PLACE.test(text = text.slice(0, 20_000))) this.went(...places(text)) }
 
   private put(i: number, t: Turn) { this.turns[i] = new LiveTurn(t) }
   private push(role: Turn['role'], blocks: Block[], r: Json, images?: string[]) {
@@ -248,7 +248,7 @@ export class Transcript {
         block = toolBlock(String(b.name), b.input ?? {}, this.folder)
         this.tools.set(b.id, { turn: last.id, at: last.blocks.length, name: b.name })
         if (terminalTools.includes(b.name)) this.question = b.name
-        for (const [k, v] of Object.entries(b.input ?? {})) if (typeof v === 'string') /^(file_path|notebook_path|path|cwd|folder)$/.test(k) ? /^([A-Za-z]:|~)[\\/]/.test(v) && this.went(v) : /^(command|pattern|prompt)$/.test(k) && this.look(v)
+        for (const [k, v] of Object.entries(b.input ?? {})) if (typeof v === 'string') /^(file_path|notebook_path|path|cwd|folder)$/.test(k) ? isFull(v) && this.went(v) : /^(command|pattern|prompt)$/.test(k) && this.look(v)
         if (['Edit', 'Write', 'NotebookEdit'].includes(b.name)) this.files.add(shortPath(String(b.input?.file_path ?? b.input?.notebook_path ?? ''), this.folder))
       } else block = unknown(b)
       this.put(this.turns.length - 1, { ...last, blocks: [...last.blocks, block], end: time(r) ?? last.end })

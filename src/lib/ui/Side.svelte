@@ -1,5 +1,6 @@
 <!-- A strip of icons and the tab that is open beside it. Any dashboard can be dragged from here into the layout. -->
 <script lang="ts">
+  import { keys } from '../system'
   import { MediaQuery } from 'svelte/reactivity'
   import { prefs, savePrefs } from '../settings.svelte'
   import { store } from '../store.svelte'
@@ -40,7 +41,7 @@
         <Icon name={tabIcon[t]} />{#if count[t]}<i class={{ wait: t === 'overview' }}>{count[t]}</i>{/if}
       </button>
     {/each}
-    <button class={{ on: !!prefs.manager && store.current?.id === prefs.manager }} aria-label="Manager" title="Manager (Ctrl M). One conversation for all your sessions." onclick={openManager}><Icon name="manager" /></button>
+    <button class={{ on: !!prefs.manager && store.current?.id === prefs.manager }} aria-label="Manager" title="Manager ({keys('Ctrl M')}). One conversation for all your sessions." onclick={openManager}><Icon name="manager" /></button>
     <span></span>
     <button aria-label="Settings" title="Settings" onclick={() => (store.settings = '')}><Icon name="gear" /></button>
   </nav>

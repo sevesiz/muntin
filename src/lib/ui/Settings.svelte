@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mac, systemName } from '../system'
   import { backdrop } from '../backdrop'
   import { crossfade, fade, pop } from '../motion'
   import { fonts, themes, type ThemeName } from '../themes'
@@ -50,10 +51,10 @@
             </button>
           {/each}
         </div>
-        <div class="row"><label for="set-theme">Light or dark</label><select id="set-theme" value={prefs.theme} onchange={(e) => { const v = e.currentTarget.value as typeof prefs.theme; crossfade(() => (prefs.theme = v)) }}><option value="system">Match Windows</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+        <div class="row"><label for="set-theme">Light or dark</label><select id="set-theme" value={prefs.theme} onchange={(e) => { const v = e.currentTarget.value as typeof prefs.theme; crossfade(() => (prefs.theme = v)) }}><option value="system">Match {systemName}</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
         <div class="row"><label for="set-text">Text size</label><select id="set-text" bind:value={prefs.textSize}>{#each [14, 15, 16, 17, 18, 20] as n}<option value={n}>{n} px</option>{/each}</select></div>
         <div class="row"><label for="set-font">Font<small>For everything except code.</small></label><select id="set-font" bind:value={prefs.font}>{#each Object.entries(fonts) as [k, f]}<option value={k}>{f.name}</option>{/each}</select></div>
-        <div class="row"><label for="set-motion">Motion<small>Windows’ own setting for animations also applies.</small></label><select id="set-motion" bind:value={prefs.motion}><option value="on">On</option><option value="off">Off</option></select></div>
+        <div class="row"><label for="set-motion">Motion<small>{systemName}’s own setting for animations also applies.</small></label><select id="set-motion" bind:value={prefs.motion}><option value="on">On</option><option value="off">Off</option></select></div>
       {:else if page === 'hover'}
         <HoverSettings />
       {:else if page === 'manager'}
@@ -62,7 +63,7 @@
         <div class="row"><label for="set-launch">When Muntin opens</label><select id="set-launch" bind:value={prefs.launch}><option value="choose">Choose sessions</option><option value="last">Open the last layout</option></select></div>
         <div class="row"><label for="set-close">When Muntin closes<small>Claude Code’s sessions can finish what they are doing. Five minutes after the last output they close, and resume when you message them.</small></label><select id="set-close" bind:value={prefs.closing}><option value="finish">Let sessions finish</option><option value="stop">Stop every session</option></select></div>
         {#if store.driver}
-          <label class="row chk"><span><span>Start with Windows<small>Opens Muntin when you sign in.{#if autoError} {autoError}{/if}</small></span></span><input id="set-auto" type="checkbox" checked={auto} onchange={(e) => startUp(e.currentTarget.checked)} /></label>
+          <label class="row chk"><span><span>{mac ? 'Open at login' : 'Start with Windows'}<small>Opens Muntin when you sign in.{#if autoError} {autoError}{/if}</small></span></span><input id="set-auto" type="checkbox" checked={auto} onchange={(e) => startUp(e.currentTarget.checked)} /></label>
         {/if}
         <div class="row"><label for="set-rail">Side bar<small>What is open, and every dashboard.</small></label><select id="set-rail" bind:value={prefs.rail}><option value="left">On the left</option><option value="right">On the right</option><option value="off">Off</option></select></div>
         <div class="row"><label for="set-agents">Agents beside their session<small>In the pane you’re using, when it’s wide enough.</small></label><select id="set-agents" bind:value={prefs.agentSide}><option value="right">On the right</option><option value="left">On the left</option><option value="off">Compact row</option></select></div>
@@ -93,7 +94,7 @@
         {#each noticeKinds as [k, l]}
           <label class="row chk"><span><Icon name={k as NoticeKind} />{l}</span><input id="pop-{k}" type="checkbox" bind:checked={prefs.popups[k as NoticeKind]} /></label>
         {/each}
-        <label class="row chk"><span><span>Flash the taskbar button<small>When one of these pops up while another window is in front.</small></span></span><input id="set-flash" type="checkbox" bind:checked={prefs.flash} /></label>
+        <label class="row chk"><span><span>{mac ? 'Bounce the Dock icon' : 'Flash the taskbar button'}<small>When one of these pops up while another window is in front.</small></span></span><input id="set-flash" type="checkbox" bind:checked={prefs.flash} /></label>
       {/if}
     </div>
   </div>

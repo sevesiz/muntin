@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys, mod } from '../system'
   import type { Attachment } from 'svelte/attachments'
   import { codexChoices, codexCommands, prefs, sessionChoices, slashCommands, type SlashAction } from '../settings.svelte'
   import { pop } from '../motion'
@@ -41,6 +42,10 @@
   const modeName = $derived((s?.agent ? codexChoices : sessionChoices).mode.find(([v]) => v && v === mode)?.[1] ?? (mode ? mode[0]!.toUpperCase() + mode.slice(1) : 'Default'))
 
   const focus = (el: HTMLTextAreaElement) => { if (autofocus) el.focus({ preventScroll: true }) }
+  /** The box is as tall as its text. Safari before 26.2 can't do that by itself. */
+  const grow = CSS.supports('field-sizing', 'content') ? undefined : (el: HTMLTextAreaElement) => {
+    $effect(() => { void text; el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px` })
+  }
   const picture = (f: File) => /^image\/(png|jpeg|gif|webp)$/.test(f.type)
   /** Pictures show above the message. Of other files a copy is kept, and its path goes in the text. */
   async function take(list: File[]) {
@@ -135,8 +140,8 @@
       if (e.key === 'Escape') { e.stopPropagation(); hidden = true; return }
     }
     const box = e.currentTarget as HTMLTextAreaElement
-    if (e.key === 'Tab' && e.shiftKey && !e.ctrlKey) { e.preventDefault(); store.nextMode(session); return }
-    if (e.key === 'b' && e.ctrlKey && s?.canBack) { e.preventDefault(); store.driver?.background(session); return }
+    if (e.key === 'Tab' && e.shiftKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); store.nextMode(session); return }
+    if (e.key === 'b' && mod(e) && s?.canBack) { e.preventDefault(); store.driver?.background(session); return }
     if (e.key === 'Escape' && !store.peek && !store.panel && !store.over && !store.verify && !store.log) {
       if (s?.status === 'running' && store.driver) { e.preventDefault(); store.driver.stop(session); return }
       if (!text && !held && store.driver && s?.turns.length) { if (Date.now() - escaped < 700) { escaped = 0; store.ownMenu(session, '/rewind') } else escaped = Date.now(); e.preventDefault(); return }
@@ -144,10 +149,10 @@
     if (e.key === 'ArrowUp' && s?.waiting && !box.selectionStart && !box.selectionEnd && !e.shiftKey) { e.preventDefault(); store.takeBack(session); return }
     const whole = e.key === 'Backspace' && box.selectionStart === box.selectionEnd && pastes.find((p) => p.from + p.token.length === box.selectionStart)
     if (whole) { e.preventDefault(); replace(whole.from, whole.from + whole.token.length, ''); return }
-    const plain = !e.shiftKey && !e.ctrlKey && !e.altKey
+    const plain = !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
     if (plain && e.key === 'ArrowUp' && (back >= 0 || !box.selectionStart) && recall(1)) { e.preventDefault(); return }
     if (plain && e.key === 'ArrowDown' && back >= 0 && box.selectionStart === text.length && recall(-1)) { e.preventDefault(); return }
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e.ctrlKey) }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(mod(e)) }
   }
 </script>
 
@@ -165,10 +170,10 @@
   {/if}
   <div class="row">
     <textarea id="in-{session}" rows="1" aria-label="Message" placeholder={held || (s?.status === 'running' ? `Add a message while ${nameOf(s)} works` : 'Message, or / for commands')} value={text}
-      oninput={(e) => { store.drafts[session] = e.currentTarget.value; pick = 0; hidden = false; caret = e.currentTarget.selectionStart }} onselect={(e) => (caret = e.currentTarget.selectionStart)} onkeydown={key} onpaste={paste} {@attach focus}></textarea>
+      oninput={(e) => { store.drafts[session] = e.currentTarget.value; pick = 0; hidden = false; caret = e.currentTarget.selectionStart }} onselect={(e) => (caret = e.currentTarget.selectionStart)} onkeydown={key} onpaste={paste} {@attach focus} {@attach grow}></textarea>
     {#if mode}<button class="mode" title="Permission mode. Shift+Tab changes it." onclick={() => store.nextMode(session)}>{modeName}</button>{/if}
-    {#if s?.canBack && !text}<button class="btn" title="Let the command run on while Claude continues (Ctrl+B)" onclick={() => store.driver?.background(session)}>Background</button>{/if}
-    {#if store.driver && s?.status === 'running' && !text}<button class="btn" onclick={() => store.driver?.stop(session)}>Stop</button>{:else}<button class="btn go" disabled={!ready} title={s?.status === 'running' ? s.agent ? 'Codex gets it when the reply is finished. Ctrl+Enter adds it to the work now.' : 'Claude gets it after the current step. Ctrl+Enter doesn’t wait.' : undefined} onclick={() => send()}>Send</button>{/if}
+    {#if s?.canBack && !text}<button class="btn" title="Let the command run on while Claude continues ({keys('Ctrl B')})" onclick={() => store.driver?.background(session)}>Background</button>{/if}
+    {#if store.driver && s?.status === 'running' && !text}<button class="btn" onclick={() => store.driver?.stop(session)}>Stop</button>{:else}<button class="btn go" disabled={!ready} title={s?.status === 'running' ? s.agent ? `Codex gets it when the reply is finished. ${keys('Ctrl Enter')} adds it to the work now.` : `Claude gets it after the current step. ${keys('Ctrl Enter')} doesn’t wait.` : undefined} onclick={() => send()}>Send</button>{/if}
   </div>
 </div>
 

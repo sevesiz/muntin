@@ -8,6 +8,7 @@ import { limitName } from './limits'
 import { forgetLimits, reading } from './limits.svelte'
 import { plain, saidIn } from './pastes'
 import { codexChoices, prefs, savePrefs } from './settings.svelte'
+import { mac } from './system'
 import { store } from './store.svelte'
 import type { LiveTurn } from './transcript'
 import { base, type Ask, type Block, type Driver, type Session, type VerifyDraft } from './types'
@@ -216,7 +217,7 @@ function choices(s: Session): Json {
 /** On Windows, Codex keeps commands inside the folder with a sandbox that has to be set up once. */
 let checked = false
 async function checkSandbox(s: Session) {
-  if (checked || s.mode === 'full-access') return
+  if (mac || checked || s.mode === 'full-access') return
   checked = true
   const r = await ask('windowsSandbox/readiness', {}).catch(() => null)
   if (r && r.status !== 'ready') store.notify('note', 'Codex’s Windows sandbox isn’t set up, so its commands and edits can be slow to start. To set it up, run “codex” in a terminal once and follow its steps.', s.id)
