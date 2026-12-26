@@ -1,5 +1,6 @@
 <!-- Tabs, each with its own layout. At rest they are a row of short bars. The list comes down when the pointer rests there. -->
 <script lang="ts">
+  import { keys } from '../system'
   import { flip } from 'svelte/animate'
   import { slotsOf } from '../layout'
   import { glide, pop } from '../motion'
@@ -68,11 +69,11 @@
       {:else}
         <button class="name" aria-current={t.id === store.tab} title="Double-click or right-click to name this tab" onclick={() => store.goTab(t.id)} ondblclick={() => (editing = t.id)} onauxclick={(e) => { if (e.button === 1) store.closeTab(t.id) }}>
           {#if wait}<i class="dot wait" role="img" aria-label="Needs you"></i>{:else if list.some((s) => s.status === 'running')}<Panes />{:else if fresh}<i class="dot" role="img" aria-label="Something new"></i>{/if}<span>{store.tabTitle(t)}</span></button>
-        {#if store.tabs.length > 1}<button class="shut" aria-label="Close tab {store.tabTitle(t)}" title="Close tab. Its sessions keep running, and Ctrl Shift T brings it back." onclick={() => store.closeTab(t.id)}><Icon name="close" /></button>{/if}
+        {#if store.tabs.length > 1}<button class="shut" aria-label="Close tab {store.tabTitle(t)}" title="Close tab. Its sessions keep running, and {keys('Ctrl Shift T')} brings it back." onclick={() => store.closeTab(t.id)}><Icon name="close" /></button>{/if}
       {/if}
     </div>
   {/each}
-  <button class={['icon', { over: over === '+' }]} aria-label="New tab" title="New tab (Ctrl T). Drop a pane here to give it a tab of its own." onclick={() => store.addTab()}
+  <button class={['icon', { over: over === '+' }]} aria-label="New tab" title="New tab ({keys('Ctrl T')}). Drop a pane here to give it a tab of its own." onclick={() => store.addTab()}
     ondragover={(e) => { if (carries(e)) { e.preventDefault(); over = '+' } }} ondragleave={() => (over = '')} ondrop={(e) => drop(e, null)}><Icon name="plus" /></button>
 </nav>
 {#if menu && picked}{const t = $derived(picked)}{#key menu}<Menu label="Tab" at={menu} onclose={() => (menu = undefined)} items={[

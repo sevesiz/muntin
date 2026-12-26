@@ -55,17 +55,32 @@ fn host_exe(dir: &Path) -> Result<PathBuf, String> {
     let exe = home.join(if cfg!(windows) { "muntin-host.exe" } else { "muntin-host" });
     if !exe.is_file() {
         let new = home.join(format!("{}.tmp", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&home).and_then(|_| std::fs::copy(&own, &new)).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&home).and_then(|_| copy(&own, &new)).map_err(|e| e.to_string())?;
         // Another window may have been faster.
         if std::fs::rename(&new, &exe).is_err() { let _ = std::fs::remove_file(&new); if !exe.is_file() { return Err("Muntin couldn’t prepare the program that runs sessions.".into()) } }
     }
     Ok(exe)
 }
 
+#[cfg(windows)]
+fn copy(from: &Path, to: &Path) -> std::io::Result<()> { std::fs::copy(from, to).map(drop) }
+/// Only the contents: the mark of a download would come along, and macOS could refuse to run the copy.
+#[cfg(not(windows))]
+fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(to, std::fs::read(from)?)?;
+    std::fs::set_permissions(to, std::fs::Permissions::from_mode(0o755))
+}
+
 /// Removes copies that older versions left. One in use can't be deleted, and stays until later.
 pub fn tidy(dir: &Path) {
     let Ok(mine) = host_exe(dir) else { return };
-    for d in std::fs::read_dir(dir.join("host")).into_iter().flatten().flatten().map(|d| d.path()).filter(|d| Some(d.as_path()) != mine.parent()) {
+    // Only Windows refuses to delete a program that runs, and its sessions still need it for their hooks.
+    let used: Vec<PathBuf> = if cfg!(windows) { vec![] } else {
+        std::fs::read_dir(dir.join("run")).into_iter().flatten().flatten().filter_map(|f| serde_json::from_slice::<Value>(&std::fs::read(f.path()).ok()?).ok())
+            .filter(|a| a["pid"].as_u64().is_some_and(|p| alive(p as u32, "muntin-host"))).filter_map(|a| Some(Path::new(a["exe"].as_str()?).parent()?.to_owned())).collect()
+    };
+    for d in std::fs::read_dir(dir.join("host")).into_iter().flatten().flatten().map(|d| d.path()).filter(|d| Some(d.as_path()) != mine.parent() && !used.contains(d)) {
         for f in std::fs::read_dir(&d).into_iter().flatten().flatten() { let _ = std::fs::remove_file(f.path()); }
         let _ = std::fs::remove_dir(&d);
     }
@@ -159,8 +174,10 @@ fn spawn(app: &AppHandle) -> Result<Arc<Link>, String> {
         crate::quiet(&mut cmd);
         #[cfg(windows)]
         if apart { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000 | 0x0100_0000); }
-        let _ = apart;
-        cmd.spawn()
+        // A group of its own, so that Ctrl C in the terminal that opened Muntin doesn't reach the sessions.
+        #[cfg(unix)]
+        if apart { use std::os::unix::process::CommandExt; cmd.process_group(0); }
+        cmd.spawn().map(|mut c| { if cfg!(unix) { std::thread::spawn(move || c.wait()); } })
     };
     // Some programs end everything that they started. Where leaving that group isn't allowed, sessions end with the window as before.
     start(true).or_else(|_| start(false)).map_err(|e| format!("Muntin couldn’t start the program that runs sessions. {e}"))?;

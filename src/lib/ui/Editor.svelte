@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from '../system'
   import { buffer, call } from '../files.svelte'
   import { pop } from '../motion'
   import Icon from './Icon.svelte'
@@ -44,7 +45,7 @@
   {:else}
     <button class="path" title="Open another file" onclick={() => store.pickFile(cell, true)}>{cell.path}</button>
     {#if paged}<button class="btn" onclick={() => store.setRead(cell, !cell.read)}>{cell.read ? 'Edit' : 'Read'}</button>{/if}
-    {#if b?.dirty}<button class="btn go" onclick={() => b.save()}>Save <kbd>Ctrl S</kbd></button>{/if}
+    {#if b?.dirty}<button class="btn go" onclick={() => b.save()}>Save <kbd>{keys('Ctrl S')}</kbd></button>{/if}
   {/if}
 </div>
 {#if choosing}

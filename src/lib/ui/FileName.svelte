@@ -3,13 +3,15 @@
   import { from } from '../paths'
   import { links, type Found } from '../links.svelte'
   import { store } from '../store.svelte'
+  import { mac } from '../system'
   let { name, line, text, folder, near = '', seen = [], code = false }: { name: string; line?: number; text: string; folder: string; near?: string; seen?: string[]; code?: boolean } = $props()
   /** In a page, a name is first looked up from the folder the page is in. */
   const beside = $derived(near ? from(near, name) : name)
   const found = $derived(links.get(folder, beside).length ? links.get(folder, beside) : links.get(folder, name))
   $effect(() => { links.want(folder, beside, seen); links.want(folder, name, seen) })
   let list = $state<HTMLElement>()
-  const full = (f: Found) => (!f.path ? f.folder.replaceAll('/', '\\') : f.folder === folder ? f.path : `${f.folder}/${f.path}`.replaceAll('/', '\\'))
+  const own = (path: string) => (mac ? path : path.replaceAll('/', '\\'))
+  const full = (f: Found) => (!f.path ? own(f.folder) : f.folder === folder ? f.path : own(`${f.folder}/${f.path}`))
   function open(e: MouseEvent | KeyboardEvent) {
     if (found.length === 1) return store.openFound(found[0]!, line)
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()

@@ -2,6 +2,7 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
+import { control, mac } from './system'
 
 type Entry = { term: Terminal; fit: FitAddon; host: HTMLElement; resize: (cols: number, rows: number) => void; quiet: number }
 const all = new Map<string, Entry>()
@@ -9,9 +10,9 @@ const all = new Map<string, Entry>()
 export function createTerminal(tab: string, build: number, input: (data: string) => void, resize: Entry['resize']) {
   const term = new Terminal({
     cols: 120, rows: 36, scrollback: 5000, fontSize: 13.5, lineHeight: 1.25, cursorBlink: true,
-    fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, 'Malgun Gothic', monospace",
+    fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, Menlo, 'Malgun Gothic', 'Apple SD Gothic Neo', monospace",
     theme: { background: '#101112', foreground: '#dcdcda', cursor: '#dcdcda', selectionBackground: '#3a4a7a' },
-    windowsPty: { backend: 'conpty', buildNumber: build || 22621 },
+    ...(!mac && { windowsPty: { backend: 'conpty' as const, buildNumber: build || 22621 } }),
   })
   const fit = new FitAddon()
   term.loadAddon(fit)
@@ -20,10 +21,11 @@ export function createTerminal(tab: string, build: number, input: (data: string)
   term.attachCustomKeyEventHandler((e) => {
     // A key meant for what was here a moment ago must not answer a question that has just appeared.
     if (Date.now() < entry.quiet || (e.key === 'Enter' && e.repeat)) { e.preventDefault(); return false }
-    if (e.type !== 'keydown' || !e.ctrlKey || e.altKey) return true
-    if (e.key.toLowerCase() === 'c' && !e.shiftKey && term.hasSelection()) { navigator.clipboard.writeText(term.getSelection()); term.clearSelection(); return false }
+    if (e.type !== 'keydown' || !control(e) || e.altKey) return true
+    // On a Mac, the menu copies.
+    if (!mac && e.key.toLowerCase() === 'c' && !e.shiftKey && term.hasSelection()) { navigator.clipboard.writeText(term.getSelection()); term.clearSelection(); return false }
     if (e.shiftKey && e.key.toLowerCase() === 't') return false
-    return !['`', '\\', ',', 'k', 'v', 'e', 'd', 'tab'].includes(e.key.toLowerCase())
+    return !['`', '\\', ',', 'k', 'v', 'e', 'd', 'tab', ...(mac ? ['t', 'j', 'm'] : [])].includes(e.key.toLowerCase())
   })
   const host = document.createElement('div')
   host.style.cssText = 'width:100%;height:100%'

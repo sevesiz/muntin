@@ -10,7 +10,7 @@
 <div class="in" role="status">
   {#if l?.starting}<span>Asking Codex for the sign-in page</span><button class="btn" onclick={() => codexAccount.cancel()}>Cancel</button>
   {:else if l?.url}
-    {#if l.code}<span>Enter this code on the page that opened, in any browser: <b class="code">{l.code}</b><small>{l.instead ? 'The usual way needs a port that Windows keeps for something else. ' : ''}Only enter it on <span class="url">{l.url}</span>, and don’t give it to anyone.</small></span>
+    {#if l.code}<span>Enter this code on the page that opened, in any browser: <b class="code">{l.code}</b><small>{l.instead ? 'The usual way needs a port that this computer keeps for something else. ' : ''}Only enter it on <span class="url">{l.url}</span>, and don’t give it to anyone.</small></span>
     {:else}<span>Finish signing in in your browser. This goes away when you’re done.</span>{/if}
     <span class="acts">{#if l.code}<button class="btn" onclick={() => copy(l.code)}>{copied ? 'Copied' : 'Copy code'}</button>{:else}<button class="btn" onclick={() => codexAccount.signIn(true)}>Use a code instead</button>{/if}
       <button class="btn" onclick={() => codexAccount.open()}>Open the page again</button><button class="btn" onclick={() => codexAccount.cancel()}>Cancel</button></span>

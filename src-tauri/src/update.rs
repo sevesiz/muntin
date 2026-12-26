@@ -11,7 +11,7 @@ pub struct Ready(Mutex<Option<(Update, Vec<u8>)>>);
 pub struct Copy { version: String, installed: bool }
 
 /// Only a copy that the setup file put here can be replaced by it.
-fn installed() -> bool { std::env::current_exe().is_ok_and(|e| e.with_file_name("uninstall.exe").is_file()) }
+fn installed() -> bool { cfg!(windows) && std::env::current_exe().is_ok_and(|e| e.with_file_name("uninstall.exe").is_file()) }
 
 #[tauri::command(async)]
 pub fn this_copy(app: AppHandle) -> Copy { Copy { version: app.package_info().version.to_string(), installed: installed() } }

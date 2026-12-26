@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys, mac } from './lib/system'
   import { store } from './lib/store.svelte'
   import { prefs } from './lib/settings.svelte'
   import { side } from './lib/motion'
@@ -37,16 +38,16 @@
 </script>
 
 <svelte:window onpointermovecapture={(e) => (pointer = { x: e.clientX, y: e.clientY })} />
-<header data-tauri-drag-region>
+<header class={{ mac }} data-tauri-drag-region>
   <div class="end" data-tauri-drag-region><Mark size={20} busy={store.sessions.some((s) => s.status === 'running')} wait={store.sessions.some((s) => s.status === 'waiting')} />
   {#if only}<button class="where" title="Change the session" onclick={() => (store.switcher = 'replace')} oncontextmenu={(e) => { if (!only.parent) store.openPanel(e, only.id) }}><b>{only.title}</b><span>{only.folder}</span></button><Badges session={only.id} />
   {:else}<b class="brand" data-tauri-drag-region>Muntin</b>{/if}</div>
-  <div class="mid" data-tauri-drag-region><button class="count" title="All sessions" onclick={() => (store.switcher = 'replace')}><span>This tab <b class={{ on: here }}>{here} working</b></span><span>All tabs <b class={{ on: everywhere }}>{everywhere} working</b></span><kbd>Ctrl K</kbd></button></div>
+  <div class="mid" data-tauri-drag-region><button class="count" title="All sessions" onclick={() => (store.switcher = 'replace')}><span>This tab <b class={{ on: here }}>{here} working</b></span><span>All tabs <b class={{ on: everywhere }}>{everywhere} working</b></span><kbd>{keys('Ctrl K')}</kbd></button></div>
   <div class="end right" data-tauri-drag-region>
-  {#if store.needy.length}<button class="count needs" title="Go to the one that has waited longest" onclick={() => store.nextNeedy()}><b>{store.needy.length === 1 ? '1 needs you' : `${store.needy.length} need you`}</b><kbd>Ctrl J</kbd></button>{/if}
+  {#if store.needy.length}<button class="count needs" title="Go to the one that has waited longest" onclick={() => store.nextNeedy()}><b>{store.needy.length === 1 ? '1 needs you' : `${store.needy.length} need you`}</b><kbd>{keys('Ctrl J')}</kbd></button>{/if}
   <Update />
   {#if tight}<button class={['use', { high: tight.used >= 80 }]} title={told(tight, time.now) || 'Usage limits'} onclick={() => store.openMonitor('usage')}>{tight.agent === 'codex' ? 'Codex ' : ''}{(tight.agent === 'codex' ? tight.name.replace(/^W/, 'w') : tight.name).replace(' limit', '')} {Math.round(tight.used)}%</button>{/if}
-  <button class="icon" aria-label="Terminal" title="Terminal (Ctrl `)" aria-pressed={!!store.raw[current?.id ?? '']} disabled={!current || !!current.agent} onclick={() => store.toggleTerminal()}><Icon name="terminal" /></button>
+  <button class="icon" aria-label="Terminal" title="Terminal ({keys('Ctrl `')})" aria-pressed={!!store.raw[current?.id ?? '']} disabled={!current || !!current.agent} onclick={() => store.toggleTerminal()}><Icon name="terminal" /></button>
   {#if current}<SessionMenu s={current} />{/if}
   {#if !rail}<button class="icon" aria-label="All sessions" title="All sessions" onclick={() => store.openMonitor('overview')}><Icon name="overview" /></button>{/if}
   <LayoutPicker />
@@ -54,7 +55,7 @@
     <button class="icon bell" aria-label="Activity log, {store.unread} unread" title="Activity log" aria-expanded={store.log} onclick={() => (store.log = !store.log)}>{#key store.unread}<span class={{ ring: store.unread }}><Icon name="bell" /></span>{#if store.unread}<i>{store.unread}</i>{/if}{/key}</button>
     <button class="icon" aria-label="Settings" title="Settings" onclick={() => (store.settings = '')}><Icon name="gear" /></button>
   {/if}
-  <WindowButtons />
+  {#if !mac}<WindowButtons />{/if}
   </div>
 </header>
 <Setup />
@@ -78,6 +79,8 @@
   /* Equal ends keep the counts in the middle of the window. They also leave empty space for moving it. */
   header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); align-items: center; gap: 10px; height: 42px; flex: none; }
   .end { display: flex; align-items: center; gap: 2px; height: 100%; padding-left: 14px; } .right { justify-content: flex-end; padding: 0; }
+  /* macOS draws its own three buttons there. */
+  .mac .end:first-child { padding-left: 84px; } .mac .right { padding-right: 8px; }
   .mid { display: flex; align-items: center; gap: 4px; height: 100%; }
   .where { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; padding: 0 10px; height: 30px; border-radius: 6px; text-align: left; font-size: 14px; overflow: hidden; }
   .end:first-child { gap: 6px; min-width: 0; } .end > :global(svg) { flex: none; } .brand { font-size: 14px; font-weight: 650; padding: 0 10px; }

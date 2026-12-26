@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { control, mod } from './lib/system'
   import Flash from './lib/ui/Flash.svelte'
   import { tick } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
@@ -33,7 +34,7 @@
   const stay = (e: DragEvent) => { if (!e.defaultPrevented && e.dataTransfer?.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'none' } }
   function key(e: KeyboardEvent) {
     // Reloading or printing the page makes no sense in an app.
-    if (live && (e.key === 'F5' || (e.ctrlKey && !e.altKey && ['r', 'p', 'u', 'g'].includes(e.key.toLowerCase())))) e.preventDefault()
+    if (live && (e.key === 'F5' || (mod(e) && !e.altKey && ['r', 'p', 'u', 'g'].includes(e.key.toLowerCase())))) e.preventDefault()
     if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented) {
       // One layer at a time, topmost first.
       if (store.panel) store.panel = null
@@ -46,7 +47,7 @@
       else if (store.log) store.log = false
       else store.start = null
     }
-    if (!e.ctrlKey || e.altKey) return
+    if (!control(e) || e.altKey) return
     // The same with Caps Lock, and while typing Korean.
     const k = /^Key[A-Z]$/.test(e.code) && !/^[a-z]$/i.test(e.key) ? e.code[3]!.toLowerCase() : e.key.toLowerCase()
     const inTerminal = (e.target as Element).closest?.('.xterm')
@@ -59,7 +60,7 @@
     else if (k === 'k') { e.preventDefault(); store.switcher = 'replace' }
     else if (e.key === '\\') { e.preventDefault(); store.switcher = 'split' }
     else if (e.key === ',') { e.preventDefault(); store.settings = '' }
-    else if (e.key === '`') { e.preventDefault(); store.toggleTerminal() }
+    else if (e.code === 'Backquote' || e.key === '`') { e.preventDefault(); store.toggleTerminal() }
     else if (k === 'e' && !e.shiftKey && store.current) { e.preventDefault(); store.openFile(store.current.folder) }
     else if (k === 'd' && e.shiftKey && store.current) { e.preventDefault(); store.openChanges(store.current.folder) }
   }

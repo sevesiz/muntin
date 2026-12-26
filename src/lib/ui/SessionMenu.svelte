@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from '../system'
   import { fill, plain } from '../pastes'
   import { copy } from '../copy'
   import { store } from '../store.svelte'
@@ -13,9 +14,9 @@
     ...(s.agent ? [] : [{ label: isManager(s.id) ? 'No longer the manager' : 'Make this the manager', run: () => setManager(isManager(s.id) ? '' : s.id) }]),
     { label: 'Ask several models', run: () => { store.compare = { folder: s.folder, text: plain(fill(store.drafts[s.id] ?? '', store.pasted[s.id])) } } },
     null,
-    { label: 'Edit a file', keys: 'Ctrl E', run: () => store.openFile(s.folder) },
-    { label: 'Git changes', keys: 'Ctrl Shift D', run: () => store.openChanges(s.folder) },
-    ...(s.agent ? [] : [{ label: store.raw[s.id] ? 'Conversation' : 'Terminal', keys: 'Ctrl `', run: () => store.toggleTerminal(s.id) }]),
+    { label: 'Edit a file', keys: keys('Ctrl E'), run: () => store.openFile(s.folder) },
+    { label: 'Git changes', keys: keys('Ctrl Shift D'), run: () => store.openChanges(s.folder) },
+    ...(s.agent ? [] : [{ label: store.raw[s.id] ? 'Conversation' : 'Terminal', keys: keys('Ctrl `'), run: () => store.toggleTerminal(s.id) }]),
     null,
     { label: prefs.pinned.includes(s.id) ? 'Unpin from the top of the list' : 'Pin to the top of the list', run: () => store.togglePin(s.id) },
     { label: s.more ? 'Copy loaded messages' : 'Copy conversation', run: () => void copyAll() },

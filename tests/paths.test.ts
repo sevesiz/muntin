@@ -29,11 +29,18 @@ test('a name in a page is found from the folder of that page', () => {
 })
 test('a folder is named by a full path or a slash at the end', () => {
   for (const t of ['C:\\dev\\my hunt\\', 'C:\\dev\\hunt', 'activemq-poc\\repro\\', 'src/', '~/notes']) assert.deepEqual(named(t), { name: t })
-  for (const t of ['C:\\', '/', 'and/or', '//host/x/', '\\\\host\\x\\', '/usr/bin/', 'https://a.b/']) assert.equal(named(t), undefined, t)
+  for (const t of ['C:\\', '/', 'and/or', '//host/x/', '\\\\host\\x\\', '/no/bin/', 'https://a.b/']) assert.equal(named(t), undefined, t)
 })
 test('finds full paths in commands, output and messages', () => {
   assert.deepEqual(places('cd "C:\\Users\\me\\깃허브 OSS\\hunt" && python poc/run.py > /c/temp/out.txt'), ['C:\\Users\\me\\깃허브 OSS\\hunt', 'C:/temp/out.txt'])
   assert.deepEqual(places('C:\\a b\\x.md\nC:\\c\\y.ts:12: let z'), ['C:\\a b\\x.md', 'C:\\c\\y.ts'])
   assert.deepEqual(places('파일은 `C:\\a\\깃허브 OSS\\hunt\\`에 있습니다.'), ['C:\\a\\깃허브 OSS\\hunt\\'])
+  assert.deepEqual(places('cd /Users/me/dev/app && cat "/Users/me/My notes/a.md" /clear/x https://a.b/home/x'), ['/Users/me/dev/app', '/Users/me/My notes/a.md'])
   assert.deepEqual(places('{"path":"C:\\\\dev\\\\x"} https://a.b/c/d'), ['C:\\dev\\x'])
+})
+test('a full path on a Mac', () => {
+  assert.deepEqual(found('Saved /Users/me/dev/app/README.md:3, not /clear or /no/such.md.'), ['/Users/me/dev/app/README.md@3'])
+  for (const t of ['/Users/me/dev', '/tmp/my notes/']) assert.deepEqual(named(t), { name: t })
+  assert.equal(from('docs', '/Users/me/y.md'), '/Users/me/y.md')
+  assert.equal(from('/Users/me/docs', '../y.md'), '/Users/me/y.md')
 })

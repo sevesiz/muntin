@@ -13,6 +13,7 @@ import { limitName } from './limits'
 import { loadLimits, reading } from './limits.svelte'
 import { grid, SLOTS, validTree } from './layout'
 import { about, store, type WorkTab } from './store.svelte'
+import { mac } from './system'
 import { asking, busyNow, glance, menuLines, typed, createTerminal, dropTerminal } from './terminals'
 import { runTool } from './tools'
 import { pointed, readMenu, standsFor, type Screen } from './menus'
@@ -943,10 +944,11 @@ export async function connect() {
   await connectSettings()
   setInterval(watch, 400)
   setInterval(() => void restIdle().catch(console.error), 60_000)
-  const dark = matchMedia('(prefers-color-scheme: dark)')
-  const paint = () => void paintIcon(dark.matches).catch(console.error)
-  dark.addEventListener('change', paint)
-  paint()
+  if (!mac) {
+    const dark = matchMedia('(prefers-color-scheme: dark)'), paint = () => void paintIcon(dark.matches).catch(console.error)
+    dark.addEventListener('change', paint)
+    paint()
+  }
   await Promise.all([
     listen<{ tab: string; event: Hook; request?: string; old?: boolean }>('hook', ({ payload: p }) => onHook(p.tab, p.event, p.request ?? undefined, p.old)),
     listen<{ tab: string; call: { name?: string; arguments?: Record<string, unknown> }; request: string }>('call', ({ payload: p }) => {

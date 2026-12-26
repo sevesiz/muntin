@@ -1,10 +1,12 @@
-//! Muntin's folder in Documents: its settings, and the folders of new sessions that have no other place.
+//! Muntin's folder, in Documents on Windows and in the home folder on a Mac: its settings, and the folders of new sessions that have no other place.
 
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
 fn home(app: &AppHandle) -> Result<PathBuf, String> {
     if let Some(d) = std::env::var_os("MUNTIN_HOME") { return Ok(d.into()) }
+    // macOS asks the user before an app may look into Documents.
+    if cfg!(target_os = "macos") { return app.path().home_dir().map(|d| d.join("Muntin")).map_err(|e| e.to_string()) }
     app.path().document_dir().map(|d| d.join("Muntin")).map_err(|e| e.to_string())
 }
 
@@ -53,29 +55,6 @@ fn make(home: &Path, name: &str) -> Result<PathBuf, String> {
         }
     }
     Err("Choose another name.".into())
-}
-
-const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-fn command() -> Option<String> { Some(format!("\"{}\"", std::env::current_exe().ok()?.display())) }
-
-/// Whether Windows starts this copy of Muntin at sign-in.
-#[tauri::command(async)]
-pub fn starts_with_windows() -> bool {
-    #[cfg(windows)]
-    return windows_registry::CURRENT_USER.open(RUN).and_then(|k| k.get_string("Muntin")).ok().is_some_and(|v| Some(v) == command());
-    #[cfg(not(windows))]
-    false
-}
-#[tauri::command(async)]
-pub fn start_with_windows(on: bool) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        let key = windows_registry::CURRENT_USER.create(RUN).map_err(|e| e.to_string())?;
-        if on { return key.set_string("Muntin", command().ok_or("Muntin’s own path isn’t known.")?).map_err(|e| e.to_string()) }
-        if key.get_type("Muntin").is_ok() { key.remove_value("Muntin").map_err(|e| e.to_string())? }
-    }
-    let _ = on;
-    Ok(())
 }
 
 #[cfg(test)]
