@@ -4,7 +4,7 @@ import { call } from './files.svelte'
 import { findMoved, isFolder, moveFolder } from './folders.svelte'
 import { isReport } from './exchange'
 import { compose, newsLabel, newsRule, notSaid, report, tail, userSaid, worth, type News, type NewsLevel, type Work } from './manager'
-import { prefs, savePrefs } from './settings.svelte'
+import { prefs, savePrefs, sessionChoices } from './settings.svelte'
 import { store } from './store.svelte'
 import { source, type Options, type Session } from './types'
 
@@ -18,6 +18,9 @@ export type Hands = {
   /** Types a report. False when the session can't take one now. */
   tell(s: Session, text: string): boolean
   folder(): Promise<string>
+  rename(s: Session, name: string): void
+  /** False when something still goes on in it, or would be lost. */
+  sleep(s: Session): Promise<boolean>
 }
 let hands: Hands | undefined
 
@@ -75,13 +78,13 @@ function newsList(m: Session): string {
 }
 
 const state = (s: Session) => (s.run === 'elsewhere' ? 'open in another terminal, so it can’t be messaged' : s.status === 'waiting' ? 'waits for the user' : store.busy(s) ? 'working' : s.awake ? 'idle' : 'asleep')
-const line = (s: Session) => `- ${s.title} | id ${s.id} | ${s.folder}${s.gone ? ' (this folder no longer exists)' : ''} | ${state(s)} | last used ${s.when}${s.context ? ` | context ${s.context}% full` : ''}${s.agent ? ' | runs on Codex' : ''}`
+const line = (s: Session) => `- ${s.title} | id ${s.id} | ${s.folder}${s.gone ? ' (this folder no longer exists)' : ''} | ${state(s)} | last used ${s.when}${s.model ? ` | model ${s.model}` : ''}${s.context ? ` | context ${s.context}% full` : ''}${s.agent ? ' | runs on Codex' : ''}`
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 /** How much the manager may set off before the user says something again. */
 const MOST = 12
 let since = { turn: '', n: 0 }
 
-export const managerTools = ['find_sessions', 'read_session', 'show_session', 'find_folder', 'set_news', 'send_message', 'start_session', 'stop_session', 'move_folder']
+export const managerTools = ['find_sessions', 'read_session', 'show_session', 'find_folder', 'set_news', 'organize', 'send_message', 'start_session', 'stop_session', 'move_folder']
 export async function runManagerTool(m: Session, name: string, args: Record<string, unknown>): Promise<string> {
   if (!isManager(m.id) || !hands) throw 'This session is no longer the manager.'
   const target = () => {
@@ -101,6 +104,13 @@ export async function runManagerTool(m: Session, name: string, args: Record<stri
     if (since.n >= MOST) throw 'You have sent a lot since the user last wrote. Tell the user where things stand and wait.'
     since.n++
     return { text: compose(words, str(args.note, most)), words: words.join(' ').replaceAll(/\s+/g, ' ').slice(0, 200) }
+  }
+  /** Nothing that another session says in a report may change what the user set up. */
+  const userAsked = async () => {
+    await hands!.load(m)
+    const last = m.turns.findLast((t) => t.role === 'user' || isReport(t))
+    // The report may not be on disk yet, so when it was sent counts too.
+    if ((!last || isReport(last) || (last.at ?? 0) < reported) && !m.queued?.length) throw 'Only the user can ask for this. Change it when they do.'
   }
   switch (name) {
     case 'find_sessions': {
@@ -125,11 +135,7 @@ export async function runManagerTool(m: Session, name: string, args: Record<stri
       return found.length ? `${s.folder} no longer exists. It may be:\n${found.map((f) => `- ${f.folder} (${f.found ? `holds ${f.found} of the files its sessions changed` : 'has the same name'})`).join('\n')}` : `${s.folder} no longer exists, and nothing nearby looks like it. Ask the user where it is.`
     }
     case 'set_news': {
-      // Nothing that another session says may silence it.
-      await hands.load(m)
-      const last = m.turns.findLast((t) => t.role === 'user' || isReport(t))
-      // The report may not be on disk yet, so when it was sent counts too.
-      if ((!last || isReport(last) || (last.at ?? 0) < reported) && !m.queued?.length) throw 'Only the user can ask for this. Change it when they do.'
+      await userAsked()
       const levels: Record<string, NewsLevel | ''> = { every: 'all', important: 'important', none: 'off', inherit: '' }, todo: (() => void)[] = []
       for (const c of (Array.isArray(args.changes) ? args.changes : []).slice(0, 80) as Record<string, unknown>[]) {
         const id = str(c?.id, 1000), news = str(c?.news, 20), level = levels[news]
@@ -152,6 +158,15 @@ export async function runManagerTool(m: Session, name: string, args: Record<stri
       for (const change of todo) change()
       savePrefs()
       return `Saved. This is how it is now:\n${newsList(m)}`
+    }
+    case 'organize': {
+      await userAsked()
+      const changes = (Array.isArray(args.changes) ? args.changes : []).slice(0, 60) as Record<string, unknown>[], done: string[] = []
+      if (!changes.length) throw 'Give at least one change.'
+      let bad = 0
+      for (const c of changes) try { done.push(`- ${await organize(m, c ?? {})}`) } catch (e) { bad++; done.push(`- Not done (${str(c?.do, 20)}): ${e}`) }
+      if (bad === changes.length) throw done.join('\n')
+      return `${done.join('\n')}\n\nThis is how it is now:\n${newsList(m)}`
     }
     case 'send_message': {
       const s = target()
@@ -178,6 +193,60 @@ export async function runManagerTool(m: Session, name: string, args: Record<stri
     case 'move_folder': { const n = await moveFolder(str(args.from, 1000), str(args.to, 1000)); return `${n} ${n === 1 ? 'session goes' : 'sessions go'} on in ${str(args.to, 1000)}.` }
   }
   throw `Muntin has no tool called ${name}.`
+}
+
+/** One change of the tool with this name. Says what was done, or throws why not. */
+async function organize(m: Session, c: Record<string, unknown>): Promise<string> {
+  const find = (id: unknown) => { const s = store.sessions.find((x) => x.id === id); if (!s) throw `No session has the id “${str(id, 80)}”. Look it up with find_sessions.`; return s }
+  const one = () => { const s = find(c.session); if (s.id === m.id) throw 'That is this session.'; return s }
+  const many = () => { const list = [...new Set((Array.isArray(c.sessions) ? c.sessions : [c.session]).map(find))]; if (list.some((s) => s.id === m.id)) throw 'This session has a place of its own.'; return list }
+  const tab = () => { const t = store.tabs.find((x) => x.id === c.tab); if (!t) throw `No tab has the id “${str(c.tab, 80)}”. find_sessions lists them.`; return t }
+  const name = str(c.name, 200).replaceAll(/\s+/g, ' ').slice(0, 80), titles = (list: Session[]) => list.map((s) => `“${s.title}”`).join(', ')
+  switch (c.do) {
+    case 'rename_session': {
+      const s = find(c.session), was = s.title
+      if (!name) throw 'Give a name.'
+      if (s.run === 'elsewhere') throw `“${was}” is open in another terminal.`
+      hands!.rename(s, name)
+      return `“${was}” is now “${name}”.`
+    }
+    case 'sleep_session': {
+      const s = one()
+      if (!s.awake) return `“${s.title}” already sleeps.`
+      if (s.run === 'elsewhere') throw `“${s.title}” is open in another terminal.`
+      if (store.busy(s) || s.status !== 'idle') throw `“${s.title}” is working or waits for the user.`
+      if (!(await hands!.sleep(s))) throw `Something still goes on in “${s.title}”, such as a background command, or it has something set for later. The user can still put it to sleep from its menu.`
+      return `“${s.title}” sleeps. A message wakes it.`
+    }
+    case 'set_model': {
+      const s = one(), change: Options = {}
+      if (s.agent) throw `“${s.title}” runs on Codex. The user can change its model with a right-click on it.`
+      for (const key of ['model', 'effort'] as const) {
+        const v = str(c[key], 20)
+        if (!v) continue
+        if (v !== 'default' && !sessionChoices[key].some(([x]) => x === v)) throw `${v} isn’t a choice for ${key}.`
+        change[key] = v === 'default' ? '' : v
+      }
+      if (!Object.keys(change).length) throw 'Give a model or an effort.'
+      store.setOptions(s.id, change)
+      return `“${s.title}” uses ${[change.model !== undefined && `the model ${change.model || 'set as default'}`, change.effort !== undefined && `${change.effort || 'the default'} effort`].filter(Boolean).join(' and ')} from its next message.`
+    }
+    case 'new_tab': {
+      const list = many()
+      if (!store.gather(list.map((s) => s.id), { name })) throw 'A tab holds up to 16 panes.'
+      return `New tab${name ? ` “${name}”` : ''} with ${titles(list)}.`
+    }
+    case 'move_to_tab': {
+      const t = tab(), list = many()
+      if (!store.gather(list.map((s) => s.id), t.id)) throw `The tab “${store.tabTitle(t)}” has no room for ${list.length} more. A tab holds up to 16 panes.`
+      return `${titles(list)} moved to the tab “${store.tabTitle(store.tabs.find((x) => x.id === t.id)!)}”.`
+    }
+    case 'take_out': { const list = many(); store.gather(list.map((s) => s.id)); return `${titles(list)} no longer in a tab. What they do goes on.` }
+    case 'rename_tab': { const t = tab(), was = store.tabTitle(t); store.renameTab(t.id, name); return name ? `The tab “${was}” is now “${name}”.` : `The tab “${was}” is named after its sessions again.` }
+    case 'close_tab': { const t = tab(), was = store.tabTitle(t); store.closeTab(t.id); return `Closed the tab “${was}”. Its sessions go on, and Ctrl+Shift+T brings it back.` }
+    case 'show_tab': { const t = tab(); store.goTab(t.id); return `The tab “${store.tabTitle(t)}” is on the screen.` }
+  }
+  throw 'do is rename_session, sleep_session, set_model, new_tab, move_to_tab, take_out, rename_tab, close_tab or show_tab.'
 }
 
 const comes = (s: Session) => (newsOf(s, true, false) === 'off' ? 'The user wants no news about it, so no report comes.' : 'A report comes when it finishes.')

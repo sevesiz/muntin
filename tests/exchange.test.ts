@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { changed, exchanges, isReport, gist, parts, span, tally } from '../src/lib/exchange.ts'
+import { changed, exchanges, isReport, gist, parts, span, stages, tally } from '../src/lib/exchange.ts'
 import { Transcript } from '../src/lib/transcript.ts'
 import type { Block, Turn } from '../src/lib/types.ts'
 
@@ -22,6 +22,11 @@ test('the answer is what comes after the last work, even past a note', () => {
   assert.deepEqual([x.steps.length, x.answer.map((b) => b.t === 'p' && b.text), x.notes], [2, ['It runs in the background', 'All good'], ['A task finished']])
   const y = parts([turn('1', 'claude', p('Starting'), run('Bash', 'x', 'Running'))])
   assert.deepEqual([y.steps.length, y.answer.length], [2, 0])
+})
+test('what Claude said on the way stands between the work', () => {
+  const x = parts([turn('1', 'claude', p('Looking'), run('Read'), run('Bash')), turn('2', 'note', p('A task finished')), turn('3', 'claude', p('Found it'), run('Edit'), p('Done'))])
+  assert.deepEqual(stages(x.steps).map((s) => ('said' in s ? s.said.map((b) => b.t === 'p' && b.text) : tally(s.work))), [['Looking'], '1 read, 1 command', ['Found it'], '1 edit'])
+  assert.deepEqual(stages([]), [])
 })
 test('a request that waits stays in view', () => {
   const ask: Block = { t: 'ask', command: 'npm test', reason: '' }

@@ -1,3 +1,4 @@
+import { isEmpty, putIn, takeOut } from './tabs'
 import { blocksOf } from './pastes'
 import { grid, insertSlot, mainAndSide, moveSlot, place, removeSlot, shape, SLOTS, slotsOf, type Side, type Tree } from './layout'
 import type { Limit } from './limits'
@@ -49,7 +50,8 @@ export class Store {
   /** The session whose settings are open, and where. */
   panel = $state<null | { id: string; x: number; y: number }>(null)
   /** Rewind, MCP servers or what a command shows, for one session. */
-  menu = $state<null | { id: string; what: 'rewind' | 'mcp' | 'skills' | 'command'; turn?: string; command?: string }>(null)
+  menu = $state<null | { id: string; what: 'rewind' | 'mcp' | 'skills' | 'command'; turn?: string; command?: string
+    /** Nothing has come yet. */ wait?: boolean; /** The terminal itself stands in the window. */ mirror?: boolean; /** Until it is closed by hand. */ stay?: boolean; /** What a command printed. */ said?: string }>(null)
   private sampled?: ReturnType<typeof sampleMenus>
   get menus() { return this.driver ?? (this.sampled ??= sampleMenus(this)) }
   /** Opens Muntin's own window for a command that has one. */
@@ -280,6 +282,26 @@ export class Store {
     this.useTabs(all.toSpliced(last.i, 0, t), t.id)
   }
   renameTab(id: string, name: string) { this.tabs = this.tabs.map((t) => (t.id === id ? { ...t, name } : t)) }
+  /** Puts sessions together in a tab, or in a new one, out of the tabs they are in. Without `to` they only leave those.
+   *  You stay in the tab you are in, unless nothing is left of it. False when they don't fit. */
+  gather(ids: string[], to?: string | { name: string }): boolean {
+    const made = typeof to === 'object' ? blankTab(to.name) : undefined, id = made?.id ?? (to as string | undefined)
+    const was = [...this.allTabs(), ...(made ? [made] : [])]
+    let all = was.map((t) => ({ ...t, ...takeOut(t, t.id === id ? [] : ids) }))
+    if (id) {
+      const t = all.find((x) => x.id === id), here = t ? this.sessionsIn(t).map((s) => s.id) : []
+      const next = t && putIn(t, ids.filter((x) => !here.includes(x)).map(session))
+      if (!next) return false
+      all = all.map((x) => (x === t ? { ...x, ...next } : x))
+    }
+    // A tab that this emptied goes, unless it has a name of its own.
+    all = all.filter((t, i) => t.id === id || t.name || !isEmpty(t) || isEmpty(was[i]!))
+    if (!all.length) all.push(blankTab())
+    const now = all.find((t) => t.id === this.tab)
+    if (!now) this.useTabs(all, id ?? all[0]!.id)
+    else { this.tabs = all; this.tree = now.tree; this.cells = structuredClone(now.cells); this.at = now.at }
+    return true
+  }
   reorderTab(id: string, onto: string) {
     const list = [...this.tabs], from = list.findIndex((t) => t.id === id), to = list.findIndex((t) => t.id === onto)
     if (from < 0 || to < 0) return

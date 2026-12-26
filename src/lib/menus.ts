@@ -1,4 +1,5 @@
 /** Reads the menus that Claude Code draws in its terminal, so Muntin can show them as its own. Checked with 2.1.354. */
+import { drawable, readPanel, signed, untilKeys, type Keys, type Panel } from './panel.ts'
 
 export type Server = { name: string; mark: string; info: string; group: string }
 export type Screen =
@@ -7,7 +8,7 @@ export type Screen =
   | { kind: 'text'; title: string; lines: string[] }
 
 /** A screen with what else its keys do, such as ['esc', 'close']. */
-export type Look = { screen: Screen; keys: [string, string][]; /** It takes typing, or marks more than one line. */ odd: boolean }
+export type Look = { screen: Screen | Panel; keys: Keys; /** It takes typing, or marks more than one line. */ odd: boolean }
 
 const cursor = /^\s*❯\s/
 const bare = (l: string) => l.replace(cursor, '').trim()
@@ -48,17 +49,23 @@ function dedent(rows: string[]): string[] {
   const by = Math.min(...list.filter(Boolean).map((l) => l.search(/\S/)))
   return list.map((l) => l.slice(by))
 }
-export function readLook(lines: string[]): Look | null {
+export function readLook(all: string[], marked = ''): Look | null {
+  const lines = untilKeys(all)
   const screen = readMenu(lines), last = lines.findLast((l) => l.trim()) ?? ''
   if (!screen) return null
   const keys = last.split('·').flatMap((x): [string, string][] => { const m = /^\s*(\S+) to (.+?)\s*$/.exec(x); return m ? [[m[1]!, m[2]!]] : [] })
-  return { screen, keys, odd: lines.some((l) => /^\s*[>⌕](\s|$)/.test(l)) || lines.filter((l) => cursor.test(l)).length > 1 }
+  const look: Look = { screen, keys, odd: lines.some((l) => /^\s*[>⌕](\s|$)/.test(l)) || lines.filter((l) => cursor.test(l)).length > 1 }
+  if (screen.kind === 'servers' || (fits(look) && !marked && !signed(lines) && !lines.some((l) => /←\/→ to adjust$/.test(l.trim()) && l !== lines.at(-1)))) return look
+  const panel = readPanel(lines, marked)
+  return panel && drawable(panel, keys) ? { screen: panel, keys, odd: false } : look
 }
 /** Whether a window with buttons can stand in for this screen. */
 export function fits({ screen, keys, odd }: Look): boolean {
+  if (screen.kind === 'panel') return true
   if (odd || screen.kind === 'servers' || keys.some(([k]) => k === 'space' || k === '/')) return false
   // One choice among lines that were read as text means that the list wasn't understood.
-  return screen.kind === 'text' || screen.options.length > 1 || !keys.some(([k]) => k === '↑/↓')
+  if (screen.kind === 'text') return !keys.some(([k, does]) => k === '↑/↓' && does === 'navigate')
+  return screen.options.length > 1 || !keys.some(([k]) => k === '↑/↓')
 }
 
 function servers(rows: string[]): Screen {
