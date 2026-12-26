@@ -36,6 +36,13 @@ fn find_claude(dirs: &[PathBuf], name: &str, npm: &Path) -> Option<PathBuf> {
     dirs.iter().filter(|d| d.is_absolute()).flat_map(|d| [d.join(name), d.join(npm)]).find(|f| f.is_file())
 }
 
+/// Ends one program, without what it started.
+fn end(pid: u32) {
+    let (pid, mut sys) = (sysinfo::Pid::from_u32(pid), sysinfo::System::new());
+    sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&[pid]), true, sysinfo::ProcessRefreshKind::nothing());
+    if let Some(p) = sys.process(pid) { p.kill(); }
+}
+
 /// Windows would otherwise flash a console window for each helper process.
 fn quiet(cmd: &mut std::process::Command) -> &mut std::process::Command {
     #[cfg(windows)]
@@ -180,7 +187,7 @@ fn main() {
             home::home_folder, home::read_settings, home::write_settings, home::new_workspace, home::manager_folder, home::starts_with_windows, home::start_with_windows,
             update::this_copy, update::update_check, update::update_install,
             commands::list_commands, config::read_config, config::write_config,
-            link::adopt_tabs, link::follow_tab, link::open_tab, link::write_tab, link::resize_tab, link::close_tab, link::rest_tab, link::stop_tabs, link::answer_permission, link::answer_call
+            link::adopt_tabs, link::take_over, link::leave_tabs, link::follow_tab, link::open_tab, link::write_tab, link::resize_tab, link::close_tab, link::rest_tab, link::stop_tabs, link::answer_permission, link::answer_call
         ])
         .build(tauri::generate_context!())
         .expect("Muntin could not start")
@@ -190,7 +197,7 @@ fn main() {
 }
 
 /// Ends what this window runs by itself. Claude Code's sessions go on in their host.
-pub fn close(app: &tauri::AppHandle) { app.state::<codex::Codex>().close() }
+pub fn close(app: &tauri::AppHandle) { app.state::<link::Sessions>().leave(); app.state::<codex::Codex>().close() }
 
 pub fn config_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(".claude"))
