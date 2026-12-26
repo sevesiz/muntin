@@ -48,13 +48,14 @@ export class Store {
   peek = $state<null | { cell: Cell; pinned: boolean; from?: DOMRect; back?: Cell }>(null)
   /** The session whose settings are open, and where. */
   panel = $state<null | { id: string; x: number; y: number }>(null)
-  /** Rewind or MCP servers, for one session. */
-  menu = $state<null | { id: string; what: 'rewind' | 'mcp' | 'skills'; turn?: string }>(null)
+  /** Rewind, MCP servers or what a command shows, for one session. */
+  menu = $state<null | { id: string; what: 'rewind' | 'mcp' | 'skills' | 'command'; turn?: string; command?: string }>(null)
   private sampled?: ReturnType<typeof sampleMenus>
   get menus() { return this.driver ?? (this.sampled ??= sampleMenus(this)) }
   /** Opens Muntin's own window for a command that has one. */
   ownMenu(id: string, text: string): boolean {
     const what = /^\/(rewind|checkpoint|undo)$/.test(text) ? 'rewind' : text === '/mcp' ? 'mcp' : text === '/skills' && this.get(id)?.agent ? 'skills' : null, s = this.get(id)
+    if (!this.driver && s && /^\/(export|remote-control)$/.test(text)) { void this.menus.openMenu(id, text).then(() => (this.menu = { id, what: 'command', command: text })); return true }
     if (!what || !s) return false
     // Codex is asked for these, so they don't have to wait for the conversation.
     if (s.agent && what !== 'rewind') { this.menu = { id, what }; return true }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { pointed, readMenu, standsFor } from '../src/lib/menus.ts'
+import { fits, pointed, readLook, readMenu, standsFor } from '../src/lib/menus.ts'
 
 const lines = (s: string) => ['▔'.repeat(40), ...s.split('\n')]
 test('the choices of the rewind menu are read with what they would do', () => {
@@ -65,4 +65,41 @@ test('a resumed session draws the border another way', () => {
 test('a line that was cut short still stands for its message', () => {
   assert.equal(pointed(['   a', ' ❯ b  c ']), 'b  c')
   assert.ok(standsFor('Write a story about…', 'Write a story\nabout a lighthouse') && standsFor('hi', 'hi') && !standsFor('hi', 'hi there') && !standsFor('…', 'x'))
+})
+test('what a command shows is a window, unless it takes typing', () => {
+  const list = readLook(lines(`  Export conversation
+
+  ❯ Copy to clipboard  Copy the conversation to your system clipboard
+    Save to file       Save the conversation to a file in the current directory
+
+  ↑/↓ to navigate · enter to select · esc to cancel`))!
+  assert.ok(fits(list) && list.screen.kind === 'options' && list.screen.options.length === 2)
+  const slider = readLook(lines(`  Auto-compact window
+
+  Window: auto (400k tokens)
+  ─▲──────
+    auto  100k
+
+  ←/→ to adjust · enter to apply · esc to cancel`))!
+  assert.deepEqual(slider.keys, [['←/→', 'adjust'], ['enter', 'apply'], ['esc', 'cancel']])
+  assert.deepEqual(slider.screen.kind === 'text' && slider.screen.lines, ['Window: auto (400k tokens)', '─▲──────', '  auto  100k'])
+  assert.ok(fits(slider))
+  for (const s of ['  Add directory\n\n  Directory path\n  > ../other\n\n  enter to add · esc to cancel', '  Skills\n\n  ⌕ Search skills…\n  ❯ one\n    two\n\n  ↑/↓ to navigate · space to change · esc to close', '  Memory\n\n  ❯ Auto-memory  on\n\n  ❯ User instructions\n    Project\n\n  ↑/↓ to navigate · enter to select · esc to close', '  Hooks\n\n    Stop\n  ❯ one\n\n    Start\n    two\n\n  ↑/↓ to navigate · enter to view · esc to close'])
+    assert.equal(fits(readLook(lines(s))!), false, s)
+})
+test('a QR code keeps its shape', () => {
+  const m = readMenu(lines(`  Remote Control
+
+  This session is available in the Claude mobile app
+
+    █▀▀▀█ ▄
+    █ ▀ █▄▄▄█
+
+  ❯ Disconnect this session
+    Copy session link
+    Hide QR code
+
+  ↑/↓ to navigate · enter to select · esc to close`))
+  assert.ok(m?.kind === 'options')
+  assert.deepEqual([m.art, m.notes, m.options.length], [['█▀▀▀█ ▄', '█ ▀ █▄▄▄█'], ['This session is available in the Claude mobile app'], 3])
 })

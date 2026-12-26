@@ -1,4 +1,4 @@
-import type { Screen } from './menus'
+import type { Look, Screen } from './menus'
 
 export type Block =
   | { t: 'p'; text: string; pasted?: true }
@@ -127,7 +127,9 @@ export type Driver = {
   /** Opens one of Claude Code's menus out of sight and reads it. Rejects with the reason when it can't. */
   openMenu(id: string, command: string): Promise<Screen>
   /** Reads the open menu again. Null when it has closed. */
-  look(id: string): Screen | null
+  look(id: string): Look | null
+  /** Presses one of the keys that the menu offers. */
+  press(id: string, key: string): Promise<void>
   /** Moves to a line and presses Enter. */
   choose(id: string, line: string): Promise<Screen | null>
   menuBack(id: string): Promise<Screen | null>

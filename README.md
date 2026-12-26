@@ -27,7 +27,8 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 - **The keys you know from Claude Code.** `/` lists commands, also your own skills, `@` finds files, `!` runs a shell command, `Shift+Tab` changes the permission mode, `↑` brings back an earlier message, `Esc` stops, `Esc` twice rewinds, and `Ctrl+B` moves a command to the background. Drop files anywhere on a session to add them.
 - **Rewind in the window.** Point at one of your messages and choose *Rewind to here*, or press `Esc` twice. Claude Code says what would be restored: the conversation, the code or both.
 - **MCP servers in the window.** `/mcp` lists the session's servers, with those that need attention first. Reconnect one, turn it off or look at its tools.
-- **The terminal when it's needed.** A command that opens another menu shows it, and the chat returns when you close it.
+- **Commands in the window.** What `/export`, `/btw`, `/autocompact`, `/remote-control` and others show appears as a window with buttons, or as a message.
+- **The terminal when it's needed.** A menu that takes typing, such as `/skills`, opens there, and the chat returns when you close it.
 - **All sessions in one list** (`Ctrl+K`), from every folder. Tick several to open them together, pin the ones you return to, or search inside conversations.
 - **Tabs** (`Ctrl+T`), each with its own layout, to keep related sessions together. They stay out of the way as a few short bars, and come down when the pointer is near. Rest on a tab to see what its sessions are doing before you switch. Drag a pane onto a tab to move it there. `Ctrl+Shift+T` brings back a closed one.
 - **Agents beside their session**, as small live chats. Click one to read its whole conversation.

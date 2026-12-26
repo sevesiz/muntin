@@ -30,7 +30,7 @@
     void untrack(load)
     const timer = setInterval(() => {
       if (busy || !open || error) return
-      const m = menus.look(id)
+      const m = menus.look(id)?.screen ?? null
       if (m && JSON.stringify(m) !== JSON.stringify(screen)) show(m); else if (!m) { open = false; void menus.closeMenu(id).then(load) }
     }, 700)
     return () => { gone = true; clearInterval(timer); if (open) void menus.closeMenu(id) }
