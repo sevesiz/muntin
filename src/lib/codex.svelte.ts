@@ -14,7 +14,7 @@ import { base, type Ask, type Block, type Driver, type Session, type VerifyDraft
 
 type Json = Record<string, any>
 /** The part of the driver that belongs to one session. */
-export const perSession = ['send', 'sendNow', 'takeBack', 'answer', 'respond', 'nextMode', 'background', 'sleep', 'stop', 'signIn', 'openMenu', 'look', 'choose', 'menuBack', 'closeMenu', 'showMenu', 'rewindTo', 'rewind', 'terminal', 'copy', 'earlier', 'command', 'setOptions'] as const
+export const perSession = ['send', 'sendNow', 'takeBack', 'answer', 'respond', 'nextMode', 'background', 'sleep', 'stop', 'signIn', 'openMenu', 'look', 'choose', 'menuBack', 'closeMenu', 'showMenu', 'rewindTo', 'rewind', 'terminal', 'copy', 'earlier', 'command', 'rename', 'setOptions'] as const
 type Base = { model?: string; effort?: string | null; approvalPolicy: unknown; sandboxPolicy: Json }
 /** What is known of a conversation. `live`: the app-server has it open. */
 type Held = { turns: CodexTurn[]; views: Map<string, LiveTurn[]>; live: boolean; turn?: string; base?: Base; forced: Set<string>; sent: string[]; held: string[]; read: number; opening?: Promise<void> }
@@ -479,12 +479,18 @@ export const codex: Pick<Driver, (typeof perSession)[number]> = {
     } catch (e) { fail(id, e) }
   },
   earlier: async () => {},
+  async rename(id, name) {
+    const s = store.get(id)
+    if (!s) return
+    s.title = s.named = name
+    try { await open(s); await ask('thread/name/set', { threadId: s.id, name }) } catch (e) { fail(id, e) }
+  },
   async command(id, text) {
     const s = store.get(id)
     if (!s || s.status !== 'idle') return
     try {
       if (/^\/(clear|new)$/.test(text)) { const to = store.driver!.create(s.folder, true, undefined, 'codex'); store.show(to, 'replace'); return }
-      if (text.startsWith('/rename ')) { s.title = s.named = text.slice(8).trim(); await open(s); await ask('thread/name/set', { threadId: s.id, name: s.named }); return }
+      if (text.startsWith('/rename ')) return void codex.rename(id, text.slice(8).trim())
       if (text === '/branch') return void codex.copy(id)
       if (s.fresh) return
       s.status = 'running'

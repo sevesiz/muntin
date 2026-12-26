@@ -59,6 +59,22 @@ const blank = (id: string, folder: string, title: string): Session => ({ id, fol
 
 // Reading
 
+/** A name given while Claude Code was busy counts until its own record has it. */
+function nameOr(id: string, title: string) {
+  if (prefs.names[id] === title) { delete prefs.names[id]; savePrefs() }
+  return prefs.names[id] ?? title
+}
+/** Hands such a name over once Claude Code can take a command. */
+const naming = new Set<string>()
+function handName(s: Session) {
+  const name = prefs.names[s.id]
+  if (!name || naming.has(s.id) || !free(s)) return
+  naming.add(s.id)
+  void deliver(s, `/rename ${name}`).catch(console.error)
+  // Should it end up with another name, that one is right.
+  setTimeout(() => { naming.delete(s.id); if (prefs.names[s.id] === name) { delete prefs.names[s.id]; savePrefs() } }, 15_000)
+}
+
 async function refreshList() {
   const seen = new Map(store.sessions.map((s) => [s.id, s]))
   for (const m of await invoke<Meta[]>('list_sessions')) {
@@ -68,7 +84,7 @@ async function refreshList() {
     const folder = m.gone ? moved(m.cwd, prefs.moved) : m.cwd, gone = m.gone && folder === m.cwd
     if (s && s.gone !== gone) Object.assign(s, { gone, folder })
     if (!s) store.sessions.push({ ...blank(m.id, folder, m.title), gone, path: m.path, modified: m.modified, used, when: when(used) })
-    else { s.path = m.path; s.modified = m.modified; s.used = used; s.when = when(used); s.fresh = false; if (!s.source) s.title = m.title }
+    else { s.path = m.path; s.modified = m.modified; s.used = used; s.when = when(used); s.fresh = false; if (!s.source) s.title = nameOr(s.id, m.title) }
   }
   store.sessions.sort((a, b) => (b.used ?? 0) - (a.used ?? 0))
 }
@@ -107,7 +123,7 @@ async function refreshAgents() {
       if (Math.abs((x.modified ?? 0) - Date.now() + a.age) > 3000) x.modified = Date.now() - a.age
     }
   }))
-  for (const s of store.sessions) if (s.restart) restart(s)
+  for (const s of store.sessions) { handName(s); if (s.restart && !naming.has(s.id)) restart(s) }
 }
 
 const busy = new Set<string>()
@@ -138,7 +154,7 @@ async function read(s: Session) {
     s.remote = r.t.remote || undefined
     s.waiting = r.t.queue.filter((q) => !q.startsWith('<')).length
     s.unreadable = r.t.unreadable
-    if (r.t.title && !s.source) s.title = r.t.title
+    if (r.t.title && !s.source) s.title = nameOr(s.id, r.t.title)
     arrive(s, r.t)
     if (tabs[s.id]) {
       if (r.t.stopped && !was) s.status = 'idle'
@@ -656,6 +672,14 @@ const driver: Driver = {
     if (!s || s.ask || s.blocked || s.run === 'elsewhere') return
     void deliver(s, text).catch((e) => fail(id, e))
   },
+  rename(id, name) {
+    const s = store.get(id)
+    if (!s || s.run === 'elsewhere') return
+    s.title = name
+    // One that runs may be busy, so it gets the name when it is free. Others are started for it.
+    if (!tabs[id]) return driver.command(id, `/rename ${name}`)
+    prefs.names[id] = name; savePrefs(); handName(s)
+  },
   setOptions(id) { const s = store.get(id); if (s) restart(s) },
   install() { void invoke('install_claude').catch((e) => fail(undefined, e)) },
   terminal(id) {
@@ -1017,7 +1041,7 @@ export async function connect() {
   })
   // Agents come and go only while something works.
   let turn = 0
-  every(1500, async () => { if (turn++ % 6 === 0 || store.sessions.some((s) => tabs[s.id] && (s.status !== 'idle' || s.restart)) || store.agents.some((a) => a.status === 'running')) await refreshAgents() })
+  every(1500, async () => { if (turn++ % 6 === 0 || store.sessions.some((s) => tabs[s.id] && (s.status !== 'idle' || s.restart || prefs.names[s.id])) || store.agents.some((a) => a.status === 'running')) await refreshAgents() })
   every(5000, () => adopt(false))
   every(3000, async () => watchFiles())
   every(60_000, async () => forget())

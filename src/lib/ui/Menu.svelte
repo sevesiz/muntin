@@ -1,24 +1,26 @@
-<!-- A button with a menu. The menu is in the top layer, so small panes can't cut it off. -->
+<!-- A button with a menu, or with `at` only the menu, at that place. The menu is in the top layer, so small panes can't cut it off. -->
 <script lang="ts">
   import Icon, { type IconName } from './Icon.svelte'
   type Item = { label: string; keys?: string; run: () => void } | null
-  let { label, icon = 'more', items }: { label: string; icon?: IconName; items: Item[] } = $props()
+  let { label, icon = 'more', items, at, onclose }: { label: string; icon?: IconName; items: Item[]; at?: { x: number; y: number }; onclose?: () => void } = $props()
   let menu = $state<HTMLElement>(), button = $state<HTMLElement>(), open = $state(false)
   function place() {
+    if (at) { menu!.style.left = `${Math.max(8, Math.min(at.x, innerWidth - menu!.offsetWidth - 8))}px`; menu!.style.top = `${Math.max(8, Math.min(at.y, innerHeight - menu!.offsetHeight - 8))}px`; return }
     const r = button!.getBoundingClientRect(), m = menu!
     m.style.left = `${Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8))}px`
     m.style.top = `${r.bottom + 4 + m.offsetHeight > innerHeight ? Math.max(8, r.top - m.offsetHeight - 4) : r.bottom + 4}px`
   }
-  function toggled(e: ToggleEvent) { open = e.newState === 'open'; if (open) { place(); menu!.querySelector('button')?.focus() } }
+  function toggled(e: ToggleEvent) { open = e.newState === 'open'; if (open) { place(); menu!.querySelector('button')?.focus() } else onclose?.() }
+  const show = (el: HTMLElement) => { if (at) el.showPopover() }
   function key(e: KeyboardEvent) {
     const all = [...menu!.querySelectorAll('button')], i = all.indexOf(document.activeElement as HTMLButtonElement)
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus() }
-    else if (e.key === 'Escape') { e.stopPropagation(); menu!.hidePopover(); button!.focus() }
+    else if (e.key === 'Escape') { e.stopPropagation(); menu!.hidePopover(); button?.focus() }
   }
 </script>
 
-<button class="icon" bind:this={button} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onclick={() => menu!.togglePopover({ source: button } as TogglePopoverOptions)}><Icon name={icon} /></button>
-<div class="menu" role="menu" tabindex="-1" popover bind:this={menu} ontoggle={toggled} onkeydown={key}>
+{#if !at}<button class="icon" bind:this={button} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onclick={() => menu!.togglePopover({ source: button } as TogglePopoverOptions)}><Icon name={icon} /></button>{/if}
+<div class="menu" role="menu" aria-label={label} tabindex="-1" popover bind:this={menu} {@attach show} ontoggle={toggled} onkeydown={key}>
   {#if open}{#each items as it}{#if it}<button role="menuitem" onclick={() => { menu!.hidePopover(); it.run() }}>{it.label}{#if it.keys}<kbd>{it.keys}</kbd>{/if}</button>{:else}<hr />{/if}{/each}{/if}
 </div>
 

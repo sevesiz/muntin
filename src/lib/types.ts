@@ -147,6 +147,8 @@ export type Driver = {
   create(folder: string, beside?: boolean, options?: Options, agent?: Agent): string
   /** Runs one of Claude Code's slash commands in the session. */
   command(id: string, text: string): void
+  /** Also while it works. */
+  rename(id: string, name: string): void
   setOptions(id: string, options: Options): void
   /** Flashes the taskbar button. */
   attention(urgent: boolean): void

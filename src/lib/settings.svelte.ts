@@ -36,6 +36,8 @@ const defaults = {
   tabBar: 'hover' as 'hover' | 'always',
   agentSide: 'right' as 'right' | 'left' | 'off',
   options: {} as Record<string, Options>,
+  /** New names of sessions that Claude Code doesn't have yet, because it was busy. */
+  names: {} as Record<string, string>,
   todos: [] as Todo[],
   /** `small` also covers any layout with three panes or more. */
   hover: 'small' as 'small' | 'always' | 'off',

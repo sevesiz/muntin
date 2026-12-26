@@ -24,7 +24,7 @@
     ['/code-review', 'Review changes'], ['/rewind', 'Rewind'], ['/branch', 'Branch'], ['/export', 'Export'],
     ['/context', 'Context details'], ['/permissions', 'Permission rules'], ['/memory', 'Memory'], ['/mcp', 'MCP servers'], ['/skills', 'Skills'], ['/hooks', 'Hooks'],
   ]
-  function submit(e: SubmitEvent) { e.preventDefault(); if (ask && text.trim()) run(`${ask.command} ${text.trim().replaceAll('\n', ' ')}`) }
+  function submit(e: SubmitEvent) { e.preventDefault(); const t = text.trim().replace(/\s+/g, ' '); if (!ask || !t) return; if (ask.command === '/rename') { store.renameSession(at.id, t); store.panel = null } else run(`${ask.command} ${text.trim().replaceAll('\n', ' ')}`) }
   const place: Attachment<HTMLElement> = (el) => {
     const fit = () => {
       el.style.left = `${Math.max(8, Math.min(at.x, innerWidth - el.offsetWidth - 8))}px`
@@ -42,7 +42,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="back" onpointerdown={(e) => { if (e.target === e.currentTarget) store.panel = null }} oncontextmenu={(e) => { e.preventDefault(); if (e.target === e.currentTarget) store.panel = null }}>
     <div class="box scroll" role="dialog" aria-label="Settings for {s.title}" tabindex="-1" transition:pop|global={{ y: -6, duration: 130 }} {@attach place}>
-      <div class="head"><b>{s.title}</b><button class="link" disabled={!!why} onclick={() => { ask = { command: '/rename', label: 'New name' }; text = s.title }}>Rename</button></div>
+      <div class="head"><b>{s.title}</b><button class="link" disabled={s.run === 'elsewhere'} title={s.run === 'elsewhere' ? why : undefined} onclick={() => { ask = { command: '/rename', label: 'New name' }; text = s.title }}>Rename</button></div>
       {#if ask}
         <form onsubmit={submit}><input class="field" id="panel-text" aria-label={ask.label} placeholder={ask.label} bind:value={text} {@attach focus} /><button class="btn go" disabled={!text.trim()}>{ask.command === '/rename' ? 'Rename' : 'Send'}</button></form>
       {/if}

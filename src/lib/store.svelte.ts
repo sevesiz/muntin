@@ -141,8 +141,8 @@ export class Store {
     this.cells = this.cells.map(swap)
     this.tabs = this.tabs.map((t) => ({ ...t, cells: t.cells.map(swap) }))
     if (this.peek) this.peek = { ...this.peek, cell: swap(this.peek.cell)! }
-    if (this.panel?.id === from) this.panel = null
-    for (const map of [this.drafts, this.pasted, this.pictures, this.raw, prefs.options] as Record<string, unknown>[]) if (from in map) { map[to] = map[from]; delete map[from] }
+    if (this.panel?.id === from) this.panel.id = to
+    for (const map of [this.drafts, this.pasted, this.pictures, this.raw, prefs.options, prefs.names] as Record<string, unknown>[]) if (from in map) { map[to] = map[from]; delete map[from] }
     prefs.pinned = prefs.pinned.map((p) => (p === from ? to : p))
     if (prefs.manager === from) prefs.manager = to
     for (const w of prefs.work) if (w.session === from) w.session = to
@@ -176,6 +176,7 @@ export class Store {
     e.stopPropagation()
     this.panel = { id, x: e.clientX, y: e.clientY }
   }
+  renameSession(id: string, name: string) { if (this.driver) this.driver.rename(id, name); else { const s = this.get(id); if (s) s.title = name } }
   setOptions(id: string, change: Options) {
     prefs.options[id] = { ...prefs.options[id], ...change }
     savePrefs()
