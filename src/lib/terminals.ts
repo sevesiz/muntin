@@ -37,7 +37,7 @@ export function showTerminal(tab: string, into: HTMLElement, take: boolean) {
   if (!t) return () => {}
   into.append(t.host)
   if (!t.term.element) t.term.open(t.host)
-  const size = () => { if (into.clientWidth > 40 && into.clientHeight > 40) { t.fit.fit(); t.resize(t.term.cols, t.term.rows) } }
+  const size = () => { sizes.delete(tab); if (into.clientWidth > 40 && into.clientHeight > 40) { t.fit.fit(); t.resize(t.term.cols, t.term.rows) } }
   const watch = new ResizeObserver(size)
   watch.observe(into)
   t.quiet = Date.now() + 500
@@ -57,17 +57,38 @@ export function glance(tab: string): { mode?: string; canBack: boolean; ready: b
   const name = (mode?.[1] ?? mode?.[2] ?? '').toLowerCase()
   return { mode: name === 'accept edits' ? 'acceptEdits' : name || undefined, canBack: l.some((x) => /ctrl\+b to run in background/i.test(x)), ready: at >= 0 && l.slice(at + 1).some((x) => x.startsWith('❯')) && !asking(tab) }
 }
+/** A menu covers the message box, also when it is cut off below. */
+export const covered = (tab: string) => asking(tab) || /^▔{10}/.test(foot(tab, 60, false).find((l) => /^[▔─]{10}/.test(l)) ?? '')
 /** The menu on show, from its top border down. Empty when there is none. */
 export function menuLines(tab: string): string[] {
   const b = all.get(tab)?.term.buffer.active, out: string[] = []
-  if (!b || !asking(tab)) return out
-  for (let i = b.length - 1; i >= Math.max(0, b.length - 160); i--) {
+  if (!b || !covered(tab)) return out
+  for (let i = b.length - 1; i >= Math.max(0, b.length - 400); i--) {
     const l = b.getLine(i)?.translateToString(true) ?? ''
     out.unshift(l)
     // A resumed session draws the border with another character.
     if (/^[▔─]{10}/.test(l)) return out
   }
   return []
+}
+/** The tab that a menu highlights in its first line. */
+export function markedTab(tab: string): string {
+  const b = all.get(tab)?.term.buffer.active, n = menuLines(tab).slice(1).findIndex((l) => l.trim()) + 1
+  if (!b || !n) return ''
+  const line = b.getLine(Array.from({ length: b.length }, (_, i) => b.length - 1 - i).find((i) => /^[▔─]{10}/.test(b.getLine(i)?.translateToString(true) ?? ''))! + n)
+  let out = ''
+  for (let x = 0; line && x < line.length; x++) { const c = line.getCell(x); if (c && (c.isInverse() || !c.isBgDefault())) out += c.getChars() || ' ' }
+  return out.trim()
+}
+/** Makes the terminal long, so that a list is drawn whole. Its own size comes back once it is on screen, or with `null`. */
+const sizes = new Map<string, [number, number]>()
+export function stretch(tab: string, size: [number, number] | null) {
+  const t = all.get(tab), was = sizes.get(tab)
+  if (!t || (size ? was : !was)) return
+  if (size) sizes.set(tab, [t.term.cols, t.term.rows]); else sizes.delete(tab)
+  const [cols, rows] = size ?? was!
+  t.term.resize(cols, rows)
+  t.resize(cols, rows)
 }
 /** What the last command printed above the message box, where the conversation doesn't tell it. `note`: a line of its own, without the command. */
 export function printed(tab: string): { text: string; note: boolean } {
@@ -80,6 +101,17 @@ export function printed(tab: string): { text: string; note: boolean } {
     if (/^\s*∷/.test(x)) return { text: out.join(' '), note: true }
   }
   return { text: out.join(' '), note: false }
+}
+/** All that the last command printed, line by line. */
+export function output(tab: string): string {
+  const l = foot(tab, 400, false), at = l.findIndex((x) => /^─{10}/.test(x)), top = l.findIndex((x, i) => i > at && /^─{10}/.test(x)), out: string[] = []
+  if (at < 0 || top < 0) return ''
+  for (const x of l.slice(top + 1)) {
+    if (/^\s*[❯●✻▎]/.test(x)) break
+    out.unshift(x.replace(/^\s*⎿\s?/, '').replace(/^ {5}/, ''))
+    if (/^\s*⎿/.test(x)) return out.map((t) => t.trimEnd()).join('\n')
+  }
+  return ''
 }
 /** Claude Code says that it is at work. */
 export const busyNow = (tab: string) => foot(tab, 14).some((l) => /esc to (interrupt|cancel)/i.test(l))
@@ -97,4 +129,4 @@ export function paintTerminal(tab: string, background: string, foreground: strin
   const t = all.get(tab)
   if (t) t.term.options.theme = { ...t.term.options.theme, background, foreground, cursor: foreground }
 }
-export function dropTerminal(tab: string) { all.get(tab)?.term.dispose(); all.delete(tab) }
+export function dropTerminal(tab: string) { all.get(tab)?.term.dispose(); all.delete(tab); sizes.delete(tab) }

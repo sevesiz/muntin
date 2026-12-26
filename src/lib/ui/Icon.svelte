@@ -16,7 +16,7 @@
     more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
     pin: 'M5.5 2h5l-.7 5 2.2 2.2H4L6.2 7zM8 9.2V14',
     overview: 'M2 3.5h2M6.5 3.5H14M2 8h2M6.5 8H14M2 12.5h2M6.5 12.5H14',
-    plus: 'M8 3v10M3 8h10', phone: 'M5 1.800h6v12.400H5zM7.300 12h1.400', right: 'M6 3.500 10.500 8 6 12.500', down: 'M3.500 6 8 10.500 12.500 6',
+    plus: 'M8 3v10M3 8h10', check: 'M3.500 8.500l3 3 6-7', search: 'M7 2.500a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9zM10.300 10.300l3.200 3.200', phone: 'M5 1.800h6v12.400H5zM7.300 12h1.400', right: 'M6 3.500 10.500 8 6 12.500', down: 'M3.500 6 8 10.500 12.500 6',
   }
   export type IconName = keyof typeof icons
   export const tabIcon: Record<SideTab, IconName> = { open: 'panes', chat: 'reply', manager: 'manager', overview: 'overview', agents: 'agents', todo: 'todo', files: 'files', usage: 'limit', history: 'history', processes: 'processes', activity: 'bell' }

@@ -19,7 +19,8 @@ struct Tab { link: Arc<Link>, pid: Option<u32>, sink: Sink }
 #[derive(Default)]
 pub struct Sessions { links: Mutex<Vec<Arc<Link>>>, tabs: Mutex<HashMap<String, Tab>>, away: Mutex<HashMap<u32, Away>>, closing: AtomicBool }
 /// A host that this window couldn't join: another window has it, or it doesn't answer.
-struct Away { file: PathBuf, busy: bool, fails: u32, tried: Instant }
+/// `asked`: its window was asked to close, and didn't.
+struct Away { file: PathBuf, busy: bool, fails: u32, tried: Instant, asked: bool }
 /// Where the skills are, if they could be written.
 pub struct Plugin(pub Option<PathBuf>);
 
@@ -100,11 +101,11 @@ fn connect(app: &AppHandle, about: &Value, take: bool) -> Result<(Arc<Link>, Vec
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     writeln!(stream, "{}", json!({ "window": about["key"], "take": take })).map_err(|_| slow())?;
-    let mut from = std::io::BufReader::new(stream.try_clone().map_err(|_| slow())?);
+    let mut from = std::io::BufReader::new(wire::share(&stream).map_err(|_| slow())?);
     let Some(wire::Frame::Json(hello)) = wire::read(&mut from) else { return Err(slow()) };
     if hello["on"] != "hello" { return Err(No::Busy) }
     let _ = from.get_ref().set_read_timeout(None);
-    let conn = stream.try_clone().ok();
+    let conn = wire::share(&stream).ok();
     let link = Arc::new(Link { conn, out: Mutex::new(stream), replies: Mutex::default(), next: AtomicU64::new(1), exe: about["exe"].as_str().unwrap_or_default().into(), port, open: Mutex::new(true), left: AtomicBool::new(false) });
     let tabs = hello["tabs"].as_array().cloned().unwrap_or_default();
     let sessions = app.state::<Sessions>();
@@ -211,7 +212,7 @@ fn adopt(app: AppHandle, first: bool) -> Vec<Value> {
         let new = std::fs::metadata(&file).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < Duration::from_secs(20)));
         if new && about["by"].as_u64().is_some_and(|p| p as u32 != std::process::id() && alive(p as u32, "mtn")) {
             let pid = about["pid"].as_u64().unwrap_or_default() as u32;
-            app.state::<Sessions>().away.lock().unwrap().insert(pid, Away { file, busy: true, fails: 0, tried: Instant::now() });
+            app.state::<Sessions>().away.lock().unwrap().entry(pid).or_insert(Away { file, busy: true, fails: 0, tried: Instant::now(), asked: false });
             continue
         }
         if app.state::<Sessions>().closing.load(Ordering::Relaxed) { break }
@@ -221,8 +222,10 @@ fn adopt(app: AppHandle, first: bool) -> Vec<Value> {
         if state.away.lock().unwrap().get(&pid).is_some_and(|a| a.fails > 1 && a.tried.elapsed() < Duration::from_secs(30)) { continue }
         let failed = |busy: bool| {
             let mut all = state.away.lock().unwrap();
-            let fails = if busy { 0 } else { all.get(&pid).map_or(0, |a| a.fails) + 1 };
-            all.insert(pid, Away { file: file.clone(), busy, fails, tried: Instant::now() });
+            let (was, asked) = all.get(&pid).map_or((0, false), |a| (a.fails, a.asked));
+            // Nobody has it, and it still says so: only a restart helps.
+            let lost = busy && was > 1;
+            all.insert(pid, Away { file: file.clone(), busy: busy && !lost, fails: if lost { was } else if busy { 0 } else { was + 1 }, tried: Instant::now(), asked });
         };
         // The window before this one may still be closing.
         for i in if first { 0..8 } else { 7..8 } {
@@ -241,25 +244,64 @@ fn adopt(app: AppHandle, first: bool) -> Vec<Value> {
 /// Brings the sessions here that another window has. With `restart`, instead ends the hosts that don't answer, and their
 /// sessions with them: they can start again.
 #[tauri::command]
-pub async fn take_over(app: AppHandle, restart: bool) -> Result<Vec<Value>, String> { crate::apart(move || take(app, restart)).await }
-fn take(app: AppHandle, restart: bool) -> Result<Vec<Value>, String> {
+pub async fn take_over(app: AppHandle, restart: bool) -> Value { crate::apart(move || take(app, restart)).await }
+fn take(app: AppHandle, restart: bool) -> Value {
     let _one = STARTING.lock().unwrap();
-    let (state, mut out, mut held) = (app.state::<Sessions>(), vec![], false);
+    let (state, mut out, mut held) = (app.state::<Sessions>(), vec![], None);
     let all: Vec<(u32, PathBuf)> = state.away.lock().unwrap().iter().filter(|(_, a)| if restart { a.fails > 1 } else { a.busy }).map(|(p, a)| (*p, a.file.clone())).collect();
     for (pid, file) in all {
         let about: Value = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        match connect(&app, &about, !restart) {
+        let mut got = connect(&app, &about, !restart);
+        // A host from before 0.1.18 doesn't let go of its window, so that window has to close.
+        if !restart && matches!(got, Err(No::Busy)) {
+            let port = about["port"].as_u64().unwrap_or_default();
+            let force = state.away.lock().unwrap().get_mut(&pid).is_some_and(|a| std::mem::replace(&mut a.asked, true));
+            if let Some(window) = holder(port) {
+                if force { crate::end(window) } else { ask_to_close(window) }
+                for _ in 0..25 { std::thread::sleep(Duration::from_millis(150)); got = connect(&app, &about, true); if !matches!(got, Err(No::Busy)) { break } }
+            }
+            if matches!(got, Err(No::Busy)) {
+                held = Some(if holder(port).is_some() {
+                    "The other Muntin window didn’t close. It may be asking something. Press the button again to end it. Changes to files that you didn’t save there would be lost."
+                } else {
+                    // Up to 0.1.18, a window that has ended could leave its connection with a program that it had started.
+                    if let Some(a) = state.away.lock().unwrap().get_mut(&pid) { a.busy = false; a.fails = 2 }
+                    "The other window has closed, but the program that runs this session still waits for it. Restart it. That stops what its sessions are doing. Their conversations stay."
+                });
+            }
+        }
+        match got {
             Ok((_, tabs)) => out.extend(tabs),
             Err(No::Gone) => {}
-            // A host from before 0.1.18 can't be taken from its window.
-            Err(No::Busy) => { held = true; continue }
-            Err(No::Slow) if !restart => { held = true; continue }
-            Err(No::Slow) => { if about["pid"] == pid && alive(pid, "muntin-host") { crate::end(pid) } let _ = std::fs::remove_file(&file); }
+            Err(No::Slow) if !restart => { held = held.or(Some("The program that runs this session didn’t answer. Try again.")); continue }
+            Err(No::Busy) if !restart || holder(about["port"].as_u64().unwrap_or_default()).is_some() => { if restart { if let Some(a) = state.away.lock().unwrap().get_mut(&pid) { a.busy = true; a.fails = 0 } } continue }
+            Err(_) => { if about["pid"] == pid && alive(pid, "muntin-host") { crate::end(pid) } let _ = std::fs::remove_file(&file); }
         }
         state.away.lock().unwrap().remove(&pid);
     }
-    if held && out.is_empty() { return Err("Another Muntin window still has it. Close that window, and it comes here by itself.".into()) }
-    Ok(out)
+    json!({ "tabs": out, "held": held })
+}
+
+/// The other window that is connected to this port.
+#[cfg(windows)]
+fn holder(port: u64) -> Option<u32> {
+    let out = crate::quiet(std::process::Command::new("netstat").args(["-ano", "-p", "TCP"])).output().ok()?;
+    let (text, at) = (String::from_utf8_lossy(&out.stdout).into_owned(), format!("127.0.0.1:{port}"));
+    held_by(&text, &at).into_iter().find(|p| *p != std::process::id() && alive(*p, "mtn"))
+}
+#[cfg(not(windows))]
+fn holder(_: u64) -> Option<u32> { None }
+/// Programs with a connection to `at`, from what netstat prints. Its words are in the language of Windows, the columns aren't.
+#[cfg(any(windows, test))]
+fn held_by(text: &str, at: &str) -> Vec<u32> {
+    text.lines().filter_map(|l| { let c: Vec<_> = l.split_whitespace().collect(); if c.len() > 3 && c[2] == at { c.last()?.parse().ok() } else { None } }).filter(|p| *p > 0).collect()
+}
+/// As the button in its corner does, so it can still ask about files that aren't saved.
+fn ask_to_close(pid: u32) {
+    #[cfg(windows)]
+    let _ = crate::quiet(std::process::Command::new("taskkill").args(["/PID", &pid.to_string()])).output();
+    #[cfg(not(windows))]
+    let _ = pid;
 }
 
 /// The window is about to close.
@@ -327,3 +369,12 @@ pub fn answer_permission(sessions: State<'_, Sessions>, request: String, allow: 
 /// The window's answer to one of the tools in `tools.rs`.
 #[tauri::command(async)]
 pub fn answer_call(sessions: State<'_, Sessions>, request: String, ok: bool, text: String) { answer(&sessions, &request, json!({ "ok": ok, "text": text })); }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn finds_who_is_connected() {
+        let text = "\n  Proto  Local Address  Foreign Address  State  PID\n  TCP    127.0.0.1:64568   0.0.0.0:0   LISTENING   4496\n  TCP    127.0.0.1:4076    127.0.0.1:64568   ESTABLISHED   30276\n  TCP    127.0.0.1:64568   127.0.0.1:4076   ESTABLISHED   4496\n  TCP    127.0.0.1:4075    127.0.0.1:64568   TIME_WAIT   0\n";
+        assert_eq!(super::held_by(text, "127.0.0.1:64568"), [30276]);
+    }
+}

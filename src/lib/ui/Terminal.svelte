@@ -6,7 +6,7 @@
   import { themes } from '../themes'
   import { paintTerminal, showTerminal } from '../terminals'
   import type { Session } from '../types'
-  let { s }: { s: Session } = $props()
+  let { s, bare = false }: { s: Session; /** Without the line above it, and always with the keyboard. */ bare?: boolean } = $props()
   const tab = $derived(tabOf(s.id))
   const dark = $derived((themes[prefs.palette] ?? themes.muntin).dark)
   /** The pane in use gets the keyboard, unless something elsewhere has it. */
@@ -19,9 +19,9 @@
   $effect(() => { if (tab) paintTerminal(tab, dark[0], dark[3]) })
 </script>
 
-<div class="bar"><span>{s.blocked ?? (s.run === 'starting' ? 'Starting Claude Code' : 'Claude Code in the terminal')}</span><button onclick={() => store.driver?.terminal(s.id)}>Back to conversation</button></div>
+{#if !bare}<div class="bar"><span>{s.blocked ?? (s.run === 'starting' ? 'Starting Claude Code' : 'Claude Code in the terminal')}</span><button onclick={() => store.driver?.terminal(s.id)}>Back to conversation</button></div>{/if}
 {#key tab}
-  <div class="term" data-tab={tab} style:background={dark[0]} {@attach (el) => (tab ? untrack(() => showTerminal(tab, el, mayFocus(el))) : undefined)}></div>
+  <div class="term" data-tab={tab} style:background={dark[0]} {@attach (el) => (tab ? untrack(() => showTerminal(tab, el, bare || mayFocus(el))) : undefined)}></div>
 {/key}
 
 <style>
