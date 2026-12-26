@@ -284,6 +284,27 @@ export class Store {
     list.splice(to, 0, ...list.splice(from, 1))
     this.tabs = list
   }
+  /** The manager's chat is on screen beside the panes. */
+  room = $state(false)
+  /** Set while the chat is opened by hand, so that it takes the keyboard. In a narrow window nothing else opens the side bar. */
+  toRoom = $state(false)
+  /** This session is in a pane of this tab or in front of them. */
+  placed = (id: string) => this.slotOf(id) >= 0 || (this.peek?.cell.kind === 'session' && this.peek.cell.id === id)
+  /** The manager has a place of its own, unless you put it in a pane or hid the side bar. */
+  roomFor = (id: string) => !!id && id === prefs.manager && prefs.rail !== 'off' && this.slotOf(id) < 0 && !this.tabOf(id)
+  openRoom() {
+    const id = prefs.manager, i = this.slotOf(id)
+    if (i >= 0) this.closePane(i)
+    if (this.peek?.cell.kind === 'session' && this.peek.cell.id === id) this.peek = null
+    this.start = null
+    this.switcher = null
+    prefs.side = 'manager'
+    this.toRoom = true
+    savePrefs()
+    this.markRead(id)
+    this.focusRoom()
+  }
+  focusRoom() { setTimeout(() => document.querySelector<HTMLElement>('.room textarea[id^=in-]')?.focus({ preventScroll: true })) }
   /** Moves a pane, or shows something else, in another tab. Without a tab, it gets a new one. */
   sendTo(id: string | null, what: number | Cell) {
     if (typeof what === 'number' && id === this.tab) return
@@ -442,14 +463,18 @@ export class Store {
   }
   newSession(folder: string) {
     if (this.driver) { this.driver.create(folder, false, undefined, this.codex.on ? prefs.agent : 'claude'); return }
+    this.openMany([this.sampleIn(folder)], false)
+  }
+  sampleIn(folder: string) {
     const id = uid()
     this.sessions.unshift({ id, title: 'New session', folder, when: 'now', status: 'idle', turns: [], context: 0, awake: false, mb: 0, files: [], fresh: true })
-    this.openMany([id], false)
+    return id
   }
   show(id: string, mode: 'replace' | 'split' = 'split') {
     // On the start screen, one chosen session opens on its own.
     if (this.start) return this.openMany([id], false)
     this.switcher = null
+    if (this.roomFor(id)) return this.goToSession(id)
     const other = this.tabOf(id)
     if (other) this.goTab(other.id)
     const cell = session(id)
@@ -490,6 +515,7 @@ export class Store {
   watching = (id: string) => {
     if (this.driver && !document.hasFocus()) return false
     if (this.peek) return this.peek.cell.kind === 'session' && this.peek.cell.id === id
+    if (this.room && id === prefs.manager) return true
     const c = this.cells[this.at]
     const r = place(this.tree).panes.find((p) => p.slot === this.at)
     return !!r && r.w * this.area.w >= 430 && r.h * this.area.h >= 340 && c?.kind === 'session' && c.id === id
@@ -521,6 +547,8 @@ export class Store {
 
   /** Shows a session where it is, raised so that it can be answered. */
   goToSession(id: string) {
+    // A terminal doesn't fit beside the panes.
+    if (this.roomFor(id) && !this.raw[id]) return this.openRoom()
     if (this.tabOf(id)) { this.show(id); return }
     this.start = null
     const i = this.slotOf(id)
@@ -535,7 +563,7 @@ export class Store {
     const news = () => [...new Set(this.notices.filter((n) => !n.read && n.session && this.get(n.session)).map((n) => n.session!))].reverse()
     const ids = this.needy.length ? this.needy.map((s) => s.id) : news()
     if (!ids.length) return this.say('Nothing needs you')
-    const i = ids.indexOf(this.current?.id ?? '')
+    const i = ids.indexOf(document.activeElement?.closest('.room') ? prefs.manager : this.current?.id ?? '')
     if (i >= 0 && ids.length === 1 && this.watching(ids[0]!)) return this.say('This is the only one')
     this.goToSession(ids[(i + 1) % ids.length]!)
   }

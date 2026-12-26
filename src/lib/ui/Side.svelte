@@ -4,20 +4,27 @@
   import { prefs, savePrefs } from '../settings.svelte'
   import { store } from '../store.svelte'
   import { monitorKinds, monitorLabel, type Cell, type SideTab } from '../types'
-  import { openManager } from '../manager.svelte'
+  import { newManager, openManager } from '../manager.svelte'
   import Chat from './Chat.svelte'
   import Icon, { tabIcon } from './Icon.svelte'
   import Monitor from './Monitor.svelte'
   import Open from './Open.svelte'
+  import Room from './Room.svelte'
+  import SessionMenu from './SessionMenu.svelte'
 
   const tabs = ['open', 'chat', ...monitorKinds] as const
-  const label = (t: SideTab) => (t === 'open' ? 'Open now' : t === 'chat' ? 'Questions and answers' : monitorLabel[t])
-  const board = (t: SideTab): t is Exclude<SideTab, 'open' | 'chat'> => t !== 'open' && t !== 'chat'
+  const label = (t: SideTab) => (t === 'open' ? 'Open now' : t === 'chat' ? 'Questions and answers' : t === 'manager' ? 'Manager' : monitorLabel[t])
+  const board = (t: SideTab): t is Exclude<SideTab, 'open' | 'chat' | 'manager'> => t !== 'open' && t !== 'chat' && t !== 'manager'
   const count = $derived<Partial<Record<SideTab, number>>>({ activity: store.unread, overview: store.sessions.filter((s) => s.status === 'waiting').length })
   /** In a narrow window the tab lies over the panes, so it opens only when asked. */
   const narrow = new MediaQuery('max-width: 820px')
   let asked = $state(false)
   const tab = $derived(prefs.side && (!narrow.current || asked) ? prefs.side : null)
+  const m = $derived(store.get(prefs.manager))
+  const news = $derived(m ? store.noticesFor(m.id).length : 0)
+  $effect(() => { store.room = tab === 'manager'; return () => (store.room = false) })
+  // Something else opened the chat.
+  $effect(() => { if (store.toRoom) { asked = true; const t = setTimeout(() => (store.toRoom = false), 100); return () => clearTimeout(t) } })
   function choose(t: SideTab) { const close = tab === t; asked = !close; prefs.side = close ? '' : t; savePrefs() }
   const cell = $derived<Extract<Cell, { kind: 'monitor' }> | null>(tab && board(tab) ? { kind: 'monitor', view: tab } : null)
 
@@ -40,16 +47,17 @@
         <Icon name={tabIcon[t]} />{#if count[t]}<i class={{ wait: t === 'overview' }}>{count[t]}</i>{/if}
       </button>
     {/each}
-    <button class={{ on: !!prefs.manager && store.current?.id === prefs.manager }} aria-label="Manager" title="Manager (Ctrl M). One conversation for all your sessions." onclick={openManager}><Icon name="manager" /></button>
+    <button class={{ on: tab === 'manager' }} aria-label={news ? `Manager, ${news}` : 'Manager'} aria-pressed={tab === 'manager'} title="Manager (Ctrl M). One conversation for all your sessions." onclick={() => (tab === 'manager' ? choose('manager') : openManager())}><Icon name="manager" />{#if m?.status === 'waiting'}<i class="wait">!</i>{:else if news}<i>{news}</i>{/if}</button>
     <span></span>
     <button aria-label="Settings" title="Settings" onclick={() => (store.settings = '')}><Icon name="gear" /></button>
   </nav>
   {#if tab}
     <section aria-label={label(tab)} style:width="{prefs.sideWidth}px">
       <header><h2>{label(tab)}</h2>
+        {#if tab === 'manager' && m}<button class="icon" aria-label="Fresh manager" title="Fresh manager. Its successor sees the list of sessions and work, but not this conversation." onclick={() => newManager()}><Icon name="plus" /></button><button class="icon" aria-label="Show the manager as a pane" title="Show as a pane" onclick={() => { choose('manager'); store.beside({ kind: 'session', id: m.id }) }}><Icon name="panes" /></button><SessionMenu s={m} />{/if}
         {#if cell}<button class="icon" aria-label="Show {label(tab)} as a pane" title="Show as a pane" onclick={() => store.beside({ ...cell })}><Icon name="panes" /></button>{/if}
         <button class="icon" aria-label="Close side bar" title="Close" onclick={() => choose(tab)}><Icon name="close" /></button></header>
-      {#if cell}<Monitor {cell} />{:else if tab === 'chat'}<Chat />{:else}<Open />{/if}
+      {#if cell}<Monitor {cell} />{:else if tab === 'chat'}<Chat />{:else if tab === 'manager'}<Room />{:else}<Open />{/if}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="edge" onpointerdown={resize}></div>
     </section>

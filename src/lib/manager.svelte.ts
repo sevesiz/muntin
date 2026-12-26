@@ -33,7 +33,7 @@ export function setManager(id: string) {
 export async function newManager() {
   try {
     const folder = hands ? await hands.folder() : '~/Documents/Muntin/Manager'
-    const id = hands ? hands.create(folder, { name: 'Manager' }) : (store.newSession(folder), store.sessions[0]!.id)
+    const id = hands ? hands.create(folder, { name: 'Manager' }) : store.sampleIn(folder)
     store.get(id)!.title = 'Manager'
     setManager(id)
     openManager()
@@ -41,7 +41,8 @@ export async function newManager() {
 }
 export function openManager() {
   if (!store.get(prefs.manager)) return void newManager()
-  store.goToSession(prefs.manager)
+  if (prefs.rail === 'off' || store.raw[prefs.manager]) store.goToSession(prefs.manager)
+  else store.openRoom()
 }
 
 const state = (s: Session) => (s.run === 'elsewhere' ? 'open in another terminal, so it can’t be messaged' : s.status === 'waiting' ? 'waits for the user' : store.busy(s) ? 'working' : s.awake ? 'idle' : 'asleep')

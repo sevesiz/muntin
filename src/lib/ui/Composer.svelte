@@ -164,7 +164,7 @@
     <div class="pastes">{#each pastes as p (p.from)}<details><summary><b>{p.token.slice(1, -1)}</b><i>{p.text.trim().split('\n')[0]}</i></summary><pre class="scroll">{p.text}</pre><button onclick={() => unfold(p)}>Edit in the message</button></details>{/each}</div>
   {/if}
   <div class="row">
-    <textarea id="in-{session}" rows="1" aria-label="Message" placeholder={held || (s?.status === 'running' ? `Add a message while ${nameOf(s)} works` : 'Message, or / for commands')} value={text}
+    <textarea id="in-{session}" rows="1" aria-label="Message" placeholder={held || (s?.status === 'running' ? `Add a message while ${nameOf(s)} works` : session === prefs.manager ? 'Message the manager' : 'Message, or / for commands')} value={text}
       oninput={(e) => { store.drafts[session] = e.currentTarget.value; pick = 0; hidden = false; caret = e.currentTarget.selectionStart }} onselect={(e) => (caret = e.currentTarget.selectionStart)} onkeydown={key} onpaste={paste} {@attach focus}></textarea>
     {#if mode}<button class="mode" title="Permission mode. Shift+Tab changes it." onclick={() => store.nextMode(session)}>{modeName}</button>{/if}
     {#if s?.canBack && !text}<button class="btn" title="Let the command run on while Claude continues (Ctrl+B)" onclick={() => store.driver?.background(session)}>Background</button>{/if}
