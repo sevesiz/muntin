@@ -62,6 +62,8 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 - **Replace it at any time.** A fresh one starts from the list of sessions and work, without the old one's opinions. Any session can take the role from its menu, or give it back.
 - **Renamed and moved folders.** Say where a folder is now, or pick what Muntin found, and its sessions, to-dos and layouts go on there. This also works without a manager.
 
+![The manager's chat in the side bar, next to three sessions and the usage dashboard](docs/manager.png)
+
 **Let Claude use the window**
 
 Sessions you start here get a few tools and skills. Claude can open a file beside the chat at the right line with a note, show the Git changes, see what your other sessions are doing, add to-dos, and suggest new sessions.
@@ -87,6 +89,7 @@ The tools only change what is on screen, so they run without a permission prompt
 |---|---|
 | ![A session with two agents beside it](docs/agents.png) | ![The side bar with what is open, next to four dashboards](docs/dashboards.png) |
 | ![The start screen, with three sessions ticked](docs/start.png) | ![The editor](docs/editor.png) |
+| ![Nine panes with sessions and dashboards](docs/layout.png) | ![The themes in the settings](docs/themes.png) |
 
 ## Codex (experimental)
 
