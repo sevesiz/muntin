@@ -111,7 +111,13 @@ export class Store {
   /** `installed`: this copy came from the setup file. `ready`: the version that has been downloaded. `waiting`: install it once nothing is working. */
   update = $state({ version: '', installed: false, ready: '', checked: 0, checking: false, waiting: false, busy: 0, error: '', /** Files whose changes would be lost. */ files: [] as { folder: string; path: string }[], check: async () => {}, install: async () => {} })
   /** `on`: Codex is installed and shown. */
-  codex = $state<{ on: boolean; version: string }>({ on: false, version: '' })
+  codex = $state<{
+    on: boolean; version: string
+    /** `out`: it can't answer before someone signs in. `expired`: it refused the account it has. */
+    out: boolean; expired: boolean; account: null | { kind: string; who: string; plan: string }
+    /** Signing in, or why it didn't work. */
+    login: null | { id: string; url: string; code: string; error: string; starting: boolean; /** A code is used because this computer couldn't wait for the browser. */ instead: boolean }
+  }>({ on: false, version: '', out: false, expired: false, account: null, login: null })
   driver = $state.raw<Driver | null>(null)
   ready = $state(true)
   /** The start screen, over the layout from last time. `folder` is where Muntin was opened. */

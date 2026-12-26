@@ -98,7 +98,7 @@ With OpenAI's Codex CLI installed, each new session can use Claude Code or Codex
 - Model, effort and access for one session, or Codex's own defaults in Settings > Codex.
 - Limits next to Claude Code's.
 
-Muntin starts Codex's own `codex app-server` and uses the sign-in that Codex already has. Run `codex login` in a terminal first. Tested with Codex 0.179.0. OpenAI marks this interface as experimental, so an update can break it.
+Muntin starts Codex's own `codex app-server` and uses the sign-in that Codex already has. If there is none, *Sign in with ChatGPT* opens the page that Codex makes for it. Codex keeps the account: Muntin never sees your password or tokens. Tested with Codex 0.179.0. OpenAI marks this interface as experimental, so an update can break it.
 
 Not there yet: Muntin's own tools and the manager role for Codex sessions, and a terminal view. Muntin can't tell when a Codex session is also open in a terminal or editor, so continue it in one place at a time. To hide Codex, turn off *Show Codex* in Settings > Muntin.
 

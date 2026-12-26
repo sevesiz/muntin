@@ -1,5 +1,6 @@
 /** Keeps the limits over a restart, so that the forecast has something to go by and nothing is announced twice. */
 import { clock, take, told, type Limit, type Reading } from './limits'
+import type { Agent } from './types'
 import { store } from './store.svelte'
 
 const KEY = 'muntin.limits'
@@ -12,6 +13,12 @@ export function loadLimits() {
 }
 // Another window of Muntin read something newer.
 addEventListener('storage', (e) => { if (e.key === KEY && store.driver) loadLimits() })
+
+/** Another account has limits of its own. */
+export function forgetLimits(agent: Agent) {
+  store.limits = store.limits.filter((l) => l.agent !== agent)
+  localStorage.setItem(KEY, JSON.stringify(store.limits))
+}
 
 export function reading(r: Reading, sure = true) {
   const now = (time.now = Date.now()), i = store.limits.findIndex((l) => l.key === r.key)
