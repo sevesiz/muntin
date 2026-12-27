@@ -210,6 +210,17 @@ pub fn read_file(folder: String, path: String) -> Result<FileText, String> {
     Ok(FileText { text: text.trim_start_matches('\u{feff}').replace("\r\n", "\n"), modified, eol, bom })
 }
 
+/// The contents of a file inside `folder`, as they are.
+pub fn bytes(folder: &str, path: &str, max: u64) -> Result<Vec<u8>, String> {
+    let file = inside(folder, path)?;
+    let meta = std::fs::metadata(&file).map_err(|e| e.to_string())?;
+    if !meta.is_file() { return Err("This isn’t a file.".into()) }
+    if meta.len() > max { return Err(format!("This file is larger than {} MB.", max / 1_000_000)) }
+    std::fs::read(&file).map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub async fn read_picture(folder: String, path: String) -> Result<tauri::ipc::Response, String> { crate::apart(move || bytes(&folder, &path, 30_000_000)).await.map(tauri::ipc::Response::new) }
+
 /// Written beside the file and then exchanged, so that a full disk or a crash can't leave half of it.
 fn save(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(windows)]

@@ -1,6 +1,6 @@
-import { call } from './files.svelte'
+import { opener } from './opener'
 
-export type Found = { folder: string; path: string }
+export type Found = { folder: string; path: string; /** Which of several, on the phone. */ pick?: number }
 /** Which names in a conversation are files. Asked in groups, because an answer can hold many. */
 class Links {
   private found = $state<Record<string, Found[]>>({})
@@ -25,7 +25,7 @@ class Links {
     for (const [folder, q] of all) {
       const names = [...q.names]
       for (let i = 0; i < names.length; i += 200) {
-        const some = names.slice(i, i + 200), got = await call('find_files', { folder, names: some, seen: [...q.seen] }).catch(() => [])
+        const some = names.slice(i, i + 200), got = await opener.find(folder, some, [...q.seen]).catch(() => [])
         some.forEach((n, j) => { if (got[j]?.length) this.found[`${folder}\n${n}`] = got[j]! })
       }
     }

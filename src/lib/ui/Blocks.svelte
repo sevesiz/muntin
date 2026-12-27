@@ -6,6 +6,7 @@
   import Markdown from './Markdown.svelte'
   import Plan from './Plan.svelte'
   import Question from './Question.svelte'
+  import Sent from './Sent.svelte'
 
   let { blocks, session, folder = store.get(session)?.folder, note }: { blocks: Block[]; session: string; folder?: string; note?: string } = $props()
   /** Its own files first, then every other place that came up. */
@@ -26,11 +27,13 @@
       {#if b.failed}<p class="failed">This edit failed: {b.failed}</p>{/if}
     </figure>
   {:else if b.t === 'tool'}
-    {#if b.output}
-      <details class="tool"><summary><b>{b.name}</b> <span class="arg">{@render arg(b)}</span> <span class="res">{b.result}</span></summary><pre class="scroll">{b.output}</pre></details>
+    {#if b.output || b.images}
+      <details class="tool"><summary><b>{b.name}</b> <span class="arg">{@render arg(b)}</span> <span class="res">{b.result}</span></summary>{#each b.images ?? [] as src}<img {src} alt="What {b.name} gave back" />{/each}{#if b.output}<pre class="scroll">{b.output}</pre>{/if}</details>
     {:else}
       <div class="tool line"><b>{b.name}</b> <span class="arg">{@render arg(b)}</span> <span class="res">{b.result}</span></div>
     {/if}
+  {:else if b.t === 'sent'}
+    <Sent files={b.files} text={b.text} failed={b.failed} {folder} {seen} />
   {:else if b.t === 'question'}
     <Question questions={b.questions} {session} />
   {:else if b.t === 'plan'}
@@ -75,6 +78,7 @@
   .tool summary { cursor: pointer; list-style: none; }
   .tool summary::after { content: ' ›'; }
   .tool[open] summary::after { content: ' ⌄'; }
+  .tool img { display: block; max-width: 100%; margin-top: 6px; border: 1px solid var(--line); border-radius: var(--r); }
   .tool pre { margin-top: 6px; background: var(--code); border-radius: var(--r); }
   .arg { font: 13px var(--mono); overflow-wrap: anywhere; }
   .res { margin-left: 6px; }

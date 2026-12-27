@@ -62,6 +62,8 @@ const defaults = {
   codex: true,
   /** What a new session runs on. */
   agent: 'claude' as Agent,
+  /** Show the sessions to phones that were added, over Tailscale. */
+  phone: false,
   /** Flash the taskbar button for a notice while another window is in front. */
   flash: false,
   /** Look for a new version once a day and download it. */
@@ -79,6 +81,8 @@ function load(): typeof defaults {
 export const prefs = $state(load())
 /** The app also keeps most of them in a file. */
 export const onSave = { run: () => {} }
+/** The setting for phones was changed. */
+export const onPhone = { run: () => {} }
 // Another window of Muntin saved something. Without this, the next save here would undo it.
 addEventListener('storage', (e) => { if (e.key === KEY && e.newValue) Object.assign(prefs, load()) })
 export const savePrefs = () => { localStorage.setItem(KEY, JSON.stringify(prefs)); onSave.run() }

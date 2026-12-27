@@ -7,10 +7,12 @@ export type Block =
   | { t: 'table'; head: string[]; rows: string[][] }
   | { t: 'code'; lang: string; text: string }
   | { t: 'diff'; file: string; lines: [' ' | '+' | '-', string][]; failed?: string }
-  | { t: 'tool'; name: string; arg: string; result: string; output?: string }
+  | { t: 'tool'; name: string; arg: string; result: string; output?: string; /** Pictures that came back, as data addresses. */ images?: string[] }
   | { t: 'ask'; command: string; reason: string; answer?: 'once' | 'always' | 'denied'; noAlways?: boolean }
   | { t: 'question'; questions: Question[] }
   | { t: 'plan'; text: string; auto?: boolean }
+  /** Files that the agent sent to the user. */
+  | { t: 'sent'; files: string[]; text?: string; failed?: string }
   | { t: 'unknown'; kind: string; text: string }
 
 export type Question = { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string; preview?: string }[]; /** Can be left empty. */ optional?: boolean; /** Only the options count, no answer of one's own. */ closed?: boolean; hint?: string; number?: 'any' | 'whole' }
@@ -187,6 +189,7 @@ export function source(b: Block): string {
     case 'ask': return b.command
     case 'question': return b.questions.map((q) => q.question).join('\n')
     case 'plan': return b.text
+    case 'sent': return [...b.files, b.text].filter(Boolean).join('\n')
     case 'unknown': return b.text
   }
 }

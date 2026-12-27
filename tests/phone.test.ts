@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { ago, mentions, merge, pictureOf, rowOf, sorted, talkOf, version, wantOf } from '../src/lib/phone.ts'
+import type { Block, Session, Turn } from '../src/lib/types.ts'
+
+const turn = (id: string, role: Turn['role'], ...blocks: Block[]): Turn => ({ id, role, blocks })
+const p = (text: string): Block => ({ t: 'p', text })
+const session = (turns: Turn[], more: Partial<Session> = {}) => ({ id: 's', title: 'Work', folder: 'C:\\dev\\app', files: [], status: 'idle', turns, ...more }) as unknown as Session
+const talk = (n: number) => Array.from({ length: n }, (_, i) => [turn(`u${i}`, 'user', p(`ask ${i}`)), turn(`c${i}`, 'claude', p(`say ${i}`))]).flat()
+
+test('sessions that wait come first, then those that work', () => {
+  const row = (id: string, status: string, busy: boolean) => rowOf(session(talk(1), { id, status: status as Session['status'] }), [], busy, { last: '', now: '' })
+  assert.deepEqual(sorted([row('a', 'idle', false), row('b', 'working', true), row('c', 'waiting', true)]).map((r) => [r.id, r.state]), [['c', 'needs'], ['b', 'working'], ['a', 'done']])
+})
+test('what a session waits for', () => {
+  const waits = (...blocks: Block[]) => wantOf(session(talk(1), { status: 'waiting', ask: turn('a', 'claude', ...blocks) as Session['ask'] }))
+  assert.equal(wantOf(session(talk(1))), undefined)
+  assert.deepEqual(waits({ t: 'ask', command: 'npm test', reason: 'Runs it' }), { kind: 'command', text: 'npm test', why: 'Runs it' })
+  assert.equal(waits({ t: 'diff', file: 'a.ts', lines: [] }, { t: 'ask', command: 'Edit', reason: '' })!.text, 'Edit a.ts')
+  assert.equal(waits()!.kind, 'other')
+})
+test('only what is new goes to the phone, and it fits what is there', () => {
+  const s = session(talk(20)), first = talkOf(s, false, 12)
+  assert.equal(first.list.length, 12)
+  assert.equal(first.more, true)
+  s.turns.at(-1)!.blocks.push(p('and more'))
+  s.turns.push(turn('u20', 'user', p('next')))
+  const next = talkOf(s, true, 12, first.list.at(-1)!.id), both = merge(first.list, next)
+  assert.equal(next.list.length, 2)
+  assert.deepEqual([both.length, both.at(-2)!.rest[0]!.blocks.length, both.at(-1)!.id], [13, 2, 'u20'])
+  // After a rewind, the last exchange that the phone knows is gone.
+  s.turns = s.turns.slice(0, 10)
+  const again = talkOf(s, false, 12, both.at(-1)!.id)
+  assert.equal(again.since, undefined)
+  assert.equal(merge(both, again).length, 5)
+})
+test('pictures and long output stay on the computer', () => {
+  const tool: Block = { t: 'tool', name: 'Read', arg: 'a.png', result: 'Done', output: 'x'.repeat(9000), images: ['data:image/png;base64,AAAA'] }
+  const s = session([{ ...turn('u', 'user', p('look')), images: ['data:image/png;base64,BBBB'] }, turn('c', 'claude', p('Looking'), tool)]), e = talkOf(s, false, 5).list[0]!, b = e.rest[0]!.blocks[1]!
+  assert.ok(b.t === 'tool' && b.output!.length === 4000)
+  assert.deepEqual([e.ask!.images, b.images], [['u.0'], ['1.0']])
+  assert.equal(pictureOf(s, 'c', '1.0'), 'data:image/png;base64,AAAA')
+  assert.equal(pictureOf(s, 'u', 'u.0'), 'data:image/png;base64,BBBB')
+  assert.equal(pictureOf(s, 'c', '0.0'), undefined)
+  assert.equal(tool.images!.length, 1)
+})
+test('a version changes with the last words and the state', () => {
+  const s = session(talk(2)), a = version(s)
+  s.turns.at(-1)!.blocks.push(p('x'))
+  const b = version(s)
+  s.status = 'waiting'
+  assert.equal(new Set([a, b, version(s)]).size, 3)
+})
+test('a file has to be named in full', () => {
+  const s = session([turn('c', 'claude', p('See `docs/plan.md`, src\\Main.ts:4 and .env.example. The environment is C:/x/shots/one.png.'), { t: 'sent', files: ['D:\\out\\chart.pdf'] })], { files: ['src/used.ts'] })
+  for (const n of ['docs/plan.md', 'plan.md', 'src/main.ts', '.env.example', 'one.png', 'C:\\x\\shots\\one.png', 'D:\\out\\chart.pdf', 'src/used.ts']) assert.ok(mentions(s, n), n)
+  for (const n of ['.env', 'env', 'lan.md', 'plan.m', 'plan', 'secret.txt', 'ex', '']) assert.ok(!mentions(s, n), n)
+})
+test('times are short', () => assert.deepEqual([10, 5 * 60, 7200, 200_000].map((s) => ago(1, s * 1000 + 1)), ['now', '5 min', '2 h', '2 d']))

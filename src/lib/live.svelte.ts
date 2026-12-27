@@ -20,6 +20,7 @@ import { drive } from './panel'
 import { keystrokes, marked, plain, saidIn } from './pastes'
 import { addedToCodex, read as readCodex, blankCodex, codex, connectCodex, perSession, verifyCodex, working } from './codex.svelte'
 import { moved } from './manager'
+import { connectPhone } from './phone.svelte'
 import { asked, connectManager, followManager, managerTools, runManagerTool } from './manager.svelte'
 import { clashes, edits, fileKey } from './clash'
 import { arrived, type Await } from './sent'
@@ -1125,6 +1126,7 @@ export async function connect() {
     },
     folder: () => invoke('manager_folder'),
   })
+  connectPhone({ load: (s) => (s.agent ? readCodex(s) : read(s)), earlier: (id) => both.earlier(id), invoke, channel: (on) => { const c = new Channel<any>(); c.onmessage = on; return c } })
   // Agents come and go only while something works.
   let turn = 0
   every(1500, async () => { if (turn++ % 6 === 0 || store.sessions.some((s) => tabs[s.id] && (s.status !== 'idle' || s.restart || prefs.names[s.id])) || store.agents.some((a) => a.status === 'running')) await refreshAgents() })
