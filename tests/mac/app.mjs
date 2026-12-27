@@ -61,8 +61,8 @@ ok('quits with Command Q', await until(() => !running('MacOS/mtn'), 8000))
 ok('and its session goes on', !!host && running('muntin-host').includes('--host'))
 spawn('/usr/bin/open', ['/Applications/Muntin.app', '--args', work], { env: { HOME: home, PATH: '/usr/bin:/bin' } })
 await wait(9000); look('again')
-// A window of Muntin's own for a command. It asks a second Claude Code for what it shows.
-click(768, 370); await wait(500); type('/context'); await wait(700); enter(); await wait(8000); look('context')
+// A window of Muntin's own for a command. A second Claude Code answers what it shows.
+click(768, 370); await wait(500); type('/status'); await wait(700); enter(); await wait(8000); look('status')
 if (failed) console.log(said().slice(-3000), running('claude'))
 server.close()
 process.exit(failed ? 1 : 0)
