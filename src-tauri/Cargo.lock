@@ -2082,7 +2082,7 @@ dependencies = [
 
 [[package]]
 name = "muntin"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "axum",
  "portable-pty",
