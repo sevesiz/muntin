@@ -640,12 +640,21 @@ export class Store {
     }, ms)
   }
   /** Messages that wait for Claude go back into the message box, to be changed or dropped. */
-  takeBack(id: string) {
+  /** Takes back the messages that wait, for whoever asked: the message box here, or a phone. */
+  async unqueue(id: string): Promise<string | undefined> {
+    const s = this.get(id)
+    if (!s?.waiting) return ''
+    if (this.driver) return this.driver.takeBack(id)
+    const text = (s.queued ?? []).join('\n')
+    Object.assign(s, { queued: [], waiting: 0 })
+    return text
+  }
+  async takeBack(id: string) {
     const s = this.get(id)
     if (!s?.waiting) return
-    if (this.driver) return this.driver.takeBack(id)
-    this.drafts[id] = [...(s.queued ?? []), this.drafts[id]].filter(Boolean).join('\n')
-    Object.assign(s, { queued: [], waiting: 0 })
+    const text = await this.unqueue(id).catch((e) => { this.notify('failed', String(e), id); return undefined })
+    if (text) this.drafts[id] = [text, this.drafts[id]].filter(Boolean).join('\n\n')
+    else if (text === '') this.notify('note', `${s.agent ? 'Codex' : 'Claude'} already has that message.`, id)
   }
   sendNow(id: string) {
     const s = this.get(id)

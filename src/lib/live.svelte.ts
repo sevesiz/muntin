@@ -420,8 +420,8 @@ async function clear(s: Session, tab: string) {
 
 /** Claude Code's own keys for this: Ctrl+X Ctrl+S. Unlike Ctrl+Enter, they work in any terminal. */
 const SEND_NOW = '\x18\x13'
-/** Asks Claude Code for the messages it holds, and moves them from its input to Muntin's. */
-async function takeBack(s: Session) {
+/** Asks Claude Code for the messages it holds, and takes them out of its input. */
+async function takeBack(s: Session): Promise<string | undefined> {
   const tab = tabs[s.id], r = readers.get(s.id)
   if (!tab || !r || s.ask || s.blocked || asking(tab)) return
   const n = r.t.back.length, back = () => readers.get(s.id)?.t.back.slice(n) ?? []
@@ -431,10 +431,10 @@ async function takeBack(s: Session) {
   // Ctrl+K and Ctrl+U clear to both sides of the cursor, a line at a time. Ctrl+C could stop the reply.
   const lines = Math.max(4, (text || (s.queued ?? []).join('\n')).split('\n').length + 2)
   await put(tab, '\x0b'.repeat(lines * 2) + '\x15'.repeat(lines * 2))
-  if (!text) return store.notify('note', 'Claude already has that message.', s.id)
+  if (!text) return ''
   s.queued = []
   s.waiting = 0
-  toBox(s.id, text)
+  return text
 }
 
 /** The last line that a command printed for each terminal. It stays there, so another command must not be taken for its cause. */
@@ -658,7 +658,7 @@ function blankIn(folder: string, id: string = crypto.randomUUID()) {
 
 const driver: Driver = {
   sendNow(id) { const tab = tabs[id], s = store.get(id); if (tab && s && !s.ask && !s.blocked && !asking(tab)) void put(tab, SEND_NOW).catch((e) => fail(id, e)) },
-  takeBack(id) { const s = store.get(id); if (s) void takeBack(s).catch((e) => fail(id, e)) },
+  takeBack: async (id) => { const s = store.get(id); return s && takeBack(s) },
   async send(id, text, images, now) {
     const s = store.get(id)
     if (!s) return

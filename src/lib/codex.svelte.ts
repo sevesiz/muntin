@@ -410,12 +410,12 @@ export const codex: Pick<Driver, (typeof perSession)[number]> = {
     } catch (e) { fail(id, e) }
   },
   sendNow(id) { const s = store.get(id), h = held(id); if (s && h.turn && h.held.length && !s.ask) void steer(s, h.held.splice(0)) },
-  takeBack(id) {
-    const s = store.get(id), h = held(id)
-    if (!s || !h.held.length) return
-    store.drafts[id] = [...h.held, store.drafts[id]].filter(Boolean).join('\n')
+  async takeBack(id) {
+    const s = store.get(id), h = held(id), text = h.held.join('\n')
+    if (!s || !text) return ''
     h.held = []
     pending(s)
+    return text
   },
   answer(id, answer) {
     const s = store.get(id), r = requests.get(s?.ask?.request ?? '')

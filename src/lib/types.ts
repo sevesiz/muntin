@@ -116,8 +116,8 @@ export type Driver = {
   send(id: string, text: string, images: string[], now?: boolean): void
   /** Hurries the messages that wait. */
   sendNow(id: string): void
-  /** Moves the messages that wait into the message box. */
-  takeBack(id: string): void
+  /** Takes back the messages that wait, and gives their words: none if they were read already, undefined if it can't be done now. */
+  takeBack(id: string): Promise<string | undefined>
   answer(id: string, answer: 'once' | 'always' | 'denied'): void
   /** Answers a question or a plan. */
   respond(id: string, reply: Reply): void

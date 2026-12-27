@@ -21,7 +21,7 @@ window.fetch = async (input, init) => {
   if (u.pathname === '/api/state') { for (let i = 0; i < 40; i++) { const now = JSON.stringify(overview()); if (now !== was || !q.has('after')) { was = now; return json({ n: ++n, act: may(), state: overview() }) } await new Promise((r) => setTimeout(r, 250)); if (init?.signal?.aborted) throw 0 } return new Response(null, { status: 204 }) }
   if (u.pathname === '/api/ask') {
     const v = JSON.parse(String(init?.body)), was = opener.find
-    if ((v.what === 'send' || v.what === 'answer') && !may()) return new Response(null, { status: 403 })
+    if (['send', 'answer', 'back', 'hurry'].includes(v.what) && !may()) return new Response(null, { status: 403 })
     if (v.what === 'find') opener.find = here.find
     try { return json(await answer({ id: '', by: 'Phone', ...v }).catch((e) => ({ error: String(e) }))) } finally { opener.find = was }
   }
@@ -31,4 +31,4 @@ window.fetch = async (input, init) => {
   return real(input, init)
 }
 export { fileUrl, link, store }
-Object.assign(window, { store })
+Object.assign(window, { store, link })

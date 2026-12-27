@@ -358,8 +358,8 @@ async fn question(State(site): State<Site>, headers: HeaderMap, Json(mut v): Jso
     if !v.is_object() { return StatusCode::BAD_REQUEST.into_response() }
     match v["what"].as_str() {
         Some("session" | "want" | "picture" | "find") => {}
-        Some("send" | "answer") if who.act => {}
-        Some("send" | "answer") => return StatusCode::FORBIDDEN.into_response(),
+        Some("send" | "answer" | "back" | "hurry") if who.act => {}
+        Some("send" | "answer" | "back" | "hurry") => return StatusCode::FORBIDDEN.into_response(),
         _ => return StatusCode::BAD_REQUEST.into_response(),
     }
     // Whatever the phone wrote there.
@@ -531,7 +531,7 @@ mod tests {
         assert_eq!(code(&say("DELETE /api/push", &host, &cookie, "")), "204");
         assert!(p.devices.lock().unwrap()[0].push.is_none());
         // It only reads until the computer allows more.
-        for what in ["send", "answer"] {
+        for what in ["send", "answer", "back", "hurry"] {
             let ask = || code(&say("POST /api/ask", &host, &cookie, &format!(r#"{{"what":"{what}","session":"a"}}"#)));
             p.devices.lock().unwrap()[0].act = false;
             assert_eq!(ask(), "403");

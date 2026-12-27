@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { link } from './link.svelte'
+  import { link, newKey } from './link.svelte'
   let { id, codex, busy, onsent }: { id: string; codex: boolean; busy: boolean; onsent: () => void } = $props()
   let sending = $state(false), problem = $state('')
   /** The same for a second try, so that a message whose answer got lost isn't sent twice. */
@@ -9,7 +9,7 @@
     e.preventDefault()
     const now = text.trim()
     if (!now || sending) return
-    if (now !== last) { last = now; key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('') }
+    if (now !== last) { last = now; key = newKey() }
     sending = true; problem = ''
     try {
       await link.ask('send', { session: id, text: now, key })

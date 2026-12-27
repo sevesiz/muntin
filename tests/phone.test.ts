@@ -89,3 +89,12 @@ test('a file has to be named in full', () => {
   for (const n of ['.env', 'env', 'lan.md', 'plan.m', 'plan', 'secret.txt', 'ex', '']) assert.ok(!mentions(s, n), n)
 })
 test('times are short', () => assert.deepEqual([10, 5 * 60, 7200, 200_000].map((s) => ago(1, s * 1000 + 1)), ['now', '5 min', '2 h', '2 d']))
+
+test('says whether a sent message can still be taken back', () => {
+  const s = session(talk(1), { status: 'running', queued: ['next'] }), was = talkOf(s, true, 5)
+  assert.deepEqual([was.queued, was.waits], [['next'], false])
+  s.waiting = 1
+  const now = talkOf(s, true, 5)
+  assert.equal(now.waits, true)
+  assert.notEqual(now.v, was.v)
+})

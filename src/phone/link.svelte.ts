@@ -12,6 +12,7 @@ const parse = (hash: string): Spot => {
 }
 function kept(): Record<string, string> { try { return JSON.parse(sessionStorage.getItem('muntin.drafts') ?? '{}') } catch { return {} } }
 type Choices = { picked: Record<number, string[]>; other: Record<number, string>; own: Record<number, boolean>; change: string }
+export const SILENT = 'The computer doesn’t answer.'
 class Link {
   overview = $state.raw<Overview | null>(null)
   /** `new`: this phone wasn't added, or was removed. `lost`: the computer doesn't answer. */
@@ -77,7 +78,7 @@ class Link {
   async ask<T>(what: string, q: Record<string, unknown>): Promise<T> {
     const r = await fetch('/api/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...q, what }) })
     if (r.status === 403) { this.act = false; throw 'This phone only reads. That can be changed on the computer, in Settings > Phone.' }
-    if (!r.ok) throw 'The computer doesn’t answer.'
+    if (!r.ok) throw SILENT
     const a = await r.json()
     if (a?.error) throw a.error
     return a
@@ -106,6 +107,8 @@ class Link {
   say(text: string) { this.said = text; setTimeout(() => { if (this.said === text) this.said = '' }, 1600) }
 }
 export const link = new Link()
+/** Names one request, so that it can be sent again without counting twice. */
+export const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
 
 export const fileUrl = (session: string, name: string, pick = 0, save = false) => `/api/file?${new URLSearchParams({ session, name, pick: String(pick), ...(save && { save: '1' }) })}`
 Object.assign(opener, {

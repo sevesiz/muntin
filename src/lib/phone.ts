@@ -19,7 +19,7 @@ export type Row = {
 }
 /** `tabs`: as on the computer, with their sessions in the order of the panes. `at`: the one that is open there. */
 export type Overview = { computer: string; palette: string; tabs: { id: string; name: string; ids: string[] }[]; at: string; rows: Row[]; manager: string }
-export type Talk = { name: string; place: string; codex: boolean; live: boolean; more: boolean; want?: Want; /** Sent, but not read yet. */ queued?: string[]; v: string; list: Exchange[]; /** The list replaces what follows this exchange, and the exchange itself. */ since?: string }
+export type Talk = { name: string; place: string; codex: boolean; live: boolean; more: boolean; want?: Want; /** Sent, but not read yet. */ queued?: string[]; /** Those can still be hurried or taken back. */ waits?: boolean; v: string; list: Exchange[]; /** The list replaces what follows this exchange, and the exchange itself. */ since?: string }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
@@ -62,7 +62,7 @@ export const keepPlanning = (change: string) => (change.trim() ? `The user wants
 /** Differs when anything on the page of a session would. */
 export function version(s: Session): string {
   const t = s.turns.at(-1), b = t?.blocks.at(-1)
-  return [s.turns.length, t?.id ?? '', t?.blocks.length ?? 0, t?.end ?? 0, b ? source(b).length : 0, b?.t === 'tool' ? b.result : '', s.status, s.ask?.request ?? '', s.queued?.length ?? 0].join('.')
+  return [s.turns.length, t?.id ?? '', t?.blocks.length ?? 0, t?.end ?? 0, b ? source(b).length : 0, b?.t === 'tool' ? b.result : '', s.status, s.ask?.request ?? '', s.queued?.length ?? 0, s.waiting ?? 0].join('.')
 }
 
 export function rowOf(s: Session, tabs: string[], busy: boolean, said: { last: string; now: string }): Row {
@@ -96,7 +96,7 @@ export function pictureOf(s: Session, turn: string, ref: string): string | undef
 export function talkOf(s: Session, busy: boolean, count: number, since?: string): Talk {
   const all = exchanges(s.turns), shown = all.slice(-count), at = since ? shown.findIndex((e) => e.id === since) : -1
   return {
-    name: s.title || folderName(s.folder), place: s.folder, codex: !!s.agent, live: busy, more: all.length > shown.length || !!s.more, want: wantOf(s, true), ...(s.queued?.length && { queued: s.queued.map((t) => clip(t, 2000)) }), v: version(s),
+    name: s.title || folderName(s.folder), place: s.folder, codex: !!s.agent, live: busy, more: all.length > shown.length || !!s.more, want: wantOf(s, true), ...(s.queued?.length && { queued: s.queued.map((t) => clip(t, 2000)), waits: !!s.waiting }), v: version(s),
     ...(at >= 0 && { since }), list: shown.slice(Math.max(0, at)).map((e) => ({ id: e.id, ask: e.ask && light(e.ask), rest: e.rest.map(light) })),
   }
 }

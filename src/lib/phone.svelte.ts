@@ -32,16 +32,37 @@ export function overview(): Overview {
 
 /** Messages that arrived. A phone that lost its connection sends the same one again. */
 const taken = new Map<string, Promise<unknown>>()
-async function send(s: Session, text: string) {
-  if (!text.trim() || text.length > 30_000) throw 'This message is empty or too long.'
+function reachable(s: Session) {
   if (s.ask || s.blocked || s.status === 'waiting') throw 'It waits for an answer first.'
   if (s.run === 'elsewhere') throw 'Another program has this session open.'
   if (store.raw[s.id]) throw 'Its terminal is open on the computer.'
+}
+async function send(s: Session, text: string) {
+  if (!text.trim() || text.length > 30_000) throw 'This message is empty or too long.'
+  reachable(s)
   // Most of the others open something on the computer's screen.
   const command = /^\/[\w:.-]+(?=\s|$)/.exec(text)?.[0]
   if (command && command !== '/compact' && !(await store.addedIn(s.folder, s.agent)).some((c) => c.name === command)) throw `${command} works only on the computer. From here, skills, your own commands and /compact do.`
   store.send(s.id, text, [])
   return {}
+}
+/** Gives the words to the phone, not to the message box here. */
+async function takeBack(s: Session) {
+  reachable(s)
+  const text = await store.unqueue(s.id)
+  if (text === undefined) throw 'That isn’t possible right now. Try again.'
+  if (!text) throw `${s.agent ? 'Codex' : 'Claude'} already has that message.`
+  return { text }
+}
+/** Does what a phone asked once, however often its request arrives. */
+function once(key: string, act: () => Promise<unknown>) {
+  const was = taken.get(key)
+  if (was) return was
+  const now = act()
+  taken.set(key, now)
+  now.catch(() => taken.delete(key))
+  if (taken.size > 100) taken.delete(taken.keys().next().value!)
+  return now
 }
 function reply(s: Session, q: Ask) {
   const r = replyOf(s, q)
@@ -54,7 +75,7 @@ function reply(s: Session, q: Ask) {
   return {}
 }
 
-/** What a phone may ask. The server passes 'send' and 'answer' on only for phones that may. */
+/** What a phone may ask. The server passes on what changes something only for phones that may. */
 export async function answer(q: Ask): Promise<unknown> {
   switch (q.what) {
     case 'session': {
@@ -66,15 +87,14 @@ export async function answer(q: Ask): Promise<unknown> {
     }
     case 'want': return { want: wantOf(known(q.session), true) }
     case 'answer': return reply(known(q.session), q)
-    case 'send': {
-      const s = known(q.session), key = String(q.key)
-      const was = taken.get(key)
-      if (was) return was
-      const now = send(s, String(q.text ?? ''))
-      taken.set(key, now)
-      now.catch(() => taken.delete(key))
-      if (taken.size > 100) taken.delete(taken.keys().next().value!)
-      return now
+    case 'send': { const s = known(q.session); return once(String(q.key), () => send(s, String(q.text ?? ''))) }
+    case 'back': { const s = known(q.session); return once(String(q.key), () => takeBack(s)) }
+    case 'hurry': {
+      const s = known(q.session)
+      reachable(s)
+      if (!s.waiting) throw `${s.agent ? 'Codex' : 'Claude'} already has that message.`
+      store.sendNow(s.id)
+      return {}
     }
     case 'picture': return { src: pictureOf(known(q.session), String(q.turn), String(q.ref)) ?? '' }
     case 'find': {
