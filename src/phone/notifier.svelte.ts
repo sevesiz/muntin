@@ -37,7 +37,7 @@ class Notifier {
   turnOn() {
     return this.run(async () => {
       const said = await Notification.requestPermission()
-      if (said !== 'granted') { if (said === 'denied') this.state = 'denied'; return }
+      if (said !== 'granted') { if (said === 'denied') { this.state = 'denied'; return } throw 'The phone hasn’t allowed it yet. Tap Turn on again, and choose Allow when the browser asks. If it doesn’t ask, allow notifications for the browser in the settings of the phone.' }
       await navigator.serviceWorker.register('/sw.js')
       const { pushManager } = await navigator.serviceWorker.ready
       // One from before can be for another key.

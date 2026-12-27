@@ -374,7 +374,7 @@ async fn wishes(State(site): State<Site>, headers: HeaderMap) -> Response {
 }
 async fn wish(State(site): State<Site>, headers: HeaderMap, Json(w): Json<Wish>) -> Response {
     let Some(who) = site.shared.who(&headers) else { return StatusCode::UNAUTHORIZED.into_response() };
-    if !w.sub.valid() { return (StatusCode::UNPROCESSABLE_ENTITY, "Muntin doesn’t know the notification service of this browser.").into_response() }
+    if !w.sub.valid() { let at = reqwest::Url::parse(&w.sub.endpoint).ok().and_then(|u| u.host_str().map(|h| h.chars().take(80).collect::<String>())).unwrap_or_default(); return (StatusCode::UNPROCESSABLE_ENTITY, format!("Muntin can’t use the notification service of this browser. {at}")).into_response() }
     site.shared.wish(&who.id, Some(w));
     site.shared.tell(json!({ "what": "devices" }));
     StatusCode::NO_CONTENT.into_response()
@@ -521,7 +521,7 @@ mod tests {
         // Nothing answers without a window, and a phone can't ask what only the server may.
         assert_eq!(code(&say("POST /api/ask", &host, &cookie, r#"{"what":"session"}"#)), "504");
         assert_eq!(code(&say("POST /api/ask", &host, &cookie, r#"{"what":"place"}"#)), "400");
-        // Notifications go to a browser's service, and nowhere else.
+        // Notifications go to a service on the internet, and nowhere in the computer's own network.
         let key = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
         let wish = |to: &str| code(&say("POST /api/push", &host, &cookie, &json!({ "endpoint": to, "p256dh": key, "auth": "BTBZMqHH6r4Tts7J_aSIgg", "done": true }).to_string()));
         assert_eq!(wish("https://127.0.0.1/x"), "422");
