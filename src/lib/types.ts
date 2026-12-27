@@ -1,5 +1,4 @@
-import type { Look, Screen } from './menus'
-import type { Doing } from './panel'
+import type { Choices } from './menus'
 
 export type Block =
   | { t: 'p'; text: string; pasted?: true }
@@ -129,24 +128,11 @@ export type Driver = {
   sleep(id: string): void
   stop(id: string): void
   signIn(id: string): void
-  /** Opens one of Claude Code's menus out of sight and reads it. Rejects with the reason when it can't. */
-  openMenu(id: string, command: string): Promise<Screen>
-  /** Reads the open menu again. Null when it has closed. */
-  look(id: string): Look | null
-  /** Does what was clicked on a screen that Muntin draws. */
-  drive(id: string, what: Doing): Promise<void>
   /** Its message box is there again, so no menu covers it. */
   boxed(id: string): boolean
-  /** Presses one of the keys that the menu offers. */
-  press(id: string, key: string): Promise<void>
-  /** Moves to a line and presses Enter. */
-  choose(id: string, line: string): Promise<Screen | null>
-  menuBack(id: string): Promise<Screen | null>
   closeMenu(id: string): Promise<void>
-  /** Hands the open menu to the terminal. */
-  showMenu(id: string): void
   /** Opens the rewind menu at a message. */
-  rewindTo(id: string, turn: string): Promise<Screen & { kind: 'options' }>
+  rewindTo(id: string, turn: string): Promise<Choices>
   rewind(id: string, turn: string, option: string): Promise<void>
   install(): void
   /** Makes a folder for a new session in Muntin's own folder, and returns where it is. */

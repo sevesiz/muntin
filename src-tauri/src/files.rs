@@ -199,6 +199,8 @@ fn project(folder: &str) -> Option<PathBuf> {
     // It shortens longer names in a way of its own.
     (name.len() <= 200).then(|| crate::config_dir().join("projects").join(name))
 }
+/// Where Claude Code keeps its own notes about a folder.
+pub fn memory_dir(folder: &str) -> Option<PathBuf> { project(folder).map(|p| p.join("memory")) }
 /// Notes that Claude Code kept for a folder go along when the folder has moved. Nothing is replaced, and the old ones stay.
 #[tauri::command(async)]
 pub fn move_memory(from: String, to: String) -> Result<u32, String> {

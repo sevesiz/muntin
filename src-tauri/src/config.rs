@@ -5,13 +5,13 @@ use std::path::{Path, PathBuf};
 
 const KEYS: [&str; 9] = ["model", "effortLevel", "permissions.defaultMode", "outputStyle", "language", "autoMemoryEnabled", "remoteControlAtStartup", "cleanupPeriodDays", "attribution"];
 
-/// Claude Code saves effort for each model: `modelSettings.<model>.effortLevel`.
+/// Claude Code saves effort for each model: `modelSettings.<model>.effortLevel`. `skillOverrides.<skill>` hides a skill.
 fn known(key: &str) -> bool {
-    KEYS.contains(&key) || key.strip_prefix("modelSettings.").and_then(|k| k.strip_suffix(".effortLevel")).is_some_and(|m| m.starts_with("claude-") && !m.contains('.'))
+    KEYS.contains(&key) || key.strip_prefix("skillOverrides.").is_some_and(|s| !s.is_empty() && !s.contains('.')) || key.strip_prefix("modelSettings.").and_then(|k| k.strip_suffix(".effortLevel")).is_some_and(|m| m.starts_with("claude-") && !m.contains('.'))
 }
 
 /// Settings for one folder go to the file that Claude Code keeps for you alone, not the one shared through Git.
-fn file(folder: Option<&str>) -> Result<PathBuf, String> {
+pub fn file(folder: Option<&str>) -> Result<PathBuf, String> {
     match folder {
         None => Ok(crate::config_dir().join("settings.json")),
         Some(f) if crate::is_dir(f) => Ok(Path::new(f).join(".claude").join("settings.local.json")),
@@ -19,7 +19,7 @@ fn file(folder: Option<&str>) -> Result<PathBuf, String> {
     }
 }
 
-fn load(path: &Path) -> Result<Map<String, Value>, String> {
+pub fn load(path: &Path) -> Result<Map<String, Value>, String> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
@@ -34,7 +34,8 @@ fn load(path: &Path) -> Result<Map<String, Value>, String> {
 fn pick(all: &Map<String, Value>) -> Value {
     let all = Value::Object(all.clone());
     let models = all["modelSettings"].as_object().into_iter().flat_map(|m| m.keys()).map(|m| format!("modelSettings.{m}.effortLevel")).filter(|k| known(k));
-    KEYS.iter().map(|k| k.to_string()).chain(models).filter_map(|k| { let v = k.split('.').try_fold(&all, |v, part| v.get(part))?.clone(); Some((k, v)) }).collect::<Map<_, _>>().into()
+    let skills = all["skillOverrides"].as_object().into_iter().flat_map(|m| m.keys()).map(|s| format!("skillOverrides.{s}")).filter(|k| known(k));
+    KEYS.iter().map(|k| k.to_string()).chain(models).chain(skills).filter_map(|k| { let v = k.split('.').try_fold(&all, |v, part| v.get(part))?.clone(); Some((k, v)) }).collect::<Map<_, _>>().into()
 }
 
 fn change(all: &mut Map<String, Value>, key: &str, value: Value) -> Result<(), String> {
@@ -49,7 +50,7 @@ fn change(all: &mut Map<String, Value>, key: &str, value: Value) -> Result<(), S
     Ok(())
 }
 
-fn save(path: &Path, all: &Map<String, Value>) -> Result<(), String> {
+pub fn save(path: &Path, all: &Map<String, Value>) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("{}: {e}", path.display());
     // A settings file may be a link into a folder of dotfiles, which should stay a link.
     let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
@@ -72,11 +73,13 @@ pub fn read_config(folder: Option<String>) -> Result<Value, String> {
     Ok(out)
 }
 
+/// One change at a time, so that none is lost.
+pub static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Changes one setting and leaves the rest of the file as it is. `null` goes back to the default.
 #[tauri::command(async)]
 pub fn write_config(folder: Option<String>, key: String, value: Value) -> Result<(), String> {
     if !known(&key) { return Err(format!("Muntin doesn’t change “{key}”.")) }
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock().unwrap();
     let path = file(folder.as_deref())?;
     let mut all = load(&path)?;
@@ -120,7 +123,9 @@ mod tests {
         assert_eq!(pick(&all), json!({ "modelSettings.claude-a.effortLevel": "low", "modelSettings.claude-b.effortLevel": "high" }));
         change(&mut all, "modelSettings.claude-a.effortLevel", Value::Null).unwrap();
         change(&mut all, "modelSettings.claude-b.effortLevel", Value::Null).unwrap();
-        assert_eq!(Value::Object(all), json!({ "modelSettings": { "claude-a": { "autoCompactWindow": 1 } } }));
+        assert_eq!(Value::Object(all.clone()), json!({ "modelSettings": { "claude-a": { "autoCompactWindow": 1 } } }));
+        change(&mut all, "skillOverrides.x:tidy", json!("off")).unwrap();
+        assert_eq!(pick(&all), json!({ "skillOverrides.x:tidy": "off" }));
         assert!(!known("hooks") && !known("modelSettings.claude-a.maxEffortLevel") && !known("permissions.allow"));
     }
     #[test]
