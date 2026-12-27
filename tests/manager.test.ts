@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compose, moved, newsRule, notSaid, report, reportLine, tail, userSaid, worth, type News } from '../src/lib/manager.ts'
+import { compose, inFull, moved, newsRule, notSaid, report, reportLine, tail, userSaid, worth, type News } from '../src/lib/manager.ts'
 import { Transcript } from '../src/lib/transcript.ts'
 import type { Turn } from '../src/lib/types.ts'
 
@@ -12,6 +12,28 @@ test('only what the user wrote counts as the user’s words', () => {
   assert.equal(notSaid(['Drop it'], said), 'Drop it')
   assert.equal(notSaid([' '], said), ' ')
 })
+test('a passage is sent with its whole sentence', () => {
+  const full = (words: string[], ...said: string[]) => inFull(words, said).join('\n---\n')
+  assert.equal(full(['테스트는 삭제'], '테스트는 삭제하지 마'), '테스트는 삭제하지 마')
+  assert.equal(full(['delete the tests'], 'Don’t delete the tests'), 'Don’t delete the tests')
+  assert.equal(full(['tests'], 'Leave some, e.g. tests, alone.'), 'Leave some, e.g. tests, alone.')
+  assert.equal(full(['Fix a.ts'], 'Fix a.ts now. Push it! Then v1.2 is done.'), 'Fix a.ts now.\n[…]')
+  assert.equal(full(['it! Then'], 'Fix a.ts now. Push it! Then stop.'), '[…]\nPush it! Then stop.')
+  assert.equal(full(['one', 'three'], 'one\ntwo\n\nthree'), 'one\n[…]\nthree')
+  assert.equal(full(['one two'], 'one\ntwo'), 'one\ntwo')
+})
+test('an item brings what stands above its list', () => {
+  const said = 'Fix the login.\n\n하지 말 것:\n\n- 테스트 삭제\n- 배포\n  - 운영 서버. 특히 금요일\n\n끝.'
+  assert.deepEqual(inFull(['테스트 삭제'], [said]), ['[…]\n하지 말 것:\n\n- 테스트 삭제\n[…]'])
+  assert.deepEqual(inFull(['금요일'], [said]), ['[…]\n하지 말 것:\n[…]\n- 배포\n[…]\n특히 금요일\n[…]'])
+  assert.deepEqual(inFull(['push'], ['Never:\ndelete tests\npush']), ['Never:\n[…]\npush'])
+  assert.deepEqual(inFull(['1. delete'], ['Do not\n1. delete it\n2. push']), ['Do not\n1. delete it\n[…]'])
+})
+test('what the user said last counts', () => {
+  assert.deepEqual(inFull(['delete the tests'], ['delete the tests', 'no, don’t delete the tests']), ['no, don’t delete the tests'])
+  assert.deepEqual(inFull(['b', 'a'], ['a', 'b']), ['a', 'b'])
+})
+test('left out words are pointed out', () => assert.match(compose(['Fix it.\n[…]'], ''), /^Fix it\.\n\[…\]\n\nNote from the manager session, not from the user:\nAt \[…\] the user said more/))
 test('a note is marked as not from the user', () => {
   assert.equal(compose(['Fix it'], ''), 'Fix it')
   assert.match(compose(['Fix it'], 'See a.ts'), /^Fix it\n\nNote from the manager session, not from the user:\nSee a\.ts$/)

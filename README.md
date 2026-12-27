@@ -63,7 +63,7 @@ Turn this on in Settings > Phone, and scan a code with the phone's camera. The p
 
 `Ctrl+M` opens the manager, a session that you talk to about all the others. Its chat stands in the side bar, so your panes stay as they are. A button there makes it a pane.
 
-- **It passes on your words, not its own.** Muntin checks that what it sends is an exact passage from your messages. Anything it adds, such as a file path, is marked as a note that isn't from you. So the sessions that do the work keep their own judgment.
+- **It passes on your words, not its own.** Muntin checks that what it sends is from your messages, always sends whole sentences, and marks where you said more. "Delete the tests" can't be cut out of "Don't delete the tests". Anything it adds, such as a file path, is marked as a note that isn't from you. So the sessions that do the work keep their own judgment.
 - **It can't do the work itself.** It has no tools to edit files or run commands, and it can't answer a permission request. Claude Code asks you before it sends something, starts or stops a session, as your permission mode says.
 - **It keeps you posted.** When any session finishes, gets stuck or needs you, the manager tells you in its conversation, also about work you started elsewhere. Answer it there, and it passes that on. What is in progress stands at the top, with requests you can answer.
 - **You choose the news.** Every time, only what's important, or nothing: for a session, a tab, a folder, or all of them. Tell the manager, such as "from this tab only what needs me, and nothing about the docs", or set it in Settings > Manager. What you leave out doesn't wake the manager, so it uses none of your limit.

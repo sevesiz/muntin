@@ -3,7 +3,7 @@ import { gist } from './activity'
 import { call } from './files.svelte'
 import { findMoved, isFolder, moveFolder } from './folders.svelte'
 import { isReport } from './exchange'
-import { compose, newsLabel, newsRule, notSaid, report, tail, userSaid, worth, type News, type NewsLevel, type Work } from './manager'
+import { compose, CUT, inFull, newsLabel, newsRule, notSaid, report, tail, userSaid, worth, type News, type NewsLevel, type Work } from './manager'
 import { prefs, savePrefs, sessionChoices } from './settings.svelte'
 import { store } from './store.svelte'
 import { source, type Options, type Session } from './types'
@@ -97,13 +97,14 @@ export async function runManagerTool(m: Session, name: string, args: Record<stri
   const message = (most: number) => {
     const words = (Array.isArray(args.words) ? args.words : [args.words]).filter((w): w is string => typeof w === 'string').slice(0, 12)
     if (!words.length) throw 'Give the user’s words.'
-    const bad = notSaid(words, userSaid(m.turns, m.queued))
+    const said = userSaid(m.turns, m.queued), bad = notSaid(words, said)
     if (bad !== undefined) throw `The user didn’t write this here: “${bad.slice(0, 160)}”. Use exact passages from the user’s messages in this conversation. Facts of your own go in note.`
     const turn = m.turns.findLast((t) => t.role === 'user')?.id ?? ''
     if (since.turn !== turn) since = { turn, n: 0 }
     if (since.n >= MOST) throw 'You have sent a lot since the user last wrote. Tell the user where things stand and wait.'
     since.n++
-    return { text: compose(words, str(args.note, most)), words: words.join(' ').replaceAll(/\s+/g, ' ').slice(0, 200) }
+    const full = inFull(words, said)
+    return { text: compose(full, str(args.note, most)), words: full.join(' ').replaceAll(CUT, '').replaceAll(/\s+/g, ' ').slice(0, 200) }
   }
   /** Nothing that another session says in a report may change what the user set up. */
   const userAsked = async () => {
@@ -325,7 +326,9 @@ export function followManager(from: string, to: string) {
 }
 /** How a request of the manager reads. */
 export function asked(tool: string, input: Record<string, any>): string | undefined {
-  const title = store.get(String(input.session))?.title, body = [...(Array.isArray(input.words) ? input.words : []), input.note && `Note: ${input.note}`].filter(Boolean).join('\n\n')
+  const m = store.get(prefs.manager), words: string[] = Array.isArray(input.words) ? input.words.filter((w: unknown) => typeof w === 'string') : [], said = m ? userSaid(m.turns, m.queued) : []
+  // As it will be sent. Words that the user didn't write are refused later.
+  const title = store.get(String(input.session))?.title, body = [...(notSaid(words, said) === undefined ? inFull(words, said) : words), input.note && `Note: ${input.note}`].filter(Boolean).join('\n\n')
   switch (tool) {
     case 'send_message': return `Send to “${title}”\n\n${body}`
     case 'start_session': return `Start “${input.title}” in ${input.folder}${input.worktree ? ', in its own worktree' : ''}${input.model ? `, with ${input.model}` : ''}\n\n${body}`
