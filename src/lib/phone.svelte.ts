@@ -14,13 +14,16 @@ let hands: Hands | undefined
 /** When a phone last asked for news, and the session that is open on it. */
 let here = 0, open = ''
 
-const known = (id: unknown) => { const s = typeof id === 'string' ? store.sessions.find((x) => x.id === id) : undefined; if (!s) throw 'This session isn’t open on the computer.'; return s }
+/** The sessions that a phone may see: those in a tab, awake or at work. */
+const inTabs = () => new Set(store.phoneTabs().flatMap((t) => t.ids))
+const shown = (s: Session, tabs: { has(id: string): boolean }) => !s.parent && (tabs.has(s.id) || s.awake || s.status !== 'idle')
+const known = (id: unknown) => { const s = store.sessions.find((x) => x.id === id && (x.id === prefs.manager || shown(x, inTabs()))); if (!s) throw 'This session isn’t open on the computer.'; return s }
 const held = (s: Session) => [...s.files, ...(s.places ?? [])]
 
 export function overview(): Overview {
   const tabs = store.phoneTabs(), where = new Map<string, string[]>()
   for (const t of tabs) for (const id of t.ids) where.set(id, [...(where.get(id) ?? []), t.id])
-  const rows: Row[] = store.sessions.filter((s) => s.id !== prefs.manager && !s.parent && (where.has(s.id) || s.awake || s.status !== 'idle') && (s.turns.length || !s.fresh)).map((s) => {
+  const rows: Row[] = store.sessions.filter((s) => s.id !== prefs.manager && shown(s, where) && (s.turns.length || !s.fresh)).map((s) => {
     const doing = activity(s, 1).log.at(-1)
     return rowOf(s, where.get(s.id) ?? [], store.busy(s), { last: gist(s), now: doing ? `${doing.name} ${doing.arg}` : '' })
   })
@@ -57,7 +60,7 @@ async function news() {
   if (!hands || sending || Date.now() - here > 40_000) return
   sending = true
   try {
-    const s = store.get(open), tabs = new Set(store.phoneTabs().flatMap((t) => t.ids))
+    const s = store.get(open), tabs = inTabs()
     // Sessions in other tabs may not have been read yet.
     await Promise.all([...store.sessions.filter((x) => tabs.has(x.id) && !x.loaded && !x.fresh).slice(0, 6), ...(s ? [s] : [])].map((x) => hands!.load(x).catch(() => {})))
     const now = JSON.stringify(overview())
