@@ -5,12 +5,16 @@ export type Exchange = { id: string; ask?: Turn; rest: Turn[] }
 /** Something that happened on the way to an answer: a block, or a line from Claude Code itself. */
 export type Step = Block | { t: 'note'; text: string }
 
+const textOf = (t: Turn) => t.blocks.map((b) => (b.t === 'p' ? b.text : '')).join('\n').trim()
 const same = (a: Turn[], b: Turn[]) => a.length === b.length && a.every((t, i) => t === b[i])
-/** Keeps the objects from last time where nothing changed, so only the exchange that grew is drawn again. */
-export function exchanges(turns: Turn[], before: Exchange[] = []): Exchange[] {
+/** What the manager was told about the others, and not by the user. */
+export const isReport = (t?: Turn) => t?.role === 'note' && textOf(t).startsWith('Report: ')
+/** `apart`: a report begins an exchange of its own. Keeps the objects from last time where nothing changed, so only the exchange that grew is drawn again. */
+export function exchanges(turns: Turn[], before: Exchange[] = [], apart = false): Exchange[] {
   const out: Exchange[] = []
   for (const t of turns) {
     if (t.role === 'user') out.push({ id: t.id, ask: t, rest: [] })
+    else if (apart && isReport(t)) out.push({ id: t.id, rest: [t] })
     else if (out.length) out.at(-1)!.rest.push(t)
     else out.push({ id: `before ${t.id}`, rest: [t] })
   }
@@ -19,7 +23,6 @@ export function exchanges(turns: Turn[], before: Exchange[] = []): Exchange[] {
 }
 
 const isStep = (b: Step) => b.t === 'diff' || b.t === 'tool' || b.t === 'unknown' || (b.t === 'ask' && !!b.answer)
-const textOf = (t: Turn) => t.blocks.map((b) => (b.t === 'p' ? b.text : '')).join('\n').trim()
 /** The answer is what Claude wrote after its last piece of work. The rest is how it got there. */
 export function parts(rest: Turn[]) {
   const all: Step[] = [], compacted = rest.some((t) => t.compact)
@@ -34,6 +37,18 @@ export function parts(rest: Turn[]) {
     answer: end.filter((s): s is Block => s.t !== 'note'),
     notes: end.flatMap((s) => (s.t === 'note' ? [s.text] : [])),
   }
+}
+
+/** What Claude said on the way, and the work in between. Lines from Claude Code itself go with the work. */
+export function stages(steps: Step[]): ({ said: Block[] } | { work: Step[] })[] {
+  const out: ({ said: Block[] } | { work: Step[] })[] = []
+  for (const s of steps) {
+    const was = out.at(-1)
+    if (isStep(s) || s.t === 'note') { if (was && 'work' in was) was.work.push(s); else out.push({ work: [s] }) }
+    else if (was && 'said' in was) was.said.push(s as Block)
+    else out.push({ said: [s as Block] })
+  }
+  return out
 }
 
 const kinds: [string, string, RegExp][] = [

@@ -1,7 +1,7 @@
 {
   "name": "muntin",
   "private": true,
-  "version": "0.1.14",
+  "version": "0.2.0",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -33,6 +33,7 @@
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "codemirror": "^6.0.2",
-    "marked": "^18.4.2"
+    "marked": "^18.4.2",
+    "uqr": "^0.1.3"
   }
 }

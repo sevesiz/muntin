@@ -28,6 +28,7 @@ export async function moveFolder(from: string, to: string): Promise<number> {
   for (const s of store.sessions) { const now = moved(s.folder, prefs.moved); if (now !== s.folder) { s.folder = now; s.gone = false; n++ } }
   store.cells = store.cells.map(at)
   store.tabs = store.tabs.map((t) => ({ ...t, cells: t.cells.map(at) }))
+  for (const r of prefs.news) if (r.on === 'folder') r.key = moved(r.key, prefs.moved)
   for (const t of prefs.todos) t.folder = moved(t.folder, prefs.moved)
   prefs.workspaces = $state.snapshot(prefs.workspaces).map((w) => ({ ...w, cells: w.cells.map(at) }))
   savePrefs()

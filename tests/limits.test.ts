@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { forecast, limitName, long, take, told, type Limit, type Reading } from '../src/lib/limits.ts'
+import { current, forecast, limitName, long, shortName, take, told, type Limit, type Reading } from '../src/lib/limits.ts'
 
 const min = 60_000, hour = 60 * min, day = 24 * hour, now = new Date(2026, 11, 22, 12).getTime()
 const read = (used: number, reset = now + 2 * hour, length = 5 * hour): Reading => ({ key: 'k', agent: 'claude', name: '5-hour limit', used, reset, length })
@@ -53,5 +53,13 @@ test('without a reset time, or once it is over, there is no forecast', () => {
 })
 test('names and lengths', () => {
   assert.deepEqual([300, 10_080, 43_200, null].map(limitName), ['5-hour limit', 'Weekly limit', '30-day limit', 'Limit'])
+  assert.deepEqual([300, 10_080, 43_200, null].map(shortName), ['5h', 'week', '30d', 'limit'])
   assert.deepEqual([20 * min, 65 * min, 13.4 * hour, 50 * hour].map(long), ['20 min', '1 h 5 min', '13 h', '2 d 2 h'])
+})
+test('a limit that the plan no longer has goes once its window is over', () => {
+  const l = (key: string, agent: 'claude' | 'codex', reset: number): Limit => ({ ...read(10, reset), key, agent, at: now, past: [], told: 0 })
+  const all = [l('5h', 'claude', now - 1), l('week', 'claude', now + day), l('old', 'codex', now - 1)]
+  assert.deepEqual(current(all, 'claude', ['week'], now).map((x) => x.key), ['week', 'old'])
+  // Still running, so it may only be missing from this answer.
+  assert.deepEqual(current(all, 'claude', ['5h'], now).map((x) => x.key), ['5h', 'week', 'old'])
 })

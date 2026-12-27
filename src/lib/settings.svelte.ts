@@ -1,5 +1,6 @@
+import { viewOf } from './claude'
 import type { Zone } from './hover'
-import type { Work } from './manager'
+import type { News, Work } from './manager'
 import type { Tree } from './layout'
 import type { FontName, ThemeName } from './themes'
 import type { Agent, Cell, NoticeKind, Options, SideTab, Todo } from './types'
@@ -19,8 +20,10 @@ const defaults = {
   /** The session that passes work on to the others, what the user added to its instructions, and what it gave out. */
   manager: '',
   managerNotes: '',
-  /** What it is told about: every session, only what it passed on, or nothing. */
-  managerReports: 'all' as 'all' | 'given' | 'off',
+  workFolded: false,
+  /** What it is told about where `news` has no closer choice. `given`: only what it passed on. */
+  managerReports: 'all' as 'all' | 'important' | 'given' | 'off',
+  news: [] as News[],
   work: [] as Work[],
   /** Folders that were renamed or moved, and where they are now. */
   moved: {} as Record<string, string>,
@@ -60,6 +63,10 @@ const defaults = {
   codex: true,
   /** What a new session runs on. */
   agent: 'claude' as Agent,
+  /** Show the sessions to phones that were added, over Tailscale. */
+  phone: false,
+  /** Notify those phones. The page then needs HTTPS, and with it a public certificate. */
+  phoneAlerts: false,
   /** Flash the taskbar button for a notice while another window is in front. */
   flash: false,
   /** Look for a new version once a day and download it. */
@@ -77,6 +84,8 @@ function load(): typeof defaults {
 export const prefs = $state(load())
 /** The app also keeps most of them in a file. */
 export const onSave = { run: () => {} }
+/** The setting for phones was changed. */
+export const onPhone = { run: () => {} }
 // Another window of Muntin saved something. Without this, the next save here would undo it.
 addEventListener('storage', (e) => { if (e.key === KEY && e.newValue) Object.assign(prefs, load()) })
 export const savePrefs = () => { localStorage.setItem(KEY, JSON.stringify(prefs)); onSave.run() }
@@ -119,7 +128,7 @@ export const claudeSettings: ClaudeSetting[] = [
 
 export type SlashAction = { insert: string } | { settings: string } | { monitor: 'usage' } | { sessions: true } | { type: true }
 export const slashCommands: { name: string; does: string; run: SlashAction }[] = [
-  ...claudeSettings.flatMap((s) => (s.slash ? [s as ClaudeSetting & { slash: string }] : [])).map((s) => ({ name: s.slash, does: `Change ${s.label.toLowerCase()}`, run: { settings: s.key } })),
+  ...claudeSettings.flatMap((s) => (s.slash ? [s as ClaudeSetting & { slash: string }] : [])).map((s) => ({ name: s.slash, does: `Change ${s.label.toLowerCase()}`, run: viewOf(s.slash) ? { type: true as const } : { settings: s.key } })),
   { name: '/config', does: 'Open settings', run: { settings: '' } },
   { name: '/usage', does: 'Show limits and context', run: { monitor: 'usage' } },
   { name: '/resume', does: 'Find another session', run: { sessions: true } },
@@ -150,7 +159,7 @@ export const slashCommands: { name: string; does: string; run: SlashAction }[] =
     ['/recap', 'One line on where things stand'],
     ['/diff', 'Show uncommitted changes'],
     ['/copy', 'Copy the last reply'],
-    ['/export', 'Save or copy the conversation'],
+    ['/export', 'Save the conversation'],
     ['/rename', 'Name this session'],
     ['/add-dir', 'Let Claude use another folder'],
     ['/cd', 'Move to another folder'],

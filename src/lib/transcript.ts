@@ -16,6 +16,7 @@ export class LiveTurn implements Turn {
   constructor(t: Turn) { this.id = t.id; this.role = t.role; this.blocks = t.blocks; this.images = t.images; this.at = t.at; this.end = t.end; this.compact = t.compact }
 }
 
+const picture = (b: Json): string[] => (b?.type === 'image' && b.source?.type === 'base64' && /^image\/(png|jpeg|gif|webp)$/.test(b.source.media_type) ? [`data:${b.source.media_type};base64,${b.source.data}`] : [])
 export const terminalTools = ['AskUserQuestion', 'ExitPlanMode']
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 const time = (r: Json) => Date.parse(r.timestamp ?? '') || undefined
@@ -50,6 +51,7 @@ export function toolBlock(name: string, input: Json, folder: string): Block {
     return { t: 'diff', file, lines: diffLines(input.old_string, input.new_string) }
   if (name === 'Write' && file) return { t: 'tool', name, arg: file, result: `${lines(String(input.content ?? '')).length} lines`, output: clip(String(input.content ?? ''), 12_000) }
   if (name === 'AskUserQuestion' && Array.isArray(input?.questions)) return { t: 'tool', name: 'Question', arg: clip(input.questions.map((q: Json) => String(q?.question ?? '')).join(' '), 160), result: 'Waiting' }
+  if (name === 'SendUserFile' && Array.isArray(input?.files)) return { t: 'sent', files: input.files.filter((f: unknown) => typeof f === 'string' && f), text: clip(String(input.caption ?? ''), 400) || undefined }
   if (name === 'ExitPlanMode') return { t: 'tool', name: 'Plan', arg: clip(firstLine(String(input?.plan ?? '')).replace(/^#+\s*/, ''), 160), result: 'Waiting' }
   const main = file || [input?.command, name.startsWith('mcp__') && input?.path, input?.pattern, input?.query, input?.url, input?.description, ...Object.values(input ?? {})].find((v) => typeof v === 'string' && v.trim()) || ''
   const label = name.startsWith('mcp__') ? name.split('__').slice(1).join(' ').replaceAll('_', ' ') : name
@@ -200,7 +202,7 @@ export class Transcript {
     let note = ''
     for (const b of parts) {
       if (b.type === 'tool_result') { this.result(b, r); continue }
-      if (b.type === 'image') { if (b.source?.type === 'base64' && /^image\/(png|jpeg|gif|webp)$/.test(b.source.media_type)) images.push(`data:${b.source.media_type};base64,${b.source.data}`); continue }
+      if (b.type === 'image') { images.push(...picture(b)); continue }
       if (b.type !== 'text') { blocks.push(unknown(b)); continue }
       const p = readPrompt(String(b.text ?? ''))
       if (p && 'text' in p) { blocks.push(...typed(p)); this.look(p.text) }
@@ -225,14 +227,26 @@ export class Transcript {
     const i = this.turns.findIndex((t) => t.id === tool.turn)
     const turn = this.turns[i], was = turn?.blocks[tool.at]
     if (!turn || !was) return
-    const output = String(b.content ?? '').replace(/\x1b\[[\d;]*m/g, '').trim()
+    const parts: Json[] = Array.isArray(b.content) ? b.content : []
+    const images = parts.flatMap(picture)
+    const output = (parts.length ? parts.flatMap((p) => (p?.type === 'text' ? [String(p.text ?? '')] : [])).join('\n') : typeof b.content === 'string' ? b.content : '').replace(/\x1b\[[\d;]*m/g, '').trim()
     this.look(output)
     let now: Block = was
     if (was.t === 'tool') {
       const n = lines(output).length
-      now = was.name === 'Write' && !b.is_error ? was : { ...was, result: b.is_error ? 'Failed' : n > 1 ? `${n} lines` : n ? 'Done' : 'No output', output: output || undefined }
-    } else if (was.t === 'diff' && b.is_error) now = { ...was, failed: clip(output, 400) }
+      now = was.name === 'Write' && !b.is_error ? was : { ...was, result: b.is_error ? 'Failed' : n > 1 ? `${n} lines` : n || images.length ? 'Done' : 'No output', output: output || undefined, ...(images.length && { images }) }
+    } else if (was.t === 'sent' && b.is_error) now = { ...was, failed: clip(output, 400) }
+    else if (was.t === 'diff' && b.is_error) now = { ...was, failed: clip(output, 400) }
     this.put(i, { ...turn, blocks: turn.blocks.with(tool.at, now), end: time(r) ?? turn.end })
+    if (images.length) this.shot(tool)
+  }
+
+  /** Only the newest pictures stay, because each can take a megabyte. */
+  private shots: { turn: string; at: number }[] = []
+  private shot(tool: { turn: string; at: number }) {
+    this.shots.push(tool)
+    const old = this.shots.length > 20 ? this.shots.shift()! : null, i = old ? this.turns.findIndex((t) => t.id === old.turn) : -1, was = this.turns[i]?.blocks[old?.at ?? 0]
+    if (was?.t === 'tool') this.put(i, { ...this.turns[i]!, blocks: this.turns[i]!.blocks.with(old!.at, { ...was, images: undefined }) })
   }
 
   private assistant(r: Json) {

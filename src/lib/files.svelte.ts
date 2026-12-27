@@ -1,4 +1,6 @@
 import type { EditorState, Text } from '@codemirror/state'
+import type { Answers } from './claude'
+import { sampleClaude } from './sampleClaude'
 import type { Json } from './settings.svelte'
 import { store } from './store.svelte'
 
@@ -6,6 +8,7 @@ type Commands = {
   list_files: string[]
   find_files: { folder: string; path: string }[][]
   read_file: { text: string; modified: string; eol: 'lf' | 'crlf' | 'mixed'; bom: boolean }
+  read_picture: ArrayBuffer
   write_file: string
   file_modified: string
   git_changes: { repo: boolean; branch: string; diff: string; untracked: string[]; cut: boolean }
@@ -14,6 +17,12 @@ type Commands = {
   usage_history: Used[]
   read_config: ConfigFiles
   write_config: null
+  ask_claude: Answers
+  claude_plugins: any
+  change_plugin: null
+  mcp_sign_in: null
+  change_rule: null
+  memory_files: { path: string; kind: string; size: number }[]
 }
 export type ConfigFiles = Record<'user' | 'shared' | 'folder', Record<string, Json>>
 export type Used = { day: string; folder: string; model: string; session: string; codex: boolean; replies: number; output: number; input: number; cached: number }
@@ -89,6 +98,7 @@ const disk: Record<string, string> = {
   'src/auth/refresh.ts': "import { store } from './store'\n\nlet pending: Promise<Token> | null = null\n\n/** Only one refresh runs at a time. */\nexport function refresh(): Promise<Token> {\n  pending ??= request().finally(() => {\n    pending = null\n  })\n  return pending\n}\n",
   'src/auth/store.ts': 'export const store = new Map<string, Token>()\n',
   'docs/setup.md': '# Setup\n\nInstall the dependencies, then start the server.\n\n1. `npm install`\n2. `npm run dev`\n\nThe settings are in `package.json`.\n',
+  'docs/tray.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="200"><rect width="420" height="200" fill="#eef1f8"/><g fill="#1d2433"><rect x="60" y="50" width="52" height="56" rx="7"/><rect x="122" y="116" width="28" height="24" rx="7"/><rect x="60" y="116" width="52" height="24" rx="7"/></g><rect x="122" y="50" width="28" height="56" rx="7" fill="#2f6bff"/></svg>',
   'README.md': '# Web app\n\nRun `npm install`, then `npm run dev`.\n',
   'package.json': '{\n  "name": "web",\n  "scripts": { "dev": "vite", "test": "vitest" }\n}\n',
 }
@@ -96,6 +106,8 @@ const stamps: Record<string, string> = {}
 /** Claude Code's settings in the preview. */
 const defaults: Record<string, Record<string, Json>> = { '': { model: 'opus', 'modelSettings.claude-opus-5-6.effortLevel': 'high' } }
 const sample = {
+  ...sampleClaude,
+  read_picture: () => new TextEncoder().encode(disk['docs/tray.svg']).buffer,
   list_files: () => Object.keys(disk),
   find_files: ({ folder, names }: any) => names.map((n: string) => { const w = n.replaceAll('\\', '/').replace(/^\.\//, ''), all = Object.keys(disk); return (all.includes(w) ? [w] : all.filter((f) => f.endsWith('/' + w))).map((path) => ({ folder, path })) }),
   read_file: ({ path }: any) => { if (!(path in disk)) throw 'This file isn’t in the sample data.'; return { text: disk[path]!, modified: stamps[path] ?? '1', eol: 'lf', bom: false } },

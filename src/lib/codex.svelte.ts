@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { access, changeBlocks, commandOf, filesOf, formContent, formQuestions, mcpError, modeOf, reason, textInput, toTurns, type CodexTurn } from './codexItems'
 import { limitName } from './limits'
-import { forgetLimits, reading } from './limits.svelte'
+import { forgetLimits, named, reading } from './limits.svelte'
 import { plain, saidIn } from './pastes'
 import { codexChoices, prefs, savePrefs } from './settings.svelte'
 import { mac } from './system'
@@ -15,7 +15,7 @@ import { base, type Ask, type Block, type Driver, type Session, type VerifyDraft
 
 type Json = Record<string, any>
 /** The part of the driver that belongs to one session. */
-export const perSession = ['send', 'sendNow', 'takeBack', 'answer', 'respond', 'nextMode', 'background', 'sleep', 'stop', 'signIn', 'openMenu', 'look', 'choose', 'menuBack', 'closeMenu', 'showMenu', 'rewindTo', 'rewind', 'terminal', 'copy', 'earlier', 'command', 'rename', 'setOptions'] as const
+export const perSession = ['send', 'sendNow', 'takeBack', 'answer', 'respond', 'nextMode', 'background', 'sleep', 'stop', 'signIn', 'boxed', 'closeMenu', 'rewindTo', 'rewind', 'terminal', 'copy', 'earlier', 'command', 'rename', 'setOptions'] as const
 type Base = { model?: string; effort?: string | null; approvalPolicy: unknown; sandboxPolicy: Json }
 /** What is known of a conversation. `live`: the app-server has it open. */
 type Held = { turns: CodexTurn[]; views: Map<string, LiveTurn[]>; live: boolean; turn?: string; base?: Base; forced: Set<string>; sent: string[]; held: string[]; read: number; opening?: Promise<void> }
@@ -136,11 +136,12 @@ export async function read(s: Session) {
 }
 
 function limits(r: Json | undefined) {
-  for (const w of [r?.primary, r?.secondary] as (Json | null)[]) {
-    if (typeof w?.usedPercent !== 'number') continue
+  const all = ([r?.primary, r?.secondary] as (Json | null)[]).filter((w) => typeof w?.usedPercent === 'number') as Json[]
+  for (const w of all) {
     const minutes = w.windowDurationMins ?? 0
     reading({ key: `codex ${minutes}`, agent: 'codex', name: limitName(minutes), used: Math.round(w.usedPercent), reset: w.resetsAt ? w.resetsAt * 1000 : 0, length: minutes * 60_000 })
   }
+  named('codex', all.map((w) => `codex ${w.windowDurationMins ?? 0}`))
 }
 
 // Running
@@ -289,7 +290,7 @@ function request(m: Json) {
     case 'mcpServer/elicitation/request': {
       const from = `Asked by the MCP server ${p.serverName}`, questions = p.mode === 'form' ? formQuestions(p.requestedSchema) : null
       first = String(p.message)
-      if (p.mode === 'url') { if (webPage(p.url)) blocks.push({ t: 'ask', command: `${first}\n${p.url}`, reason: `${from}. Allow opens this page in your browser.`, noAlways: true }) }
+      if (p.mode === 'url') { if (webPage(p.url)) blocks.push({ t: 'ask', command: `${first}\n${p.url}`, reason: `${from}. Allow opens this page in your browser.`, noAlways: true, here: true }) }
       // A form without fields only asks for a yes, such as before a tool runs.
       else if (questions?.length) blocks.push({ t: 'p', text: `${from}: ${first}` }, { t: 'question', questions })
       else if (questions) blocks.push({ t: 'ask', command: first, reason: from, noAlways: true })
@@ -449,10 +450,10 @@ export const codex: Pick<Driver, (typeof perSession)[number]> = {
   stop(id) { const h = held(id); if (h.turn) void ask('turn/interrupt', { threadId: id, turnId: h.turn }).catch((e) => fail(id, e)) },
   signIn: () => void codexAccount.signIn(),
   terminal: (id) => store.notify('note', 'Codex sessions have no terminal view. Everything they do is shown here.', id),
-  openMenu: async () => none(), look: () => null, choose: async () => none(), menuBack: async () => null, closeMenu: async () => {}, showMenu() {},
+  boxed: () => true, closeMenu: async () => {},
   async rewindTo(id, message) {
     if (!turnWith(id, message)) throw 'Codex keeps no point to go back to for this message.'
-    return { kind: 'options', title: 'Rewind', fields: [], at: 0, notes: ['The code will be unchanged. Codex restores only the conversation.'], options: [RESTORE] }
+    return { kind: 'options', art: [], title: 'Rewind', fields: [], at: 0, notes: ['The code will be unchanged. Codex restores only the conversation.'], options: [RESTORE] }
   },
   async rewind(id, message) {
     const s = store.get(id)!, text = saidIn(s.turns.find((t) => t.id === message))

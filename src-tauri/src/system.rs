@@ -1,7 +1,5 @@
 //! What differs between Windows and macOS.
 
-use std::path::PathBuf;
-
 /// Another computer. Looking at a path there would sign in, or wait for it.
 pub fn elsewhere(path: &str) -> bool { if cfg!(windows) { path.starts_with(['/', '\\']) } else { path.starts_with("//") || path.starts_with('\\') } }
 /// A path from the top of a drive, or of the only tree there is.
@@ -44,6 +42,7 @@ pub fn end_tree(pid: u32) {
 #[cfg(not(windows))]
 pub fn take_path() {
     use std::io::Read;
+    use std::path::PathBuf;
     use std::process::{Command, Stdio};
     let mut dirs: Vec<PathBuf> = vec![];
     // Started from a terminal, it is there already.

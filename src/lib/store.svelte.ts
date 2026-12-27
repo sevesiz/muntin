@@ -1,10 +1,11 @@
+import { isEmpty, putIn, takeOut } from './tabs'
 import { blocksOf } from './pastes'
 import { grid, insertSlot, mainAndSide, moveSlot, place, removeSlot, shape, SLOTS, slotsOf, type Side, type Tree } from './layout'
 import type { Limit } from './limits'
 import { reading } from './limits.svelte'
 import { sample, sampleAgents, sampleLimits } from './sample'
 import { prefs, savePrefs } from './settings.svelte'
-import { sampleMenus } from './sampleMenus'
+import { viewOf, type View } from './claude'
 import { base, cellKey, monitorLabel, noticeLabel, type monitorKinds, type Agent, type Block, type Cell, type Driver, type Reply, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Options, type Choice, type Session, type Suggestion, type Todo, type VerifyDraft } from './types'
 
 const uid = () => crypto.randomUUID()
@@ -48,18 +49,31 @@ export class Store {
   peek = $state<null | { cell: Cell; pinned: boolean; from?: DOMRect; back?: Cell }>(null)
   /** The session whose settings are open, and where. */
   panel = $state<null | { id: string; x: number; y: number }>(null)
-  /** Rewind or MCP servers, for one session. */
-  menu = $state<null | { id: string; what: 'rewind' | 'mcp' | 'skills'; turn?: string }>(null)
-  private sampled?: ReturnType<typeof sampleMenus>
-  get menus() { return this.driver ?? (this.sampled ??= sampleMenus(this)) }
+  /** Rewind, a window of Muntin's own or what a command shows, for one session. */
+  menu = $state<null | { id: string; what: 'rewind' | 'mcp' | 'skills' | 'claude' | 'command'; view?: View; turn?: string; command?: string
+    /** Nothing has come yet. */ wait?: boolean; /** The terminal itself stands in the window. */ mirror?: boolean; /** Until it is closed by hand. */ stay?: boolean; /** What a command printed. */ said?: string }>(null)
+  get menus(): Pick<Driver, 'boxed' | 'closeMenu' | 'rewindTo' | 'rewind'> { return this.driver ?? this.sample }
+  /** Stands in for Claude Code in the browser preview. */
+  private sample = {
+    boxed: () => true, closeMenu: async () => {},
+    rewindTo: async () => ({ title: 'Rewind', notes: ['The conversation goes back to before this message.', 'The code will be restored +1 -4 in refresh.ts.', '⚠ Restored files go back whole, losing later changes by anyone. Bash changes to other files are not undone.'], options: ['Restore code and conversation', 'Restore conversation', 'Restore code', 'Summarize from here', 'Summarize up to here', 'Never mind'] }),
+    rewind: async (id: string, turn: string, option: string) => {
+      const s = this.get(id)!, i = s.turns.findIndex((t) => t.id === turn)
+      if (!/^Restore.*conversation/.test(option)) return
+      this.drafts[id] = s.turns[i]!.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])).join('\n')
+      Object.assign(s, { turns: s.turns.slice(0, i), status: 'idle' })
+    },
+  }
   /** Opens Muntin's own window for a command that has one. */
   ownMenu(id: string, text: string): boolean {
-    const what = /^\/(rewind|checkpoint|undo)$/.test(text) ? 'rewind' : text === '/mcp' ? 'mcp' : text === '/skills' && this.get(id)?.agent ? 'skills' : null, s = this.get(id)
-    if (!what || !s) return false
-    // Codex is asked for these, so they don't have to wait for the conversation.
-    if (s.agent && what !== 'rewind') { this.menu = { id, what }; return true }
-    if (s.status !== 'idle' || s.blocked || s.run === 'elsewhere') return false
-    this.menu = { id, what }
+    const s = this.get(id), rewind = /^\/(rewind|checkpoint|undo)$/.test(text), view = s?.agent ? undefined : viewOf(text)
+    if (!s) return false
+    // Muntin and Codex answer these, so they don't have to wait for the conversation.
+    if (s.agent && (text === '/mcp' || text === '/skills')) { this.menu = { id, what: text === '/mcp' ? 'mcp' : 'skills' }; return true }
+    if (view) { this.menu = { id, what: 'claude', view }; return true }
+    if (!this.driver && text === '/remote-control') { s.remote ??= 'https://claude.ai/code/session_sample'; this.menu = { id, what: 'command', command: text }; return true }
+    if (!rewind || s.status !== 'idle' || s.blocked || s.run === 'elsewhere') return false
+    this.menu = { id, what: 'rewind' }
     return true
   }
   compare = $state<null | { folder: string; text: string }>(null)
@@ -146,6 +160,7 @@ export class Store {
     prefs.pinned = prefs.pinned.map((p) => (p === from ? to : p))
     if (prefs.manager === from) prefs.manager = to
     for (const w of prefs.work) if (w.session === from) w.session = to
+    for (const r of prefs.news) if (r.on === 'session' && r.key === from) r.key = to
     for (const t of prefs.todos) if (t.session === from) t.session = to
     for (const n of this.notices) if (n.session === from) n.session = to
     const s = this.sessions.find((x) => x.id === from)
@@ -254,6 +269,8 @@ export class Store {
     const c = this.cells[this.at]
     if (c?.kind === 'session') this.markRead(c.id)
   }
+  /** The tabs with the sessions in them, for the phone. */
+  phoneTabs() { return this.allTabs().map((t) => { const v = this.view(t); return { id: t.id, name: this.tabTitle(t), ids: slotsOf(v.tree).flatMap((i) => { const c = v.cells[i]; return c?.kind === 'session' ? [c.id] : [] }) } }) }
   goTab(id: string) { if (id !== this.tab) this.useTabs(this.allTabs(), id) }
   stepTab(by: number) { const i = this.tabs.findIndex((t) => t.id === this.tab), n = this.tabs.length; this.goTab(this.tabs[(i + by + n) % n]!.id) }
   addTab(name = '') { const t = blankTab(name); this.useTabs([...this.allTabs(), t], t.id) }
@@ -278,12 +295,53 @@ export class Store {
     this.useTabs(all.toSpliced(last.i, 0, t), t.id)
   }
   renameTab(id: string, name: string) { this.tabs = this.tabs.map((t) => (t.id === id ? { ...t, name } : t)) }
+  /** Puts sessions together in a tab, or in a new one, out of the tabs they are in. Without `to` they only leave those.
+   *  You stay in the tab you are in, unless nothing is left of it. False when they don't fit. */
+  gather(ids: string[], to?: string | { name: string }): boolean {
+    const made = typeof to === 'object' ? blankTab(to.name) : undefined, id = made?.id ?? (to as string | undefined)
+    const was = [...this.allTabs(), ...(made ? [made] : [])]
+    let all = was.map((t) => ({ ...t, ...takeOut(t, t.id === id ? [] : ids) }))
+    if (id) {
+      const t = all.find((x) => x.id === id), here = t ? this.sessionsIn(t).map((s) => s.id) : []
+      const next = t && putIn(t, ids.filter((x) => !here.includes(x)).map(session))
+      if (!next) return false
+      all = all.map((x) => (x === t ? { ...x, ...next } : x))
+    }
+    // A tab that this emptied goes, unless it has a name of its own.
+    all = all.filter((t, i) => t.id === id || t.name || !isEmpty(t) || isEmpty(was[i]!))
+    if (!all.length) all.push(blankTab())
+    const now = all.find((t) => t.id === this.tab)
+    if (!now) this.useTabs(all, id ?? all[0]!.id)
+    else { this.tabs = all; this.tree = now.tree; this.cells = structuredClone(now.cells); this.at = now.at }
+    return true
+  }
   reorderTab(id: string, onto: string) {
     const list = [...this.tabs], from = list.findIndex((t) => t.id === id), to = list.findIndex((t) => t.id === onto)
     if (from < 0 || to < 0) return
     list.splice(to, 0, ...list.splice(from, 1))
     this.tabs = list
   }
+  /** The manager's chat is on screen beside the panes. */
+  room = $state(false)
+  /** Set while the chat is opened by hand, so that it takes the keyboard. In a narrow window nothing else opens the side bar. */
+  toRoom = $state(false)
+  /** This session is in a pane of this tab or in front of them. */
+  placed = (id: string) => this.slotOf(id) >= 0 || (this.peek?.cell.kind === 'session' && this.peek.cell.id === id)
+  /** The manager has a place of its own, unless you put it in a pane or hid the side bar. */
+  roomFor = (id: string) => !!id && id === prefs.manager && prefs.rail !== 'off' && this.slotOf(id) < 0 && !this.tabOf(id)
+  openRoom() {
+    const id = prefs.manager, i = this.slotOf(id)
+    if (i >= 0) this.closePane(i)
+    if (this.peek?.cell.kind === 'session' && this.peek.cell.id === id) this.peek = null
+    this.start = null
+    this.switcher = null
+    prefs.side = 'manager'
+    this.toRoom = true
+    savePrefs()
+    this.markRead(id)
+    this.focusRoom()
+  }
+  focusRoom() { setTimeout(() => document.querySelector<HTMLElement>('.room textarea[id^=in-]')?.focus({ preventScroll: true })) }
   /** Moves a pane, or shows something else, in another tab. Without a tab, it gets a new one. */
   sendTo(id: string | null, what: number | Cell) {
     if (typeof what === 'number' && id === this.tab) return
@@ -295,6 +353,13 @@ export class Store {
   }
   /** Another tab that has this session on screen. */
   tabOf = (id: string) => (this.slotOf(id) >= 0 ? undefined : this.tabs.find((t) => t.id !== this.tab && slotsOf(t.tree).some((i) => { const c = t.cells[i]; return c?.kind === 'session' && c.id === id })))
+
+  /** The tab that has this session in its layout. */
+  homeOf = (id: string) => (this.slotOf(id) >= 0 ? this.tabs.find((t) => t.id === this.tab) : this.tabOf(id))
+  sessionsIn(t: WorkTab): Session[] {
+    const v = this.view(t)
+    return slotsOf(v.tree).flatMap((i) => { const c = v.cells[i]; return (c?.kind === 'session' && this.get(c.id)) || [] })
+  }
 
   // Layout
   /** The slot on screen that holds this, or -1. */
@@ -442,14 +507,18 @@ export class Store {
   }
   newSession(folder: string) {
     if (this.driver) { this.driver.create(folder, false, undefined, this.codex.on ? prefs.agent : 'claude'); return }
+    this.openMany([this.sampleIn(folder)], false)
+  }
+  sampleIn(folder: string) {
     const id = uid()
     this.sessions.unshift({ id, title: 'New session', folder, when: 'now', status: 'idle', turns: [], context: 0, awake: false, mb: 0, files: [], fresh: true })
-    this.openMany([id], false)
+    return id
   }
   show(id: string, mode: 'replace' | 'split' = 'split') {
     // On the start screen, one chosen session opens on its own.
     if (this.start) return this.openMany([id], false)
     this.switcher = null
+    if (this.roomFor(id)) return this.goToSession(id)
     const other = this.tabOf(id)
     if (other) this.goTab(other.id)
     const cell = session(id)
@@ -490,15 +559,19 @@ export class Store {
   watching = (id: string) => {
     if (this.driver && !document.hasFocus()) return false
     if (this.peek) return this.peek.cell.kind === 'session' && this.peek.cell.id === id
+    if (this.room && id === prefs.manager) return true
     const c = this.cells[this.at]
     const r = place(this.tree).panes.find((p) => p.slot === this.at)
     return !!r && r.w * this.area.w >= 430 && r.h * this.area.h >= 340 && c?.kind === 'session' && c.id === id
   }
+  /** Hears of each notice, for the phone. */
+  onNotice?: (n: Notice) => void
   /** `show`: the session itself doesn't say this, so it is shown even while you look at it. */
   notify(kind: NoticeKind, text: string, id?: string, show = false, request?: string) {
     const seen = !show && !!id && this.watching(id)
     const n: Notice = { id: uid(), kind, session: id, request, text, at: new Date(), read: seen }
     this.notices.unshift(n)
+    this.onNotice?.(n)
     if (this.notices.length > 400) this.notices.length = 300
     if (seen || !prefs.popups[kind]) return
     if (prefs.flash && !document.hasFocus()) this.driver?.attention(kind === 'needs')
@@ -521,6 +594,8 @@ export class Store {
 
   /** Shows a session where it is, raised so that it can be answered. */
   goToSession(id: string) {
+    // A terminal doesn't fit beside the panes.
+    if (this.roomFor(id) && !this.raw[id]) return this.openRoom()
     if (this.tabOf(id)) { this.show(id); return }
     this.start = null
     const i = this.slotOf(id)
@@ -535,7 +610,7 @@ export class Store {
     const news = () => [...new Set(this.notices.filter((n) => !n.read && n.session && this.get(n.session)).map((n) => n.session!))].reverse()
     const ids = this.needy.length ? this.needy.map((s) => s.id) : news()
     if (!ids.length) return this.say('Nothing needs you')
-    const i = ids.indexOf(this.current?.id ?? '')
+    const i = ids.indexOf(document.activeElement?.closest('.room') ? prefs.manager : this.current?.id ?? '')
     if (i >= 0 && ids.length === 1 && this.watching(ids[0]!)) return this.say('This is the only one')
     this.goToSession(ids[(i + 1) % ids.length]!)
   }

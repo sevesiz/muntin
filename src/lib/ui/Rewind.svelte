@@ -3,13 +3,13 @@
   import { backdrop } from '../backdrop'
   import { untrack } from 'svelte'
   import { asked, changed, clock, exchanges, parts } from '../exchange'
-  import type { Screen } from '../menus'
+  import type { Choices } from '../menus'
   import { fade, pop } from '../motion'
   import { store } from '../store.svelte'
   const { id, turn: start } = untrack(() => store.menu!), menus = store.menus
   const s = $derived(store.get(id))
   const list = $derived(exchanges(s?.turns ?? []).filter((e) => e.ask).reverse())
-  let turn = $state(start ?? ''), menu = $state.raw<(Screen & { kind: 'options' }) | null>(null), busy = $state(''), error = $state(''), q = $state('')
+  let turn = $state(start ?? ''), menu = $state.raw<Choices | null>(null), busy = $state(''), error = $state(''), q = $state('')
   const hits = $derived(list.filter((e) => asked(e).toLowerCase().includes(q.trim().toLowerCase())))
   const chosen = $derived(list.find((e) => e.id === turn))
   const does: Record<string, string> = { 'Restore code and conversation': 'Undo Claude’s edits since then, and forget what was said.', 'Restore conversation': 'Forget what was said since then. Files stay as they are.', 'Restore code': 'Undo Claude’s edits since then. The conversation stays.', 'Summarize from here': 'Shorten this message and everything after it, to free up context.', 'Summarize up to here': 'Shorten everything before this message, to free up context.' }

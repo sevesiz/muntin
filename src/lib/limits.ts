@@ -43,6 +43,9 @@ export function take(was: Limit | undefined, r: Reading, now: number, sure = tru
   return { limit, mark }
 }
 
+/** Without the limits that are over and that a new answer no longer names, such as after a change of plan. */
+export const current = (all: Limit[], agent: Agent, named: string[], now: number) => all.filter((l) => l.agent !== agent || named.includes(l.key) || !over(l, now))
+
 /** The pace of the last hour, or of the last day for a limit of several days. Without a reading that old, the pace since the limit began. */
 function pace(l: Limit, now: number): number | undefined {
   const span = l.length > DAY ? DAY : HOUR, from = now - span
@@ -83,4 +86,6 @@ export function told(l: Limit, now: number) {
   return f.left - l.used < 1 ? 'It’s hardly rising now.' : `At this pace ${f.left}% is used when it resets.`
 }
 
+/** For where there is little room. */
+export const shortName = (minutes?: number | null) => (!minutes ? 'limit' : minutes < 1440 ? `${Math.round(minutes / 60)}h` : minutes >= 10_000 && minutes < 11_000 ? 'week' : `${Math.round(minutes / 1440)}d`)
 export const limitName = (minutes?: number | null) => (!minutes ? 'Limit' : minutes < 1440 ? `${Math.round(minutes / 60)}-hour limit` : minutes >= 10_000 && minutes < 11_000 ? 'Weekly limit' : `${Math.round(minutes / 1440)}-day limit`)

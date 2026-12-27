@@ -89,3 +89,15 @@ test('remembers every place that the work went to', () => {
   assert.deepEqual([...t.places], ['D:/깃허브 OSS/x', 'C:\\dev\\hunt', 'D:\\out dir\\a.txt', 'E:\\log.txt', 'C:\\dev\\hunt\\reports\\mail.md'])
   assert.equal(t.files.size, 0)
 })
+test('files that Claude sends are shown, and so are pictures that a tool gave back', () => {
+  const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }
+  const t = feed(user('1', null, 'a'), claude('2', '1', { type: 'tool_use', id: 'x', name: 'SendUserFile', input: { files: ['C:\\out\\a.png'], caption: 'The chart' } }), user('3', '2', [{ type: 'tool_result', tool_use_id: 'x', content: 'Sent' }]),
+    claude('4', '3', { type: 'tool_use', id: 'y', name: 'Read', input: { file_path: 'C:\\dev\\app\\b.png' } }), user('5', '4', [{ type: 'tool_result', tool_use_id: 'y', content: [text('One picture'), image] }]))
+  assert.deepEqual(t.turns[1]!.blocks, [{ t: 'sent', files: ['C:\\out\\a.png'], text: 'The chart' }, { t: 'tool', name: 'Read', arg: 'b.png', result: 'Done', output: 'One picture', images: ['data:image/png;base64,AAAA'] }])
+})
+test('only the newest pictures from tools are kept', () => {
+  const t = feed(user('u', null, 'a'))
+  for (let i = 0; i < 25; i++) t.feed([claude(`c${i}`, i ? `r${i - 1}` : 'u', { type: 'tool_use', id: `t${i}`, name: 'Read', input: { file_path: 'a.png' } }), user(`r${i}`, `c${i}`, [{ type: 'tool_result', tool_use_id: `t${i}`, content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: `${i}` } }] }])])
+  const kept = t.turns.flatMap((x) => x.blocks).map((b) => b.t === 'tool' && !!b.images)
+  assert.deepEqual([kept.length, kept.indexOf(true), kept.filter(Boolean).length], [26, 6, 20])
+})

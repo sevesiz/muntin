@@ -31,12 +31,38 @@ fn git(folder: &str) -> Command {
     crate::quiet(&mut c);
     c
 }
+/// For looking at a folder that may come from anyone. Its settings can also name a program for downloading what a partial clone left out.
+fn look(folder: &str) -> Command {
+    let mut c = git(folder);
+    c.env("GIT_NO_LAZY_FETCH", "1").env("GIT_ALLOW_PROTOCOL", "none");
+    c
+}
+/// Turns off every filter for one command. Git runs them to compare a changed file, and .gitattributes with the folder's settings can name any program.
+/// The user's own go too: Git LFS, for one, reads more commands from the folder's settings.
+fn no_filters(c: &mut Command, folder: &str) -> Result<(), String> {
+    let o = look(folder).args(["config", "-z", "--name-only", "--get-regexp", r"^filter\."]).output().map_err(|_| "Git isn’t installed.")?;
+    // 1: there are none.
+    if !matches!(o.status.code(), Some(0 | 1)) { return Err("Git couldn’t read this folder’s settings.".into()) }
+    // A name that can't be repeated exactly can't be turned off either.
+    let all = String::from_utf8(o.stdout).map_err(|_| "This folder’s Git settings name a filter that can’t be turned off.")?;
+    let names: std::collections::BTreeSet<&str> = all.split('\0').filter_map(|k| Some(k.strip_prefix("filter.")?.rsplit_once('.')?.0)).collect();
+    // Not with -c, where a name with "=" in it would be cut.
+    let mut n: usize = std::env::var("GIT_CONFIG_COUNT").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
+    for name in names {
+        for (key, value) in [("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")] {
+            c.env(format!("GIT_CONFIG_KEY_{n}"), format!("filter.{name}.{key}")).env(format!("GIT_CONFIG_VALUE_{n}"), value);
+            n += 1;
+        }
+    }
+    c.env("GIT_CONFIG_COUNT", n.to_string());
+    Ok(())
+}
 
 #[tauri::command]
 pub async fn list_files(folder: String) -> Result<Vec<String>, String> { crate::apart(move || list_files_now(folder)).await }
 fn list_files_now(folder: String) -> Result<Vec<String>, String> {
     if !crate::is_dir(&folder) { return Err(format!("{folder} no longer exists.")) }
-    if let Ok(o) = git(&folder).args(["ls-files", "-coz", "--exclude-standard"]).output() {
+    if let Ok(o) = look(&folder).args(["ls-files", "-coz", "--exclude-standard"]).output() {
         if o.status.success() {
             let mut files: Vec<String> = String::from_utf8_lossy(&o.stdout).split('\0').filter(|f| !f.is_empty()).take(MAX_LIST).map(str::to_owned).collect();
             files.sort();
@@ -174,6 +200,8 @@ fn project(folder: &str) -> Option<PathBuf> {
     // It shortens longer names in a way of its own.
     (name.len() <= 200).then(|| crate::config_dir().join("projects").join(name))
 }
+/// Where Claude Code keeps its own notes about a folder.
+pub fn memory_dir(folder: &str) -> Option<PathBuf> { project(folder).map(|p| p.join("memory")) }
 /// Notes that Claude Code kept for a folder go along when the folder has moved. Nothing is replaced, and the old ones stay.
 #[tauri::command(async)]
 pub fn move_memory(from: String, to: String) -> Result<u32, String> {
@@ -210,6 +238,17 @@ pub fn read_file(folder: String, path: String) -> Result<FileText, String> {
     let eol = if crlf == 0 { "lf" } else if crlf == all { "crlf" } else { "mixed" };
     Ok(FileText { text: text.trim_start_matches('\u{feff}').replace("\r\n", "\n"), modified, eol, bom })
 }
+
+/// The contents of a file inside `folder`, as they are.
+pub fn bytes(folder: &str, path: &str, max: u64) -> Result<Vec<u8>, String> {
+    let file = inside(folder, path)?;
+    let meta = std::fs::metadata(&file).map_err(|e| e.to_string())?;
+    if !meta.is_file() { return Err("This isn’t a file.".into()) }
+    if meta.len() > max { return Err(format!("This file is larger than {} MB.", max / 1_000_000)) }
+    std::fs::read(&file).map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub async fn read_picture(folder: String, path: String) -> Result<tauri::ipc::Response, String> { crate::apart(move || bytes(&folder, &path, 30_000_000)).await.map(tauri::ipc::Response::new) }
 
 /// Written beside the file and then exchanged, so that a full disk or a crash can't leave half of it.
 fn save(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -258,13 +297,17 @@ pub struct Changes { repo: bool, branch: String, diff: String, untracked: Vec<St
 #[tauri::command]
 pub async fn git_changes(folder: String) -> Result<Changes, String> { crate::apart(move || git_changes_now(folder)).await }
 fn git_changes_now(folder: String) -> Result<Changes, String> {
-    let run = |args: &[&str]| git(&folder).args(args).output().map(|o| (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned())).map_err(|_| "Git isn’t installed.".to_string());
+    let run = |args: &[&str]| look(&folder).args(args).output().map(|o| (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned())).map_err(|_| "Git isn’t installed.".to_string());
     if !run(&["rev-parse", "--is-inside-work-tree"])?.0 { return Ok(Changes { repo: false, branch: String::new(), diff: String::new(), untracked: vec![], cut: false }) }
     let branch = run(&["branch", "--show-current"])?.1.trim().to_owned();
     // Before the first commit, compare with Git's empty tree.
     let base = if run(&["rev-parse", "--verify", "-q", "HEAD"])?.0 { "HEAD" } else { "4b825dc642cb6eb9a060e54bf8d69288fbee4904" };
-    let mut diff = run(&["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--relative", base])?.1;
-    diff = real_changes(&diff);
+    let mut show = look(&folder);
+    no_filters(&mut show, &folder)?;
+    // Looking inside a submodule would run Git there, with that folder's settings.
+    let o = show.args(["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--relative", base]).output().map_err(|e| e.to_string())?;
+    if !o.status.success() { return Err(String::from_utf8_lossy(&o.stderr).trim().to_owned()) }
+    let mut diff = real_changes(&String::from_utf8_lossy(&o.stdout));
     let cut = diff.len() > MAX_OUTPUT;
     if cut { let mut at = MAX_OUTPUT; while !diff.is_char_boundary(at) { at -= 1 } diff.truncate(at) }
     let untracked = run(&["ls-files", "-oz", "--exclude-standard"])?.1.split('\0').filter(|f| !f.is_empty()).take(500).map(str::to_owned).collect();
@@ -385,6 +428,37 @@ mod tests {
         assert_ne!(one.parent(), Some(two.as_path()));
         let branch = git(&text(&two)).args(["branch", "--show-current"]).output().unwrap();
         assert!(String::from_utf8_lossy(&branch.stdout).starts_with("muntin/fix-it-"));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn looking_at_changes_runs_no_program_of_the_folder() {
+        let d = temp();
+        let text = |p: &Path| p.to_string_lossy().replace('\\', "/");
+        let run = |at: &Path, args: &[&str]| { let o = git(&text(at)).args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false"]).args(args).output().unwrap(); assert!(o.status.success(), "{args:?} {}", String::from_utf8_lossy(&o.stderr)) };
+        let (repo, sub, ran) = (d.join("repo"), d.join("repo/sub"), d.join("ran"));
+        std::fs::create_dir_all(&sub).unwrap();
+        for at in [&sub, &repo] {
+            run(at, &["init", "-q"]);
+            for f in ["a.one", "a.two", "a.three"] { std::fs::write(at.join(f), "old\n").unwrap() }
+            run(at, &["add", "."]);
+            run(at, &["commit", "-qm", "one"]);
+        }
+        // One with "=" in its name, one that is required, and one that stays running.
+        for at in [&sub, &repo] {
+            let mut c = std::fs::read_to_string(at.join(".git/config")).unwrap();
+            for (name, key) in [("x=y", "clean"), ("need", "clean"), ("Long.One", "process")] { c += &format!("[filter \"{name}\"]\n\t{key} = \"echo {} >> '{}'; cat\"\n\trequired = {}\n", if at == &sub { "sub" } else { "top" }, text(&ran), name == "need") }
+            std::fs::write(at.join(".git/config"), c).unwrap();
+            std::fs::write(at.join(".gitattributes"), "*.one filter=x=y\n*.two filter=need\n*.three filter=Long.One\n").unwrap();
+            for f in ["a.one", "a.two", "a.three"] { std::fs::write(at.join(f), "new\n").unwrap() }
+        }
+        let c = git_changes_now(text(&repo)).unwrap();
+        assert!(!ran.exists(), "ran: {:?}", std::fs::read_to_string(&ran));
+        assert_eq!(c.diff.matches("+new").count(), 3, "{}", c.diff);
+        // Git itself does run them, so the test above says something.
+        let _ = git(&text(&repo)).args(["diff", "HEAD"]).output();
+        let all = std::fs::read_to_string(&ran).unwrap();
+        assert!(all.contains("top") && all.contains("sub"), "{all}");
         std::fs::remove_dir_all(d).unwrap();
     }
 

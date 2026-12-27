@@ -64,3 +64,7 @@ test('an MCP server’s failure is told without type names', () => {
   assert.equal(mcpError('MCP startup failed: program not found'), 'program not found')
   assert.equal(mcpError('MCP startup failed: handshaking with MCP server failed: Send message error Transport [a::B<c::D>] error: Client error: HTTP request failed: no route, when send initialize request'), 'HTTP request failed: no route')
 })
+test('a picture that Codex made is shown', () => {
+  const blocks = toTurns({ id: 't', status: 'completed', items: [user('u', 'Draw'), { type: 'imageGeneration', id: 'i', status: 'completed', revisedPrompt: 'A cat', savedPath: 'C:\\out\\cat.png' }] }, F)[1]!.blocks
+  assert.deepEqual(blocks, [{ t: 'sent', files: ['C:\\out\\cat.png'], text: 'A cat' }])
+})

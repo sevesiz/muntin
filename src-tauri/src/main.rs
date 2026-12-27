@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod codex;
+mod ask;
 mod commands;
 mod config;
 mod files;
@@ -8,6 +9,9 @@ mod home;
 mod hook;
 mod host;
 mod link;
+mod phone;
+mod push;
+mod tls;
 mod pty;
 mod system;
 mod tools;
@@ -19,7 +23,7 @@ use std::path::{Path, PathBuf};
 use tauri::Manager;
 
 /// The newest Claude Code this version of Muntin was tested with.
-const TESTED: &str = "2.1.356";
+const TESTED: &str = "2.1.358";
 
 pub fn claude_exe() -> Option<PathBuf> {
     let name = if cfg!(windows) { "claude.exe" } else { "claude" };
@@ -35,6 +39,13 @@ pub fn claude_exe() -> Option<PathBuf> {
 
 fn find_claude(dirs: &[PathBuf], name: &str, npm: &Path) -> Option<PathBuf> {
     dirs.iter().filter(|d| d.is_absolute()).flat_map(|d| [d.join(name), d.join(npm)]).find(|f| f.is_file())
+}
+
+/// Ends one program, without what it started.
+fn end(pid: u32) {
+    let (pid, mut sys) = (sysinfo::Pid::from_u32(pid), sysinfo::System::new());
+    sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&[pid]), true, sysinfo::ProcessRefreshKind::nothing());
+    if let Some(p) = sys.process(pid) { p.kill(); }
 }
 
 /// Windows would otherwise flash a console window for each helper process.
@@ -179,6 +190,7 @@ fn main() {
         .manage(link::Sessions::default())
         .manage(codex::Codex::default())
         .manage(update::Ready::default())
+        .manage(phone::Phone::default())
         .manage(transcripts::Cache::default())
         .manage(transcripts::History::default())
         .setup(|app| {
@@ -190,12 +202,13 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app_info, start_folder, signed_in, install_claude, save_image, save_copy,
             transcripts::list_sessions, transcripts::live_sessions, transcripts::read_transcript, transcripts::find_transcript, transcripts::search_sessions, transcripts::list_agents, transcripts::usage_history,
-            files::list_files, files::find_files, files::find_moved, files::is_folder, files::move_memory, files::add_worktree, files::read_file, files::write_file, files::file_modified, files::git_changes, files::run_command,
+            files::list_files, files::find_files, files::find_moved, files::is_folder, files::move_memory, files::add_worktree, files::read_file, files::write_file, files::read_picture, files::file_modified, files::git_changes, files::run_command,
             codex::codex_found, codex::codex_start, codex::codex_send,
             home::home_folder, home::read_settings, home::write_settings, home::new_workspace, home::manager_folder, system::starts_at_login, system::start_at_login,
             update::this_copy, update::update_check, update::update_install,
-            commands::list_commands, config::read_config, config::write_config,
-            link::adopt_tabs, link::follow_tab, link::open_tab, link::write_tab, link::resize_tab, link::close_tab, link::rest_tab, link::stop_tabs, link::answer_permission, link::answer_call
+            phone::phone_start, phone::phone_stop, phone::phone_code, phone::phone_devices, phone::phone_remove, phone::phone_act, phone::phone_secure, phone::phone_notify, phone::phone_push, phone::phone_reply,
+            commands::list_commands, ask::ask_claude, ask::claude_plugins, ask::change_plugin, ask::mcp_sign_in, ask::memory_files, ask::change_rule, config::read_config, config::write_config,
+            link::adopt_tabs, link::take_over, link::leave_tabs, link::follow_tab, link::open_tab, link::write_tab, link::resize_tab, link::close_tab, link::rest_tab, link::stop_tabs, link::answer_permission, link::answer_call
         ])
         .build(tauri::generate_context!())
         .expect("Muntin could not start")
@@ -205,7 +218,7 @@ fn main() {
 }
 
 /// Ends what this window runs by itself. Claude Code's sessions go on in their host.
-pub fn close(app: &tauri::AppHandle) { app.state::<codex::Codex>().close() }
+pub fn close(app: &tauri::AppHandle) { app.state::<link::Sessions>().leave(); app.state::<codex::Codex>().close() }
 
 pub fn config_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(".claude"))

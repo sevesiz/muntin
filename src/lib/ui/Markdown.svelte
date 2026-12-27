@@ -4,7 +4,7 @@
   import { read } from '../markdown'
   import { copy } from '../copy'
   import { named, pieces } from '../paths'
-  import { store } from '../store.svelte'
+  import { opener } from '../opener'
   import FileName from './FileName.svelte'
   /** `folder` is where the files are that the text names, and `seen` the ones its session worked on. */
   let { text, folder, seen, near }: { text: string; folder?: string; seen?: string[]; near?: string } = $props()
@@ -15,7 +15,7 @@
 </script>
 
 {#snippet inline(list: Token[], bare = !folder)}
-  {#each list as k}{#if k.type === 'strong'}<strong>{@render inline(k.tokens ?? [], bare)}</strong>{:else if k.type === 'em'}<em>{@render inline(k.tokens ?? [], bare)}</em>{:else if k.type === 'del'}<del>{@render inline(k.tokens ?? [], bare)}</del>{:else if k.type === 'codespan'}{const n = $derived(bare ? undefined : named(plain(k.text)))}{#if n}<FileName {...n} text={plain(k.text)} folder={folder!} {seen} {near} code />{:else}<code>{plain(k.text)}</code>{/if}{:else if k.type === 'br'}<br />{:else if k.type === 'link' && web(k.href)}<a href={k.href} title={k.href} onclick={(e) => { e.preventDefault(); if (store.driver) store.driver.link(k.href); else open(k.href, '_blank', 'noopener') }}>{@render inline(k.tokens ?? [], true)}</a>{:else if k.type === 'link' && !bare && local(k.href)}<FileName {...local(k.href)!} text={plain(k.text)} folder={folder!} {seen} {near} />{:else if 'tokens' in k && k.tokens}{@render inline(k.tokens, bare)}{:else if bare}{plain('text' in k ? k.text : k.raw)}{:else}{#each pieces(plain('text' in k ? k.text : k.raw)) as p}{#if typeof p === 'string'}{p}{:else}<FileName {...p} folder={folder!} {seen} {near} />{/if}{/each}{/if}{/each}
+  {#each list as k}{#if k.type === 'strong'}<strong>{@render inline(k.tokens ?? [], bare)}</strong>{:else if k.type === 'em'}<em>{@render inline(k.tokens ?? [], bare)}</em>{:else if k.type === 'del'}<del>{@render inline(k.tokens ?? [], bare)}</del>{:else if k.type === 'codespan'}{const n = $derived(bare ? undefined : named(plain(k.text)))}{#if n}<FileName {...n} text={plain(k.text)} folder={folder!} {seen} {near} code />{:else}<code>{plain(k.text)}</code>{/if}{:else if k.type === 'br'}<br />{:else if k.type === 'link' && web(k.href)}<a href={k.href} title={k.href} onclick={(e) => { e.preventDefault(); opener.link(k.href) }}>{@render inline(k.tokens ?? [], true)}</a>{:else if k.type === 'link' && !bare && local(k.href)}<FileName {...local(k.href)!} text={plain(k.text)} folder={folder!} {seen} {near} />{:else if 'tokens' in k && k.tokens}{@render inline(k.tokens, bare)}{:else if bare}{plain('text' in k ? k.text : k.raw)}{:else}{#each pieces(plain('text' in k ? k.text : k.raw)) as p}{#if typeof p === 'string'}{p}{:else}<FileName {...p} folder={folder!} {seen} {near} />{/if}{/each}{/if}{/each}
 {/snippet}
 
 {#snippet block(list: Token[])}

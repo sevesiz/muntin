@@ -1,4 +1,4 @@
-import type { Screen } from './menus'
+import type { Choices } from './menus'
 
 export type Block =
   | { t: 'p'; text: string; pasted?: true }
@@ -6,10 +6,12 @@ export type Block =
   | { t: 'table'; head: string[]; rows: string[][] }
   | { t: 'code'; lang: string; text: string }
   | { t: 'diff'; file: string; lines: [' ' | '+' | '-', string][]; failed?: string }
-  | { t: 'tool'; name: string; arg: string; result: string; output?: string }
-  | { t: 'ask'; command: string; reason: string; answer?: 'once' | 'always' | 'denied'; noAlways?: boolean }
+  | { t: 'tool'; name: string; arg: string; result: string; output?: string; /** Pictures that came back, as data addresses. */ images?: string[] }
+  | { t: 'ask'; command: string; reason: string; answer?: 'once' | 'always' | 'denied'; noAlways?: boolean; /** Allowing it does something on this computer's screen. */ here?: boolean }
   | { t: 'question'; questions: Question[] }
   | { t: 'plan'; text: string; auto?: boolean }
+  /** Files that the agent sent to the user. */
+  | { t: 'sent'; files: string[]; text?: string; failed?: string }
   | { t: 'unknown'; kind: string; text: string }
 
 export type Question = { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string; preview?: string }[]; /** Can be left empty. */ optional?: boolean; /** Only the options count, no answer of one's own. */ closed?: boolean; hint?: string; number?: 'any' | 'whole' }
@@ -53,6 +55,8 @@ export type Session = {
   used?: number
   /** `elsewhere`: another terminal has this session open, so Muntin only reads it. */
   run?: 'off' | 'starting' | 'ready' | 'elsewhere'
+  /** Why: another Muntin window has it, or the program that runs it doesn't answer (yet). Without this, it is a terminal. */
+  away?: 'window' | 'slow' | 'stuck'
   /** New options wait for the current work to finish. */
   restart?: boolean
   /** Not on disk yet. */
@@ -124,24 +128,19 @@ export type Driver = {
   sleep(id: string): void
   stop(id: string): void
   signIn(id: string): void
-  /** Opens one of Claude Code's menus out of sight and reads it. Rejects with the reason when it can't. */
-  openMenu(id: string, command: string): Promise<Screen>
-  /** Reads the open menu again. Null when it has closed. */
-  look(id: string): Screen | null
-  /** Moves to a line and presses Enter. */
-  choose(id: string, line: string): Promise<Screen | null>
-  menuBack(id: string): Promise<Screen | null>
+  /** Its message box is there again, so no menu covers it. */
+  boxed(id: string): boolean
   closeMenu(id: string): Promise<void>
-  /** Hands the open menu to the terminal. */
-  showMenu(id: string): void
   /** Opens the rewind menu at a message. */
-  rewindTo(id: string, turn: string): Promise<Screen & { kind: 'options' }>
+  rewindTo(id: string, turn: string): Promise<Choices>
   rewind(id: string, turn: string, option: string): Promise<void>
   install(): void
   /** Makes a folder for a new session in Muntin's own folder, and returns where it is. */
   makeFolder(name: string): Promise<string>
   terminal(id: string): void
   copy(id: string): void
+  /** Brings sessions here that another window has, or that are stuck. */
+  takeOver(id: string): Promise<void>
   earlier(id: string): Promise<void>
   /** `beside` keeps what is open and splits. */
   create(folder: string, beside?: boolean, options?: Options, agent?: Agent): string
@@ -176,6 +175,7 @@ export function source(b: Block): string {
     case 'ask': return b.command
     case 'question': return b.questions.map((q) => q.question).join('\n')
     case 'plan': return b.text
+    case 'sent': return [...b.files, b.text].filter(Boolean).join('\n')
     case 'unknown': return b.text
   }
 }
@@ -204,7 +204,7 @@ export const monitorLabel: Record<MonitorKind, string> = {
 }
 /** Dashboards that need no setup, in the order they are offered. */
 export const monitorKinds = ['overview', 'agents', 'todo', 'files', 'usage', 'history', 'processes', 'activity'] as const
-export type SideTab = 'open' | 'chat' | (typeof monitorKinds)[number]
+export type SideTab = 'open' | 'chat' | 'manager' | (typeof monitorKinds)[number]
 export function cellKey(c: Cell): string {
   if (c.kind === 'session') return c.id
   if (c.kind === 'monitor') return c.view === 'command' ? `command:${c.name}` : c.view

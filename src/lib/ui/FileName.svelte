@@ -2,7 +2,7 @@
 <script lang="ts">
   import { from } from '../paths'
   import { links, type Found } from '../links.svelte'
-  import { store } from '../store.svelte'
+  import { opener } from '../opener'
   import { mac } from '../system'
   let { name, line, text, folder, near = '', seen = [], code = false }: { name: string; line?: number; text: string; folder: string; near?: string; seen?: string[]; code?: boolean } = $props()
   /** In a page, a name is first looked up from the folder the page is in. */
@@ -13,7 +13,7 @@
   const own = (path: string) => (mac ? path : path.replaceAll('/', '\\'))
   const full = (f: Found) => (!f.path ? own(f.folder) : f.folder === folder ? f.path : own(`${f.folder}/${f.path}`))
   function open(e: MouseEvent | KeyboardEvent) {
-    if (found.length === 1) return store.openFound(found[0]!, line)
+    if (found.length === 1) return opener.open(found[0]!, name, line)
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
     list!.style.left = `${Math.min(r.left, innerWidth - 380)}px`
     list!.style.top = `${Math.min(r.bottom + 5, innerHeight - 44 * found.length - 50)}px`
@@ -21,7 +21,7 @@
   }
 </script>
 
-{#if found.length}<!-- Not a button element, because that can't wrap like the text around it. --><span class={['file', { code }]} role="button" tabindex="0" title={found.length === 1 ? `${found[0]!.path ? 'Open' : 'Show the files in'} ${full(found[0]!)}` : `${found.length} files have this name`} onclick={open} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e) } }}>{text}</span>{#if found.length > 1}<span class="list" popover="auto" bind:this={list} role="group" aria-label="Files with this name"><small>Which one?</small>{#each found as f (full(f))}<button onclick={() => { list!.hidePopover(); store.openFound(f, line) }}>{full(f)}</button>{/each}</span>{/if}{:else if code}<code>{text}</code>{:else}{text}{/if}
+{#if found.length}<!-- Not a button element, because that can't wrap like the text around it. --><span class={['file', { code }]} role="button" tabindex="0" title={found.length === 1 ? `${found[0]!.path ? 'Open' : 'Show the files in'} ${full(found[0]!)}` : `${found.length} files have this name`} onclick={open} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e) } }}>{text}</span>{#if found.length > 1}<span class="list" popover="auto" bind:this={list} role="group" aria-label="Files with this name"><small>Which one?</small>{#each found as f (full(f))}<button onclick={() => { list!.hidePopover(); opener.open(f, name, line) }}>{full(f)}</button>{/each}</span>{/if}{:else if code}<code>{text}</code>{:else}{text}{/if}
 
 <style>
   .file { cursor: pointer; color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent); text-underline-offset: 3px; overflow-wrap: anywhere; user-select: text; } .file:hover { text-decoration-color: currentColor; }

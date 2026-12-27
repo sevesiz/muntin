@@ -20,14 +20,15 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 - **Pick up where you left off.** When Muntin opens, tick the sessions to load, or start a new one in this folder, another one, or a new folder in `Documents\Muntin`.
 - **Close the window, keep the work.** Claude Code's sessions go on when Muntin closes, crashes or updates. Open it again and they are back, with any permission request that is waiting. Five minutes after the last output without a window, a session closes by itself and resumes when you message it. Settings > Muntin can stop them with the window instead.
 - **Idle sessions give their memory back.** After an hour without work, a session that isn't on screen goes to sleep. The conversation stays, and a message wakes it. One with a command, an agent, Remote Control or a scheduled task still running stays awake. Settings > Muntin has other times, or never.
-- **Conversations you can scan.** Each question stands apart from its answer, and the commands and edits behind an answer are one click away. The side bar lists every question with what came of it: search them, read an answer there, or jump to its place.
+- **Conversations you can scan.** Each question stands apart from its answer, and what Claude says while it works stays in view. The commands and edits in between are one click away. The side bar lists every question with what came of it: search them, read an answer there, or jump to its place.
 - **Nothing disappears after a summary.** When Claude Code compacts a conversation, the terminal can stop showing what came before. Muntin still shows all of it: keep scrolling up.
 - **Keep typing while Claude works.** A message waits for the current step. Press `↑` to take it back and change it, or `Ctrl+Enter` to send it without waiting.
 - **Claude's questions and plans** are answered with buttons in the chat. Send a plan back with what to change, or approve it and choose how much Claude may do by itself.
 - **The keys you know from Claude Code.** `/` lists commands, also your own skills, `@` finds files, `!` runs a shell command, `Shift+Tab` changes the permission mode, `↑` brings back an earlier message, `Esc` stops, `Esc` twice rewinds, and `Ctrl+B` moves a command to the background. Drop files anywhere on a session to add them.
 - **Rewind in the window.** Point at one of your messages and choose *Rewind to here*, or press `Esc` twice. Claude Code says what would be restored: the conversation, the code or both.
-- **MCP servers in the window.** `/mcp` lists the session's servers, with those that need attention first. Reconnect one, turn it off or look at its tools.
-- **The terminal when it's needed.** A command that opens another menu shows it, and the chat returns when you close it.
+- **MCP servers in the window.** `/mcp` lists the servers for a session's folder, with those that need attention first. Sign in, try one again, turn it on or off, or look at its tools.
+- **Commands in the window.** `/model`, `/effort`, `/mcp`, `/plugin`, `/skills`, `/permissions`, `/status`, `/hooks`, `/memory`, `/export` and `/remote-control` open as Muntin's own window, also while Claude works. Muntin asks Claude Code for the data instead of reading its screen, so an update of Claude Code rarely breaks them. Other commands with a screen, such as `/config`, open Claude Code's own terminal in a window. Short answers appear as a message.
+- **The terminal when it's needed.** Muntin reads the screens that Claude Code draws. If a new version shows one that it can't read, the terminal itself stands in that window, and works.
 - **All sessions in one list** (`Ctrl+K`), from every folder. Tick several to open them together, pin the ones you return to, or search inside conversations.
 - **Tabs** (`Ctrl+T`), each with its own layout, to keep related sessions together. They stay out of the way as a few short bars, and come down when the pointer is near. Rest on a tab to see what its sessions are doing before you switch. Drag a pane onto a tab to move it there. `Ctrl+Shift+T` brings back a closed one.
 - **Agents beside their session**, as small live chats. Click one to read its whole conversation.
@@ -41,6 +42,15 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 
 ![A conversation, with all its questions and answers listed in the side bar](docs/talk.png)
 
+**See it from your phone**
+
+Turn this on in Settings > Phone, and scan a code with the phone's camera. The phone then shows what the window does: every tab, which sessions need you, work or are done, and each conversation as it goes on.
+
+- **Files open there too.** Tap a name in a conversation to read text and Markdown, or see pictures and PDFs. Pictures that Claude or Codex sends appear in the conversation itself.
+- **Reply and allow from there**, once you turn that on for the phone. You see the whole command or edit, and allow it once or deny it, answer questions, approve plans, and send messages. A new phone only reads.
+- **Get notified** when a session waits for you, and if you like, when it is done. Turn on *Notify your phone* in Settings > Phone, add the phone again, and tap the bell there. An iPhone needs the page on its Home Screen for this.
+- It needs [Tailscale](https://tailscale.com) on both, signed in to the same account, and Muntin open on the computer. [How it is protected](#privacy)
+
 **Steer it without typing commands**
 
 - **Right-click a session** to choose its model, effort and permission mode. The choice is for that session only and leaves your defaults alone. Compact, rewind, branch, review and other commands are there too.
@@ -52,13 +62,17 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 
 **One conversation for all of it**
 
-`Ctrl+M` opens the manager, a session that you talk to about all the others.
+`Ctrl+M` opens the manager, a session that you talk to about all the others. Its chat stands in the side bar, so your panes stay as they are. A button there makes it a pane.
 
-- **It passes on your words, not its own.** Muntin checks that what it sends is an exact passage from your messages. Anything it adds, such as a file path, is marked as a note that isn't from you. So the sessions that do the work keep their own judgment.
+- **It passes on your words, not its own.** Muntin checks that what it sends is from your messages, always sends whole sentences, and marks where you said more. "Delete the tests" can't be cut out of "Don't delete the tests". Anything it adds, such as a file path, is marked as a note that isn't from you. So the sessions that do the work keep their own judgment.
 - **It can't do the work itself.** It has no tools to edit files or run commands, and it can't answer a permission request. Claude Code asks you before it sends something, starts or stops a session, as your permission mode says.
-- **It keeps you posted.** When any session finishes, gets stuck or needs you, the manager tells you in its conversation, also about work you started elsewhere. Answer it there, and it passes that on. What is in progress stands above the message box, with requests you can answer.
+- **It keeps you posted.** When any session finishes, gets stuck or needs you, the manager tells you in its conversation, also about work you started elsewhere. Answer it there, and it passes that on. What is in progress stands at the top, with requests you can answer.
+- **You choose the news.** Every time, only what's important, or nothing: for a session, a tab, a folder, or all of them. Tell the manager, such as "from this tab only what needs me, and nothing about the docs", or set it in Settings > Manager. What you leave out doesn't wake the manager, so it uses none of your limit.
 - **Replace it at any time.** A fresh one starts from the list of sessions and work, without the old one's opinions. Any session can take the role from its menu, or give it back.
+- **It keeps things tidy.** Such as "give these sessions proper names", "put the login work in a tab of its own", "use Haiku for the docs" or "put what's idle to sleep". It only does this when you ask. It can't delete a conversation or change what a session is allowed to do.
 - **Renamed and moved folders.** Say where a folder is now, or pick what Muntin found, and its sessions, to-dos and layouts go on there. This also works without a manager.
+
+![The manager's chat in the side bar, next to three sessions and the usage dashboard](docs/manager.png)
 
 **Let Claude use the window**
 
@@ -85,6 +99,7 @@ The tools only change what is on screen, so they run without a permission prompt
 |---|---|
 | ![A session with two agents beside it](docs/agents.png) | ![The side bar with what is open, next to four dashboards](docs/dashboards.png) |
 | ![The start screen, with three sessions ticked](docs/start.png) | ![The editor](docs/editor.png) |
+| ![Nine panes with sessions and dashboards](docs/layout.png) | ![The themes in the settings](docs/themes.png) |
 
 ## Codex (experimental)
 
@@ -130,6 +145,10 @@ Muntin has no server, account or telemetry. To look for updates, it asks GitHub 
 
 It reads Claude Code's files in `~/.claude`, changes its settings file only when you change a default in Settings, and keeps its own settings on your computer: preferences and saved prompts in `Documents\Muntin\settings.json`, which you can copy to another computer, and what belongs to your sessions in its data folder. With Codex, it asks Codex's own program for sessions and settings and doesn't read its files. Pasted images are saved in `%TEMP%\muntin-images` so that Claude can read them, and Muntin doesn't delete them.
 
+The page for your phone is off until you turn it on. It then listens only on this computer's Tailscale address, never on your Wi-Fi or the internet, and Tailscale encrypts the way there. A phone must also be added with a code that works once and for five minutes, and you can remove it at any time. It can read the conversations that are open in Muntin, and only those files that such a conversation names. It can't change anything until you turn on *Reply and allow* for that phone, on the computer. Then it can also send messages, answer questions and allow requests one at a time. It can't choose *Always allow* or auto mode, and Muntin's log notes each answer with the phone's name. Anyone who can use an added phone can do the same, so lock your phone, and remove it in Settings if you lose it.
+
+Notifications are off until you turn them on, because they need two things from outside. Browsers allow them only over HTTPS, so Tailscale gets a certificate for this computer's name in your network, and such certificates are listed in public for good: rename the computer in Tailscale first if its name says too much. And the service of the browser's maker (Google, Apple, Mozilla or Microsoft) carries each notification. It sees when one is sent and to which browser, but the text is encrypted for your phone. The text names the session and says what it waits for in a few words, such as "Asks for permission".
+
 Command monitors run the commands you type, on a timer, with your permissions.
 
 ## Develop
@@ -159,9 +178,10 @@ If Rust can't find `link.exe`, put `scripts\msvc.cmd` in front of the command.
 - `src/lib/transcript.ts` is the only place that interprets transcripts.
 - `src/lib/codex.svelte.ts` runs Codex sessions, and `src/lib/codexItems.ts` is the only place that interprets them.
 - `src/lib/tools.ts` carries out what Claude asks of the window. The skills are in `src-tauri/plugin/`.
+- `src/phone/` is the page for the phone. `src/lib/phone.ts` decides what it is shown, and `src-tauri/src/phone.rs` serves it. Try it with sample data at http://127.0.0.1:5199/phone.html?demo.
 - `src/lib/layout.ts` holds the layout as a tree of splits.
 - `src/lib/themes.ts` holds the themes. A test checks that their text is readable.
-- `src-tauri/src/`: `host.rs` runs the sessions in a process of its own, `link.rs` connects the window to it over the messages in `wire.rs`, `pty.rs` starts `claude.exe`, `hook.rs` passes on its hooks, `codex.rs` runs Codex, `tools.rs` offers the window's tools to Claude, `transcripts.rs` reads sessions, `config.rs` changes Claude Code's defaults, `files.rs` serves the editor, Git and command monitors, `home.rs` keeps the folder in Documents, `system.rs` holds what differs between Windows and macOS, `update.rs` installs updates.
+- `src-tauri/src/`: `host.rs` runs the sessions in a process of its own, `link.rs` connects the window to it over the messages in `wire.rs`, `pty.rs` starts `claude.exe`, `hook.rs` passes on its hooks, `phone.rs` serves the phone's page, with `tls.rs` for HTTPS and `push.rs` for notifications, `codex.rs` runs Codex, `tools.rs` offers the window's tools to Claude, `transcripts.rs` reads sessions, `config.rs` changes Claude Code's defaults, `files.rs` serves the editor, Git and command monitors, `home.rs` keeps the folder in Documents, `system.rs` holds what differs between Windows and macOS, `update.rs` installs updates.
 
 To release, set the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, then push a matching tag such as `v0.1.0`. The workflow signs the setup file with the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. A fork needs its own key pair (`npx tauri signer generate`), with the public key and address in `src-tauri/tauri.conf.json`. While testing, set `MUNTIN_HOME` to use another folder than `Documents\Muntin`, and `MUNTIN_DATA` for another than Muntin's data folder, so that you don't take over the sessions of a window in use.
 
