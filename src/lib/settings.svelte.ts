@@ -129,7 +129,7 @@ export const claudeSettings: ClaudeSetting[] = [
 export type SlashAction = { insert: string } | { settings: string } | { monitor: 'usage' } | { sessions: true } | { type: true }
 export const slashCommands: { name: string; does: string; run: SlashAction }[] = [
   ...claudeSettings.flatMap((s) => (s.slash ? [s as ClaudeSetting & { slash: string }] : [])).map((s) => ({ name: s.slash, does: `Change ${s.label.toLowerCase()}`, run: viewOf(s.slash) ? { type: true as const } : { settings: s.key } })),
-  { name: '/config', does: 'Open settings', run: { settings: '' } },
+  { name: '/config', does: 'Open settings', run: { settings: 'claude' } },
   { name: '/usage', does: 'Show limits and context', run: { monitor: 'usage' } },
   { name: '/resume', does: 'Find another session', run: { sessions: true } },
   { name: '/compact', does: 'Summarize to free up context', run: { type: true } },

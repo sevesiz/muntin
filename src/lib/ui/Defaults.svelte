@@ -2,7 +2,7 @@
 <script lang="ts">
   import { call, type ConfigFiles } from '../files.svelte'
   import { claudeSettings, effortModels, haikuPlans, type ClaudeSetting, type Json } from '../settings.svelte'
-  import { store } from '../store.svelte'
+  import { about, store } from '../store.svelte'
 
   const folder = store.current?.folder
   let scope = $state<'user' | 'folder'>('user')
@@ -32,6 +32,7 @@
   }
 </script>
 
+<p class="top">Claude Code’s own settings. They count in the terminal too.</p>
 {#if folder}
   <div class="scope" role="group" aria-label="Applies to">
     <button class={{ on: scope === 'user' }} aria-pressed={scope === 'user'} onclick={() => (scope = 'user')}>All folders</button>
@@ -56,7 +57,8 @@
       {/if}
     </div>
   {/each}
-  <p>{scope === 'folder' ? 'Saved in .claude/settings.local.json in this folder, for you only.' : 'Saved in Claude Code’s own settings file, so the terminal uses them too.'} New sessions use them, and some reach open sessions right away. To change one session, right-click it.</p>
+  <p>{scope === 'folder' ? 'Saved in .claude/settings.local.json in this folder, for you only.' : 'Saved in Claude Code’s own settings file.'} New sessions use them, and some reach open sessions right away. To change one session, right-click it.</p>
+  {#if about.version}<p>Claude Code {about.version}. {about.version === about.tested ? 'Muntin was tested with this version.' : `Muntin was tested with ${about.tested}. If a conversation looks wrong, use the terminal view.`}</p>{/if}
 {/if}
 
 <style>
@@ -66,5 +68,5 @@
   label { font-weight: 600; } small { display: block; font-weight: 420; font-size: 13.5px; line-height: 1.45; color: var(--dim); max-width: 44ch; }
   .each { display: grid; grid-template-columns: auto auto; gap: 6px 12px; align-items: center; font-size: 14px; }
   select { max-width: 230px; } input { width: 150px; }
-  p { font-size: 14px; color: var(--dim); margin: 14px 0 0; } .bad { color: var(--del); overflow-wrap: anywhere; }
+  p { font-size: 14px; color: var(--dim); margin: 14px 0 0; } .top { margin: 4px 40px 12px 0; } .bad { color: var(--del); overflow-wrap: anywhere; }
 </style>

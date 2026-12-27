@@ -25,6 +25,7 @@
   const risky = $derived(config?.approval_policy === 'never' && config?.sandbox_mode === 'danger-full-access')
 </script>
 
+<p class="top">Codex’s own settings. They count in its terminal and editor too.</p>
 {#if c.out || c.expired || c.login}<div class="account"><CodexSignIn /></div>
 {:else if c.account}
   <div class="row"><span class="who">Account<small>{c.account.kind === 'chatgpt' ? `Signed in with ChatGPT${c.account.who ? ` as ${c.account.who}` : ''}${plan}.` : c.account.kind === 'apiKey' ? 'Signed in with an API key, which OpenAI bills by use.' : 'Signed in through another service.'}{#if sure} Signing out also signs out Codex in your terminal and editor.{/if}</small></span>
@@ -44,7 +45,7 @@
     </div>
   {/each}
   {#if risky}<p class="bad">With these settings, Codex can change anything on this computer without asking.</p>{/if}
-  <p>Saved in Codex’s own settings file, so its terminal and editor use them too. New sessions use them. To change one session, right-click it.</p>
+  <p>Saved in Codex’s own settings file. New sessions use them. To change one session, right-click it.</p>
   {#if store.codex.version}<p>Codex {store.codex.version}. Muntin was tested with 0.179.0.</p>{/if}
 {/if}
 
@@ -53,5 +54,5 @@
   .account { padding-top: 12px; } .who { font-weight: 600; overflow-wrap: anywhere; } .acts { display: flex; gap: 8px; } .btn { flex: none; }
   label { font-weight: 600; } small { display: block; font-weight: 420; font-size: 13.5px; line-height: 1.45; color: var(--dim); max-width: 44ch; }
   select { max-width: 230px; }
-  p { font-size: 14px; color: var(--dim); margin: 14px 0 0; } .bad { color: var(--del); overflow-wrap: anywhere; }
+  p { font-size: 14px; color: var(--dim); margin: 14px 0 0; } .top { margin: 4px 40px 4px 0; } .bad { color: var(--del); overflow-wrap: anywhere; }
 </style>

@@ -18,8 +18,8 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 **Keep track of the work**
 
 - **Pick up where you left off.** When Muntin opens, tick the sessions to load, or start a new one in this folder, another one, or a new folder in `Documents\Muntin`.
-- **Close the window, keep the work.** Claude Code's sessions go on when Muntin closes, crashes or updates. Open it again and they are back, with any permission request that is waiting. Five minutes after the last output without a window, a session closes by itself and resumes when you message it. Settings > Muntin can stop them with the window instead.
-- **Idle sessions give their memory back.** After an hour without work, a session that isn't on screen goes to sleep. The conversation stays, and a message wakes it. One with a command, an agent, Remote Control or a scheduled task still running stays awake. Settings > Muntin has other times, or never.
+- **Close the window, keep the work.** Claude Code's sessions go on when Muntin closes, crashes or updates. Open it again and they are back, with any permission request that is waiting. Five minutes after the last output without a window, a session closes by itself and resumes when you message it. Settings > Sessions can stop them with the window instead.
+- **Idle sessions give their memory back.** After an hour without work, a session that isn't on screen goes to sleep. The conversation stays, and a message wakes it. One with a command, an agent, Remote Control or a scheduled task still running stays awake. Settings > Sessions has other times, or never.
 - **Conversations you can scan.** Each question stands apart from its answer, and what Claude says while it works stays in view. The commands and edits in between are one click away. The side bar lists every question with what came of it: search them, read an answer there, or jump to its place.
 - **Nothing disappears after a summary.** When Claude Code compacts a conversation, the terminal can stop showing what came before. Muntin still shows all of it: keep scrolling up.
 - **Keep typing while Claude works.** A message waits for the current step. Press `↑` to take it back and change it, or `Ctrl+Enter` to send it without waiting.
@@ -84,7 +84,7 @@ Sessions you start here get a few tools and skills. Claude can open a file besid
 
 ![Claude suggests two sessions, each in its own worktree](docs/suggest.png)
 
-The tools only change what is on screen, so they run without a permission prompt. Suggested sessions start only when you press Start. Nothing is added to your Claude Code settings, and you can turn this off in Settings > Muntin.
+The tools only change what is on screen, so they run without a permission prompt. Suggested sessions start only when you press Start. Nothing is added to your Claude Code settings, and you can turn this off in Settings > Sessions.
 
 **Make the window yours**
 
@@ -115,7 +115,7 @@ With OpenAI's Codex CLI installed, each new session can use Claude Code or Codex
 
 Muntin starts Codex's own `codex app-server` and uses the sign-in that Codex already has. If there is none, *Sign in with ChatGPT* opens the page that Codex makes for it. Codex keeps the account: Muntin never sees your password or tokens. Tested with Codex 0.179.0. OpenAI marks this interface as experimental, so an update can break it.
 
-Not there yet: Muntin's own tools and the manager role for Codex sessions, and a terminal view. Muntin can't tell when a Codex session is also open in a terminal or editor, so continue it in one place at a time. To hide Codex, turn off *Show Codex* in Settings > Muntin.
+Not there yet: Muntin's own tools and the manager role for Codex sessions, and a terminal view. Muntin can't tell when a Codex session is also open in a terminal or editor, so continue it in one place at a time. To hide Codex, turn off *Show Codex* in Settings > Sessions.
 
 ## Install
 
@@ -124,7 +124,7 @@ You need Windows 10 or 11 and [Claude Code](https://code.claude.com/docs) as `cl
 1. Download the setup file from [Releases](https://github.com/sevesiz/muntin/releases) and run it. It installs for your account only, without administrator rights.
 2. Type `mtn` in Explorer's address bar to open it for the folder you're viewing, or open Muntin from the Start menu.
 
-Muntin looks for a new version once a day and downloads it. An *Update* button then appears at the top: press it to restart into the new version. Muntin opens again with the same tabs, and Claude Code's sessions keep working meanwhile. Codex sessions still end with the window, so while one is working you can have the update wait for it. To update by hand instead, turn this off in Settings > Muntin. *Start with Windows* is there too, off by default.
+Muntin looks for a new version once a day and downloads it. An *Update* button then appears at the top: press it to restart into the new version. Muntin opens again with the same tabs, and Claude Code's sessions keep working meanwhile. Codex sessions still end with the window, so while one is working you can have the update wait for it. To update by hand instead, turn this off in Settings > General. *Start with Windows* is there too, off by default.
 
 If Claude Code isn't installed, Muntin offers to run Anthropic's installer. If you're signed out, it opens the sign-in screen. Your account details stay with Claude Code: Muntin only asks whether you're signed in.
 
