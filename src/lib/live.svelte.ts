@@ -21,6 +21,7 @@ import { keystrokes, marked, plain, saidIn } from './pastes'
 import { addedToCodex, read as readCodex, blankCodex, codex, connectCodex, perSession, verifyCodex, working } from './codex.svelte'
 import { moved } from './manager'
 import { connectPhone } from './phone.svelte'
+import { answered, askText, cloudTools, connectCloud, explain, goesAhead, runCloudTool, show as showCloud } from './cloud.svelte'
 import { asked, connectManager, followManager, managerTools, runManagerTool } from './manager.svelte'
 import { clashes, edits, fileKey } from './clash'
 import { arrived, type Await } from './sent'
@@ -126,6 +127,7 @@ async function refreshAgents() {
       if (Math.abs((x.modified ?? 0) - Date.now() + a.age) > 3000) x.modified = Date.now() - a.age
     }
   }))
+  showCloud()
   for (const s of store.sessions) { handName(s); if (s.restart && !naming.has(s.id)) restart(s) }
 }
 
@@ -362,7 +364,7 @@ async function askedFirst(tab: string, after: number) {
 const optionsFor = (id: string) => Object.fromEntries(Object.entries($state.snapshot(prefs.options[id]) ?? {}).filter(([, v]) => v))
 const closing = new Map<string, Promise<void>>()
 /** Nothing is going on in it, seen or unseen, so its process can end. */
-const free = (s: Session) => s.run === 'ready' && s.status === 'idle' && !s.ask && !s.blocked && !s.behind && !s.queued?.length && !store.raw[s.id] && !driving.has(s.id) && !waiting.has(s.id) && !store.agents.some((a) => a.parent === s.id && a.status === 'running')
+const free = (s: Session) => s.run === 'ready' && s.status === 'idle' && !s.ask && !s.blocked && !s.behind && !s.queued?.length && !store.raw[s.id] && !driving.has(s.id) && !waiting.has(s.id) && !store.agents.some((a) => a.parent === s.id && !a.cloud && a.status === 'running')
 /** Ends an idle session's process, so its next message starts one with the new options. The conversation is kept. */
 function restart(s: Session) {
   const tab = tabs[s.id], now = free(s)
@@ -677,7 +679,8 @@ const driver: Driver = {
     if (!s || !a) return
     settle(s, a.request)
     if (!s.ask) store.markRead(id)
-    const ok = await invoke<boolean>('answer_permission', { request: a.request, allow: answer !== 'denied', rules: answer === 'always' ? a.rules : null, input: null, message: null })
+    if (a.cloud) answered(s, a, answer)
+    const ok = await invoke<boolean>('answer_permission', { request: a.request, allow: answer !== 'denied', rules: answer === 'always' && !a.cloud ? a.rules : null, input: null, message: null })
     if (!ok) store.notify('failed', 'That request was already answered or withdrawn.', id)
   },
   async respond(id, reply) {
@@ -853,6 +856,8 @@ function describe(e: Hook, s: Session): { blocks: Block[]; line: string } {
   if (name === 'AskUserQuestion' && Array.isArray(input.questions)) return { line: String(input.questions[0]?.question ?? 'Claude has a question for you'), blocks: [{ t: 'question', questions: input.questions }] }
   if (name === 'ExitPlanMode') return { line: 'Claude’s plan is ready for you to approve', blocks: [{ t: 'plan', text: String(input.plan ?? ''), auto: autoSeen }] }
   if (name === 'Bash' || name === 'PowerShell') return { line: String(input.command), blocks: [{ t: 'ask', command: String(input.command), reason: input.description ?? `Runs in ${s.folder}`, noAlways: rule }] }
+  const cloud = askText(name, input)
+  if (cloud) return { line: cloud.line, blocks: [{ t: 'ask', command: cloud.command, reason: cloud.reason }] }
   const own = name.startsWith('mcp__muntin__') && asked(name.slice(13), input)
   if (own) return { line: own, blocks: [{ t: 'ask', command: own, reason: 'Asked by the manager', noAlways: rule }] }
   if (shown.t === 'diff') return { line: `Edit ${shown.file}`, blocks: [shown, { t: 'ask', command: `Edit ${shown.file}`, reason: `In ${s.folder}${alsoChanged(s, input.file_path)}`, noAlways: rule }] }
@@ -937,6 +942,8 @@ function onHook(tab: string, e: Hook, request?: string, old = false) {
       {
         const d = describe(e, s)
         const a: Ask = { request, blocks: d.blocks, rules: e.permission_suggestions, input: e.tool_input }
+        if (goesAhead(s, e.tool_name, a)) { void invoke('answer_permission', { request, allow: true, rules: null, input: null, message: null }); break }
+        if (a.cloud) void Promise.resolve().then(() => explain(s, request))
         if (s.ask) s.asks = [...(s.asks ?? []), a]
         else { s.under = s.status; s.ask = a; s.askedAt = Date.now(); s.status = 'waiting' }
         if (e.agent_id) void nameAgent(s, request, String(e.agent_id), String(e.agent_type ?? 'agent'))
@@ -1052,7 +1059,7 @@ export async function connect() {
       let ok = false, text = 'This session is no longer open in Muntin.'
       const name = String(p.call.name), args = p.call.arguments ?? {}
       void (async () => {
-        if (s) try { text = managerTools.includes(name) ? await runManagerTool(s, name, args) : runTool(store, s, name, args); ok = true } catch (e) { text = String(e) }
+        if (s) try { text = managerTools.includes(name) ? await runManagerTool(s, name, args) : cloudTools.includes(name) ? await runCloudTool(s, name, args) : runTool(store, s, name, args); ok = true } catch (e) { text = String(e) }
         await invoke('answer_call', { request: p.request, ok, text })
       })().catch(console.error)
     }),
@@ -1147,6 +1154,7 @@ export async function connect() {
     },
     folder: () => invoke('manager_folder'),
   })
+  connectCloud(invoke)
   connectPhone({ load: (s) => (s.agent ? readCodex(s) : read(s)), earlier: (id) => both.earlier(id), invoke, channel: (on) => { const c = new Channel<any>(); c.onmessage = on; return c } })
   // Agents come and go only while something works.
   let turn = 0

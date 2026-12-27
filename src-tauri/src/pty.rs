@@ -65,12 +65,21 @@ fn settings(verify: Option<&Verify>, tools: Option<bool>) -> Value {
     // Never replace a status line the user set up. Muntin then shows no usage figures.
     let user: Value = std::fs::read(config_dir().join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     if user.get("statusLine").is_none() { s["statusLine"] = json!({ "type": "command", "command": format!("'{}' --hook", exe.replace('\'', r"'\''")) }) }
-    if let Some(manager) = tools { s["permissions"] = json!({ "allow": tools::allowed(manager) }) }
+    if let Some(manager) = tools { s["permissions"] = json!({ "allow": tools::allowed(manager), "ask": [tools::CLOUD_START] }) }
     if let Some(v) = verify {
         if !v.claude_md { s["claudeMdExcludes"] = json!(["**"]) }
         if !v.memory { s["autoMemoryEnabled"] = json!(false) }
     }
     s
+}
+
+/// If Muntin itself was started from inside Claude Code, that session's identity isn't passed on.
+pub fn apart_from_this(cmd: &mut CommandBuilder) {
+    if std::env::var_os("CLAUDECODE").is_none() { return }
+    for (k, _) in std::env::vars_os() {
+        let name = k.to_string_lossy();
+        if name.starts_with("CLAUDE") && name != "CLAUDE_CONFIG_DIR" { cmd.env_remove(&k) }
+    }
 }
 
 /// Starts a session. `hooks` goes to its hooks and tools, which report back with it. `plugin` is where the skills are.
@@ -81,13 +90,7 @@ pub fn run(start: &Start, plugin: Option<&std::path::Path>, hooks: &str, (cols, 
 
     let mut cmd = CommandBuilder::new(exe);
     cmd.cwd(&start.cwd);
-    // If Muntin itself was started from inside Claude Code, don't pass that session's identity on.
-    if std::env::var_os("CLAUDECODE").is_some() {
-        for (k, _) in std::env::vars_os() {
-            let name = k.to_string_lossy();
-            if name.starts_with("CLAUDE") && name != "CLAUDE_CONFIG_DIR" { cmd.env_remove(&k) }
-        }
-    }
+    apart_from_this(&mut cmd);
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env(hook::ENV, hooks);

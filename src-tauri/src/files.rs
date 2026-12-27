@@ -32,14 +32,14 @@ fn git(folder: &str) -> Command {
     c
 }
 /// For looking at a folder that may come from anyone. Its settings can also name a program for downloading what a partial clone left out.
-fn look(folder: &str) -> Command {
+pub fn look(folder: &str) -> Command {
     let mut c = git(folder);
     c.env("GIT_NO_LAZY_FETCH", "1").env("GIT_ALLOW_PROTOCOL", "none");
     c
 }
 /// Turns off every filter for one command. Git runs them to compare a changed file, and .gitattributes with the folder's settings can name any program.
 /// The user's own go too: Git LFS, for one, reads more commands from the folder's settings.
-fn no_filters(c: &mut Command, folder: &str) -> Result<(), String> {
+pub fn no_filters(c: &mut Command, folder: &str) -> Result<(), String> {
     let o = look(folder).args(["config", "-z", "--name-only", "--get-regexp", r"^filter\."]).output().map_err(|_| "Git isn’t installed.")?;
     // 1: there are none.
     if !matches!(o.status.code(), Some(0 | 1)) { return Err("Git couldn’t read this folder’s settings.".into()) }

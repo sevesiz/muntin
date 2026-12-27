@@ -24,7 +24,7 @@ export type Turn = { id: string; role: 'user' | 'claude' | 'note'; blocks: Block
   /** Marks where Claude Code summarized the conversation. */
   compact?: boolean }
 export type Status = 'running' | 'waiting' | 'idle'
-export type Ask = { request: string; blocks: Block[]; rules?: unknown; input?: Record<string, unknown> }
+export type Ask = { request: string; blocks: Block[]; rules?: unknown; input?: Record<string, unknown>; /** Asks to start a cloud session, so Muntin remembers the answer itself. */ cloud?: true }
 export type Agent = 'claude' | 'codex'
 export type Session = {
   /** Which program runs it. Without one, Claude Code does. */
@@ -44,6 +44,8 @@ export type Session = {
   parent?: string
   /** An agent's type, such as Explore. */
   kind?: string
+  /** Set on an agent that works in Anthropic's cloud: its address, and how it is doing. */
+  cloud?: { url: string; word: string }
   /** An agent that works now or finished minutes ago. */
   recent?: boolean
   model?: string

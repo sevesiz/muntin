@@ -11,13 +11,14 @@
   import CodexDefaults from './CodexDefaults.svelte'
   import Defaults from './Defaults.svelte'
   import ManagerSettings from './ManagerSettings.svelte'
+  import CloudSettings from './CloudSettings.svelte'
   import HoverSettings from './HoverSettings.svelte'
   import Icon from './Icon.svelte'
   import PhoneSettings from './PhoneSettings.svelte'
 
   /** Muntin's own settings, and apart from them those that belong to a tool and also apply outside Muntin. */
   const groups = $derived([
-    ['Muntin', [['general', 'General'], ['sessions', 'Sessions'], ['look', 'Appearance'], ['hover', 'Pointer'], ['notify', 'Notifications'], ['phone', 'Phone'], ['manager', 'Manager'], ['prompts', 'Saved prompts']]],
+    ['Muntin', [['general', 'General'], ['sessions', 'Sessions'], ['look', 'Appearance'], ['hover', 'Pointer'], ['notify', 'Notifications'], ['phone', 'Phone'], ['cloud', 'Cloud'], ['manager', 'Manager'], ['prompts', 'Saved prompts']]],
     ['Command-line tools', [['claude', 'Claude Code'], ...(store.codex.on ? [['codex', 'Codex']] : [])]],
   ] as [string, [string, string][]][])
   /** Opened for a page, or for one of Claude Code's settings. */
@@ -70,6 +71,8 @@
         <ManagerSettings />
       {:else if page === 'phone'}
         <PhoneSettings />
+      {:else if page === 'cloud'}
+        <CloudSettings />
       {:else if page === 'general'}
         <div class="row"><label for="set-launch">When Muntin opens</label><select id="set-launch" bind:value={prefs.launch}><option value="choose">Choose sessions</option><option value="last">Open the last layout</option></select></div>
         {#if store.driver}

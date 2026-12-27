@@ -14,6 +14,10 @@ const defaults = {
   motion: 'on' as 'on' | 'off',
   /** Let Claude use the window: skills and tools for sessions that Muntin starts. */
   tools: true,
+  /** Let Claude start sessions in Anthropic's cloud, how many may work at once, and the folders where it needn't ask. */
+  cloud: false,
+  cloudMost: 2,
+  cloudFolders: [] as string[],
   pinned: [] as string[],
   prompts: [] as { name: string; text: string }[],
   workspaces: [] as { name: string; tree: Tree; cells: (Cell | null)[] }[],
