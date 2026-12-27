@@ -1,10 +1,15 @@
 /** What the phone is shown. The window makes it from its sessions, and the page on the phone draws it. */
 import { exchanges, type Exchange } from './exchange.ts'
-import { source, type Block, type Session, type Turn } from './types.ts'
+import { source, type Block, type Reply, type Session, type Turn } from './types.ts'
 
 export type State = 'needs' | 'working' | 'done'
 /** What a session waits for. */
-export type Want = { kind: 'command' | 'question' | 'plan' | 'other'; text: string; why?: string; options?: string[] }
+export type Want = {
+  kind: 'command' | 'question' | 'plan' | 'other'; text: string
+  /** An answer names it, so that it can't reach another request that took its place. */ request: string
+  /** All of what is asked. The overview has only `text`. */ blocks?: Block[]
+  /** Why it can't be answered from the phone: more than fits there, or it needs the computer's screen. */ only?: 'long' | 'here'
+}
 export type Row = {
   id: string; name: string; tabs: string[]; codex?: true; place: string; state: State
   /** Since when it waits or works, or when it was done. */ at?: number
@@ -13,26 +18,50 @@ export type Row = {
   /** Changes with the conversation. */ v: string
 }
 export type Overview = { computer: string; palette: string; tabs: { id: string; name: string }[]; rows: Row[]; manager: string }
-export type Talk = { name: string; place: string; codex: boolean; live: boolean; more: boolean; want?: Want; v: string; list: Exchange[]; /** The list replaces what follows this exchange, and the exchange itself. */ since?: string }
+export type Talk = { name: string; place: string; codex: boolean; live: boolean; more: boolean; want?: Want; /** Sent, but not read yet. */ queued?: string[]; v: string; list: Exchange[]; /** The list replaces what follows this exchange, and the exchange itself. */ since?: string }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
 
-export function wantOf(s: Session): Want | undefined {
+/** More than this isn't read on a phone. */
+const MOST = 60_000
+/** Only the sample data has them in the conversation itself. */
+const asks = (s: Session) => s.ask?.blocks ?? s.turns.at(-1)?.blocks.filter((b) => (b.t === 'ask' && !b.answer) || b.t === 'question' || b.t === 'plan') ?? []
+export function wantOf(s: Session, whole = false): Want | undefined {
   if (s.status !== 'waiting') return
-  const blocks = s.ask?.blocks ?? s.turns.at(-1)?.blocks ?? []
+  const blocks = asks(s), request = s.ask?.request ?? '', size = whole ? JSON.stringify(blocks).length : 0
+  const want = (kind: Want['kind'], text: string, here?: boolean): Want => ({ kind, text: clip(text, 300), request, ...(whole && size <= MOST && { blocks }), ...(here ? { only: 'here' } : size > MOST ? { only: 'long' } : {}) })
   for (const b of blocks.toReversed()) {
-    if (b.t === 'ask' && !b.answer) { const diff = blocks.find((x) => x.t === 'diff'); return { kind: 'command', text: clip(diff?.t === 'diff' ? `Edit ${diff.file}` : b.command, 1500), why: clip(b.reason, 400) } }
-    if (b.t === 'question') return { kind: 'question', text: clip(b.questions.map((q) => (b.questions.length > 1 ? `${q.question} (${q.options.map((o) => o.label).join(', ')})` : q.question)).join('\n'), 1500), options: b.questions.length > 1 ? undefined : b.questions[0]?.options.map((o) => o.label) }
-    if (b.t === 'plan') return { kind: 'plan', text: clip(b.text, 6000) }
+    if (b.t === 'ask' && !b.answer) return want('command', b.command, b.here)
+    if (b.t === 'question') return want('question', b.questions.map((q) => q.question).join('\n'))
+    if (b.t === 'plan') return want('plan', b.text)
   }
-  return { kind: 'other', text: s.blocked ?? 'It waits for a choice.' }
+  return { kind: 'other', text: s.blocked ?? 'It waits for a choice.', request }
 }
+/** What an answer from the phone means. It throws when it doesn't fit what is asked now. */
+export function replyOf(s: Session, q: Record<string, unknown>): { allow: boolean; block: Block } | Reply {
+  const w = wantOf(s, true)
+  if (!w || w.request !== q.request) throw 'This was already answered.'
+  if (w.only || w.kind === 'other') throw 'Answer this one on the computer.'
+  const block = asks(s).findLast((b) => b.t === 'ask' || b.t === 'question' || b.t === 'plan')
+  if (block?.t === 'ask' && typeof q.allow === 'boolean') return { allow: q.allow, block }
+  if (block?.t === 'question' && q.no === true) return { no: NO_ANSWER }
+  if (block?.t === 'question' && q.answers && typeof q.answers === 'object') {
+    const given = q.answers as Record<string, unknown>
+    return { answers: Object.fromEntries(block.questions.map((x) => { const a = given[x.question]; if (typeof a !== 'string' || (!a && !x.optional)) throw 'A question is still open.'; return [x.question, a] })) }
+  }
+  // Auto mode would run commands that nobody sees, so it is chosen on the computer.
+  if (block?.t === 'plan' && (q.mode === 'default' || q.mode === 'acceptEdits')) return { mode: q.mode }
+  if (block?.t === 'plan' && typeof q.change === 'string') return { no: keepPlanning(q.change) }
+  throw 'This answer doesn’t fit.'
+}
+export const NO_ANSWER = 'The user chose not to answer. Ask in another way, or wait for their next message.'
+export const keepPlanning = (change: string) => (change.trim() ? `The user wants changes to the plan before you start: ${change.trim()}` : 'The user wants to keep planning. Ask what to change.')
 
 /** Differs when anything on the page of a session would. */
 export function version(s: Session): string {
   const t = s.turns.at(-1), b = t?.blocks.at(-1)
-  return [s.turns.length, t?.id ?? '', t?.blocks.length ?? 0, t?.end ?? 0, b ? source(b).length : 0, b?.t === 'tool' ? b.result : '', s.status, s.ask?.request ?? ''].join('.')
+  return [s.turns.length, t?.id ?? '', t?.blocks.length ?? 0, t?.end ?? 0, b ? source(b).length : 0, b?.t === 'tool' ? b.result : '', s.status, s.ask?.request ?? '', s.queued?.length ?? 0].join('.')
 }
 
 export function rowOf(s: Session, tabs: string[], busy: boolean, said: { last: string; now: string }): Row {
@@ -66,7 +95,7 @@ export function pictureOf(s: Session, turn: string, ref: string): string | undef
 export function talkOf(s: Session, busy: boolean, count: number, since?: string): Talk {
   const all = exchanges(s.turns), shown = all.slice(-count), at = since ? shown.findIndex((e) => e.id === since) : -1
   return {
-    name: s.title || folderName(s.folder), place: s.folder, codex: !!s.agent, live: busy, more: all.length > shown.length || !!s.more, want: wantOf(s), v: version(s),
+    name: s.title || folderName(s.folder), place: s.folder, codex: !!s.agent, live: busy, more: all.length > shown.length || !!s.more, want: wantOf(s, true), ...(s.queued?.length && { queued: s.queued.map((t) => clip(t, 2000)) }), v: version(s),
     ...(at >= 0 && { since }), list: shown.slice(Math.max(0, at)).map((e) => ({ id: e.id, ask: e.ask && light(e.ask), rest: e.rest.map(light) })),
   }
 }

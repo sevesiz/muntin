@@ -289,7 +289,7 @@ function request(m: Json) {
     case 'mcpServer/elicitation/request': {
       const from = `Asked by the MCP server ${p.serverName}`, questions = p.mode === 'form' ? formQuestions(p.requestedSchema) : null
       first = String(p.message)
-      if (p.mode === 'url') { if (webPage(p.url)) blocks.push({ t: 'ask', command: `${first}\n${p.url}`, reason: `${from}. Allow opens this page in your browser.`, noAlways: true }) }
+      if (p.mode === 'url') { if (webPage(p.url)) blocks.push({ t: 'ask', command: `${first}\n${p.url}`, reason: `${from}. Allow opens this page in your browser.`, noAlways: true, here: true }) }
       // A form without fields only asks for a yes, such as before a tool runs.
       else if (questions?.length) blocks.push({ t: 'p', text: `${from}: ${first}` }, { t: 'question', questions })
       else if (questions) blocks.push({ t: 'ask', command: first, reason: from, noAlways: true })

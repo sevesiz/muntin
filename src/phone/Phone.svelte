@@ -16,10 +16,19 @@
   const theme = $derived(dark.current ? 'dark' : 'light')
   const o = $derived(link.overview), spot = $derived(link.spot)
   const needs = $derived(o?.rows.filter((r) => r.state === 'needs').length ?? 0)
+  // The keyboard covers a page on an iPhone instead of making it smaller, so what is left is measured.
+  let height = $state(0)
+  $effect(() => {
+    const v = window.visualViewport
+    if (!v) return
+    const fit = () => { height = v.scale === 1 && innerHeight - v.height > 80 ? v.height : 0; if (height) scrollTo(0, 0) }
+    v.addEventListener('resize', fit)
+    return () => v.removeEventListener('resize', fit)
+  })
   $effect(() => { document.title = needs ? `(${needs}) Muntin` : 'Muntin' })
 </script>
 
-<div class="app phone" data-theme={theme} style="{themeStyle((o?.palette ?? 'muntin') as ThemeName, theme)};--font:'Hanken Grotesk Variable', var(--kr);--text:16px">
+<div class="app phone" data-theme={theme} style="{themeStyle((o?.palette ?? 'muntin') as ThemeName, theme)};--font:'Hanken Grotesk Variable', var(--kr);--text:16px{height ? `;height:${height}px` : ''}">
   {#if link.code || link.state === 'new'}<Pair />
   {:else if !o || !ready}<div class="wait"><Mark size={40} busy={link.state !== 'lost'} /><p>{link.state === 'lost' ? 'The computer doesn’t answer. Muntin has to be open there, and Tailscale on here and there.' : 'Connecting'}</p></div>
   {:else}

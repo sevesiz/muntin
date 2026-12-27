@@ -1,6 +1,7 @@
 <!-- Claude's plan, to approve or to send back with changes. -->
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { keepPlanning } from '../phone'
   import { store } from '../store.svelte'
   import Markdown from './Markdown.svelte'
   let { text, auto = false, session }: { text: string; auto?: boolean; session: string } = $props()
@@ -10,7 +11,7 @@
   const kept = untrack(() => store.partial[id]!)
   function back(e: SubmitEvent) {
     e.preventDefault()
-    store.respond(session, { no: kept.change.trim() ? `The user wants changes to the plan before you start: ${kept.change.trim()}` : 'The user wants to keep planning. Ask what to change.' })
+    store.respond(session, { no: keepPlanning(kept.change) })
   }
 </script>
 

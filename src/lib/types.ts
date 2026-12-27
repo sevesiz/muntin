@@ -7,7 +7,7 @@ export type Block =
   | { t: 'code'; lang: string; text: string }
   | { t: 'diff'; file: string; lines: [' ' | '+' | '-', string][]; failed?: string }
   | { t: 'tool'; name: string; arg: string; result: string; output?: string; /** Pictures that came back, as data addresses. */ images?: string[] }
-  | { t: 'ask'; command: string; reason: string; answer?: 'once' | 'always' | 'denied'; noAlways?: boolean }
+  | { t: 'ask'; command: string; reason: string; answer?: 'once' | 'always' | 'denied'; noAlways?: boolean; /** Allowing it does something on this computer's screen. */ here?: boolean }
   | { t: 'question'; questions: Question[] }
   | { t: 'plan'; text: string; auto?: boolean }
   /** Files that the agent sent to the user. */
