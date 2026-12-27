@@ -119,6 +119,15 @@ export function mentions(s: Session, name: string): boolean {
   return s.files.some(has) || s.turns.some((t) => t.blocks.some((b) => has(source(b)) || (b.t === 'diff' && has(b.file)) || (b.t === 'tool' && has(b.output)) || (b.t === 'sent' && b.files.some(has))))
 }
 
+/** What a phone is told of a notice, if it still holds. No words of the conversation: they would be on a locked screen. */
+export function alertOf(s: Session, kind: 'needs' | 'reply', request?: string): { title: string; body: string; needs: boolean } | undefined {
+  const title = clip(s.title || folderName(s.folder), 80), says = { command: 'Asks for permission.', question: 'Has a question for you.', plan: 'Has a plan for you to approve.', other: 'Waits for you at the computer.' }
+  if (kind === 'reply') return s.status === 'idle' && !s.queued?.length ? { title, body: 'Is done.', needs: false } : undefined
+  const w = wantOf(s)
+  if (!w || (request && ![s.ask, ...(s.asks ?? [])].some((a) => a?.request === request))) return
+  return { title, body: says[w.kind], needs: true }
+}
+
 /** How long ago, in one short word. */
 export function ago(at: number | undefined, now: number): string {
   if (!at) return ''

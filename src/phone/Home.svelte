@@ -2,6 +2,7 @@
   import Icon from '../lib/ui/Icon.svelte'
   import Mark from '../lib/ui/Mark.svelte'
   import { ago, type Overview, type Row, type State } from '../lib/phone'
+  import Alerts from './Alerts.svelte'
   import Sheet from './Sheet.svelte'
   import { link } from './link.svelte'
   import { view } from './view.svelte'
@@ -12,7 +13,7 @@
   const kinds: [State, string][] = [['needs', 'need you'], ['working', 'working'], ['done', 'done']]
   const heads: Record<State, string> = { needs: 'Needs you', working: 'Working', done: 'Done' }
   const waits = (id: string) => o.rows.filter((r) => r.state === 'needs' && (!id || r.tabs.includes(id))).length
-  let up = $state('')
+  let up = $state(''), bell = $state(false)
   const sheet = $derived(o.rows.find((r) => r.id === up && r.want))
   const time = (r: Row) => ago(r.at, link.now)
   const foot = (r: Row) => (r.state === 'needs' ? 'Needs you' : r.state === 'working' ? (time(r) && time(r) !== 'now' ? `Working, ${time(r)}` : 'Working') : r.at ? `Done, ${time(r) === 'now' ? 'just now' : `${time(r)} ago`}` : 'Ready')
@@ -22,6 +23,7 @@
 
 <header>
   <div class="top"><Mark size={26} busy={o.rows.some((r) => r.state === 'working')} wait={waits('') > 0} /><h1>{o.computer}</h1>
+    <button aria-label="Notifications" onclick={() => (bell = true)}><Icon name="bell" /></button>
     <div role="group" aria-label="View">
       <button aria-label="Panes" aria-pressed={!view.list} onclick={() => view.set({ list: false })}><Icon name="grid" /></button><button aria-label="List" aria-pressed={view.list} onclick={() => view.set({ list: true })}><Icon name="overview" /></button>
     </div>
@@ -51,6 +53,7 @@
   {#if !shown.length}<p>{view.only || tab ? 'Nothing here.' : 'Sessions that are open in Muntin appear here.'}</p>{/if}
 </main>
 {#if sheet?.want}<Sheet row={sheet} want={sheet.want} onclose={() => (up = '')} />{/if}
+{#if bell}<Alerts onclose={() => (bell = false)} />{/if}
 
 <style>
   header { flex: none; padding: 14px 18px 0; border-bottom: 1px solid var(--line); }

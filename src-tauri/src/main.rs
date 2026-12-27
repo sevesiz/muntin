@@ -10,6 +10,8 @@ mod hook;
 mod host;
 mod link;
 mod phone;
+mod push;
+mod tls;
 mod pty;
 mod tools;
 mod transcripts;
@@ -189,7 +191,7 @@ fn main() {
             codex::codex_found, codex::codex_start, codex::codex_send,
             home::home_folder, home::read_settings, home::write_settings, home::new_workspace, home::manager_folder, home::starts_with_windows, home::start_with_windows,
             update::this_copy, update::update_check, update::update_install,
-            phone::phone_start, phone::phone_stop, phone::phone_code, phone::phone_devices, phone::phone_remove, phone::phone_act, phone::phone_push, phone::phone_reply,
+            phone::phone_start, phone::phone_stop, phone::phone_code, phone::phone_devices, phone::phone_remove, phone::phone_act, phone::phone_secure, phone::phone_notify, phone::phone_push, phone::phone_reply,
             commands::list_commands, ask::ask_claude, ask::claude_plugins, ask::change_plugin, ask::mcp_sign_in, ask::memory_files, ask::change_rule, config::read_config, config::write_config,
             link::adopt_tabs, link::take_over, link::leave_tabs, link::follow_tab, link::open_tab, link::write_tab, link::resize_tab, link::close_tab, link::rest_tab, link::stop_tabs, link::answer_permission, link::answer_call
         ])

@@ -22,15 +22,22 @@
       {#if phone.url}
         <!-- The code is made here from an address that Muntin wrote. -->
         <div class="qr" role="img" aria-label="QR code with the address for your phone">{@html renderSVG(phone.url, { border: 2 })}</div>
-        <div><h3>Scan this with your phone’s camera</h3><p>Tailscale has to be on there too, with the same account. The code works once, for {left} more {left === 1 ? 'minute' : 'minutes'}.</p><p class="address">{phone.address}</p></div>
+        <div><h3>Scan this with your phone’s camera</h3><p>Tailscale has to be on there too, with the same account. The code works once, for {left} more {left === 1 ? 'minute' : 'minutes'}.</p><p>Or open <b class="address">{phone.url.split('/#')[0]}</b> there, and type <b class="address">{phone.url.split('=')[1]}</b></p></div>
       {:else}
         <button class="btn go" onclick={() => newCode()}>Add a phone</button>
       {/if}
     </div>
     {#each phone.devices as d (d.id)}
-      <div class="row"><span class="who">{d.name}<small>{now - d.used < 60_000 ? 'Here now' : `Last here ${ago(d.used, now)} ago`}</small></span><label class="act"><input type="checkbox" checked={d.act} onchange={(e) => letAct(d.id, e.currentTarget.checked)} />Reply and allow</label><button class="btn" onclick={() => removeDevice(d.id)}>Remove</button></div>
+      <div class="row"><span class="who">{d.name}<small>{now - d.used < 60_000 ? 'Here now' : `Last here ${ago(d.used, now)} ago`}{d.push ? ', gets notifications' : ''}</small></span><label class="act"><input type="checkbox" checked={d.act} onchange={(e) => letAct(d.id, e.currentTarget.checked)} />Reply and allow</label><button class="btn" onclick={() => removeDevice(d.id)}>Remove</button></div>
     {:else}<p>No phone has been added yet.</p>{/each}
     <p>A phone can read conversations, and open files that they name. With <b>Reply and allow</b> it can also send messages, answer questions and allow what a session asks for. That runs commands on this computer, so turn it on only for a phone that locks itself.</p>
+    <label class="row chk"><span><span>Notify your phone<small>When a session waits for you, also while the page is closed. For this, Tailscale gets a certificate for this computer’s name{#if phone.name}, <b class="address">{phone.name}</b>{/if}. Certificates are listed in public, so <b>anyone can see that name, for good</b>. The page itself stays in your own network.</small></span></span><input id="set-phone-alerts" type="checkbox" checked={prefs.phoneAlerts} onchange={(e) => { prefs.phoneAlerts = e.currentTarget.checked; savePrefs(); onPhone.run() }} /></label>
+    {#if prefs.phoneAlerts}
+      {#if phone.getting}<p role="status">Getting the certificate. This can take a minute.</p>
+      {:else if phone.secureError === 'nohttps'}<p>Certificates are off in your Tailscale network. Turn on <b>HTTPS Certificates</b> on its DNS page, and Muntin goes on by itself. <button class="link" onclick={() => opener.link('https://console.tailscale.com/admin/dns')}>Open the DNS page</button></p>
+      {:else if phone.secureError}<p>That didn’t work, and Muntin tries again later. {phone.secureError}</p>
+      {:else if phone.secure}<p>Ready. Add your phone once more with a new code, so that it opens the secure page, and turn on notifications there with the bell. You can then remove its old entry.</p>{/if}
+    {/if}
   {:else}<p>Starting</p>{/if}
 {/if}
 

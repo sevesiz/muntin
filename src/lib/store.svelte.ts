@@ -564,11 +564,14 @@ export class Store {
     const r = place(this.tree).panes.find((p) => p.slot === this.at)
     return !!r && r.w * this.area.w >= 430 && r.h * this.area.h >= 340 && c?.kind === 'session' && c.id === id
   }
+  /** Hears of each notice, for the phone. */
+  onNotice?: (n: Notice) => void
   /** `show`: the session itself doesn't say this, so it is shown even while you look at it. */
   notify(kind: NoticeKind, text: string, id?: string, show = false, request?: string) {
     const seen = !show && !!id && this.watching(id)
     const n: Notice = { id: uid(), kind, session: id, request, text, at: new Date(), read: seen }
     this.notices.unshift(n)
+    this.onNotice?.(n)
     if (this.notices.length > 400) this.notices.length = 300
     if (seen || !prefs.popups[kind]) return
     if (prefs.flash && !document.hasFocus()) this.driver?.attention(kind === 'needs')
