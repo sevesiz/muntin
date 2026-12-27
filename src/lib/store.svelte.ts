@@ -258,6 +258,8 @@ export class Store {
     const c = this.cells[this.at]
     if (c?.kind === 'session') this.markRead(c.id)
   }
+  /** The tabs with the sessions in them, for the phone. */
+  phoneTabs() { return this.allTabs().map((t) => { const v = this.view(t); return { id: t.id, name: this.tabTitle(t), ids: slotsOf(v.tree).flatMap((i) => { const c = v.cells[i]; return c?.kind === 'session' ? [c.id] : [] }) } }) }
   goTab(id: string) { if (id !== this.tab) this.useTabs(this.allTabs(), id) }
   stepTab(by: number) { const i = this.tabs.findIndex((t) => t.id === this.tab), n = this.tabs.length; this.goTab(this.tabs[(i + by + n) % n]!.id) }
   addTab(name = '') { const t = blankTab(name); this.useTabs([...this.allTabs(), t], t.id) }

@@ -8,6 +8,7 @@ mod home;
 mod hook;
 mod host;
 mod link;
+mod phone;
 mod pty;
 mod tools;
 mod transcripts;
@@ -171,6 +172,7 @@ fn main() {
         .manage(link::Sessions::default())
         .manage(codex::Codex::default())
         .manage(update::Ready::default())
+        .manage(phone::Phone::default())
         .manage(transcripts::Cache::default())
         .manage(transcripts::History::default())
         .setup(|app| {
@@ -182,10 +184,11 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app_info, start_folder, signed_in, install_claude, save_image, save_copy,
             transcripts::list_sessions, transcripts::live_sessions, transcripts::read_transcript, transcripts::find_transcript, transcripts::search_sessions, transcripts::list_agents, transcripts::usage_history,
-            files::list_files, files::find_files, files::find_moved, files::is_folder, files::move_memory, files::add_worktree, files::read_file, files::write_file, files::file_modified, files::git_changes, files::run_command,
+            files::list_files, files::find_files, files::find_moved, files::is_folder, files::move_memory, files::add_worktree, files::read_file, files::write_file, files::read_picture, files::file_modified, files::git_changes, files::run_command,
             codex::codex_found, codex::codex_start, codex::codex_send,
             home::home_folder, home::read_settings, home::write_settings, home::new_workspace, home::manager_folder, home::starts_with_windows, home::start_with_windows,
             update::this_copy, update::update_check, update::update_install,
+            phone::phone_start, phone::phone_stop, phone::phone_code, phone::phone_devices, phone::phone_remove, phone::phone_push, phone::phone_reply,
             commands::list_commands, config::read_config, config::write_config,
             link::adopt_tabs, link::take_over, link::leave_tabs, link::follow_tab, link::open_tab, link::write_tab, link::resize_tab, link::close_tab, link::rest_tab, link::stop_tabs, link::answer_permission, link::answer_call
         ])

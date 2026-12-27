@@ -410,6 +410,7 @@ fn read_transcript_now(path: String, from: Option<u64>, tail: u64) -> Result<Chu
     for line in body.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
         match crate::json::<Value>(line) { Ok(v) => out.extend(slim(v, agent)), Err(_) => bad += 1 }
     }
+    newest_pictures(&mut out, 20);
     Ok(Chunk { rows: out, start, end: start + body.len() as u64, bad })
 }
 
@@ -430,10 +431,28 @@ fn slim(mut v: Value, agent: bool) -> Option<Value> {
         *m = json!({ "content": m["content"].take() });
         for b in m["content"].as_array_mut().into_iter().flatten() {
             if b["type"] == "thinking" { *b = json!({ "type": "thinking" }) }
-            if b["type"] == "tool_result" { b["content"] = result_text(&b["content"]).into() }
+            if b["type"] == "tool_result" { b["content"] = result(b["content"].take()) }
         }
     }
     Some(Value::Object(keep))
+}
+/// The text of a result, and its pictures after it.
+fn result(c: Value) -> Value {
+    let (mut pictures, rest): (Vec<Value>, Vec<Value>) = match c { Value::Array(a) => a.into_iter().partition(|b| b["type"] == "image" && b["source"]["type"] == "base64"), c => return result_text(&c).into() };
+    let text = result_text(&Value::Array(rest));
+    if pictures.is_empty() { return text.into() }
+    pictures.insert(0, json!({ "type": "text", "text": text }));
+    pictures.into()
+}
+/// Each can take megabytes, so only the newest go to the window.
+fn newest_pictures(rows: &mut [Value], mut room: usize) {
+    for r in rows.iter_mut().rev() {
+        for b in r.pointer_mut("/message/content").and_then(Value::as_array_mut).into_iter().flatten().rev().filter(|b| b["type"] == "tool_result") {
+            for p in b["content"].as_array_mut().into_iter().flatten().rev().filter(|p| p["type"] == "image") {
+                if room == 0 { *p = json!({ "type": "text", "text": "[image]" }) } else { room -= 1 }
+            }
+        }
+    }
 }
 fn result_text(c: &Value) -> String {
     let text = match c {
@@ -574,6 +593,16 @@ mod tests {
         let u = slim(json!({ "type": "user", "toolUseResult": "big", "message": { "content": [{ "type": "tool_result", "tool_use_id": "t", "content": [{ "type": "text", "text": "ok" }, { "type": "image" }] }] } }), false).unwrap();
         assert!(u.get("toolUseResult").is_none());
         assert_eq!(u["message"]["content"][0]["content"], "ok\n[image]");
+    }
+    #[test]
+    fn only_the_newest_pictures_are_passed_on() {
+        let row = |n: u32| slim(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "content": [{ "type": "image", "source": { "type": "base64", "data": n } }, { "type": "text", "text": "ok" }] }] } }), false).unwrap();
+        let mut rows = vec![row(1), json!({ "type": "user", "message": { "content": "hi" } }), json!({ "type": "link" }), row(2)];
+        newest_pictures(&mut rows, 1);
+        let at = |i: usize| rows[i]["message"]["content"][0]["content"].clone();
+        assert_eq!(at(0), json!([{ "type": "text", "text": "ok" }, { "type": "text", "text": "[image]" }]));
+        assert_eq!(at(3)[1]["source"]["data"], 2);
+        assert_eq!(rows[2], json!({ "type": "link" }), "nothing is added to a row");
     }
     #[test]
     fn unknown_blocks_survive() {

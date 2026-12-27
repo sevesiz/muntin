@@ -42,6 +42,14 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 
 ![A conversation, with all its questions and answers listed in the side bar](docs/talk.png)
 
+**See it from your phone**
+
+Turn this on in Settings > Phone, and scan a code with the phone's camera. The phone then shows what the window does: every tab, which sessions need you, work or are done, and each conversation as it goes on.
+
+- **Files open there too.** Tap a name in a conversation to read text and Markdown, or see pictures and PDFs. Pictures that Claude or Codex sends appear in the conversation itself.
+- **For reading, so far.** To answer a question or a permission request, you still need the computer, or Remote Control.
+- It needs [Tailscale](https://tailscale.com) on both, signed in to the same account, and Muntin open on the computer. [How it is protected](#privacy)
+
 **Steer it without typing commands**
 
 - **Right-click a session** to choose its model, effort and permission mode. The choice is for that session only and leaves your defaults alone. Compact, rewind, branch, review and other commands are there too.
@@ -127,6 +135,8 @@ Muntin has no server, account or telemetry. To look for updates, it asks GitHub 
 
 It reads Claude Code's files in `~/.claude`, changes its settings file only when you change a default in Settings, and keeps its own settings on your computer: preferences and saved prompts in `Documents\Muntin\settings.json`, which you can copy to another computer, and what belongs to your sessions in its data folder. With Codex, it asks Codex's own program for sessions and settings and doesn't read its files. Pasted images are saved in `%TEMP%\muntin-images` so that Claude can read them, and Muntin doesn't delete them.
 
+The page for your phone is off until you turn it on. It then listens only on this computer's Tailscale address, never on your Wi-Fi or the internet, and Tailscale encrypts the way there. A phone must also be added with a code that works once and for five minutes, and you can remove it at any time. It can read the conversations that are open in Muntin, and only those files that such a conversation names. It can't change anything. Anyone who can use an added phone sees all of that, so lock your phone.
+
 Command monitors run the commands you type, on a timer, with your permissions.
 
 ## Develop
@@ -156,9 +166,10 @@ If Rust can't find `link.exe`, put `scripts\msvc.cmd` in front of the command.
 - `src/lib/transcript.ts` is the only place that interprets transcripts.
 - `src/lib/codex.svelte.ts` runs Codex sessions, and `src/lib/codexItems.ts` is the only place that interprets them.
 - `src/lib/tools.ts` carries out what Claude asks of the window. The skills are in `src-tauri/plugin/`.
+- `src/phone/` is the page for the phone. `src/lib/phone.ts` decides what it is shown, and `src-tauri/src/phone.rs` serves it. Try it with sample data at http://127.0.0.1:5199/phone.html?demo.
 - `src/lib/layout.ts` holds the layout as a tree of splits.
 - `src/lib/themes.ts` holds the themes. A test checks that their text is readable.
-- `src-tauri/src/`: `host.rs` runs the sessions in a process of its own, `link.rs` connects the window to it over the messages in `wire.rs`, `pty.rs` starts `claude.exe`, `hook.rs` passes on its hooks, `codex.rs` runs Codex, `tools.rs` offers the window's tools to Claude, `transcripts.rs` reads sessions, `config.rs` changes Claude Code's defaults, `files.rs` serves the editor, Git and command monitors, `home.rs` keeps the folder in Documents, `update.rs` installs updates.
+- `src-tauri/src/`: `host.rs` runs the sessions in a process of its own, `link.rs` connects the window to it over the messages in `wire.rs`, `pty.rs` starts `claude.exe`, `hook.rs` passes on its hooks, `codex.rs` runs Codex, `tools.rs` offers the window's tools to Claude, `transcripts.rs` reads sessions, `config.rs` changes Claude Code's defaults, `files.rs` serves the editor, Git and command monitors, `phone.rs` serves the page for the phone, `home.rs` keeps the folder in Documents, `update.rs` installs updates.
 
 To release, set the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, then push a matching tag such as `v0.1.0`. The workflow signs the setup file with the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. A fork needs its own key pair (`npx tauri signer generate`), with the public key and address in `src-tauri/tauri.conf.json`. While testing, set `MUNTIN_HOME` to use another folder than `Documents\Muntin`, and `MUNTIN_DATA` for another than Muntin's data folder, so that you don't take over the sessions of a window in use.
 

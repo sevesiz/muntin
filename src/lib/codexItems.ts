@@ -50,7 +50,7 @@ function blocks(item: Json, folder: string): Block[] {
     }
     case 'webSearch': return [{ t: 'tool', name: 'WebSearch', arg: clip(String(item.query || item.action?.url || ''), 160), result: 'Done' }]
     case 'imageView': return [{ t: 'tool', name: 'Read', arg: shortPath(String(item.path), folder), result: 'Done' }]
-    case 'imageGeneration': return [{ t: 'tool', name: 'Image', arg: clip(first(String(item.revisedPrompt ?? '')), 160), result: item.failure ? 'Failed' : item.savedPath ? 'Done' : 'Running', output: item.savedPath }]
+    case 'imageGeneration': return item.savedPath && !item.failure ? [{ t: 'sent', files: [String(item.savedPath)], text: clip(first(String(item.revisedPrompt ?? '')), 160) || undefined }] : [{ t: 'tool', name: 'Image', arg: clip(first(String(item.revisedPrompt ?? '')), 160), result: item.failure ? 'Failed' : 'Running' }]
     case 'collabAgentToolCall': return item.prompt ? [{ t: 'tool', name: 'Agent', arg: clip(first(item.prompt), 160), result: item.status === 'failed' ? 'Failed' : item.status === 'inProgress' ? 'Running' : 'Done' }] : []
     case 'exitedReviewMode': return [{ t: 'p', text: String(item.review ?? '') }]
     case 'reasoning': case 'hookPrompt': case 'functionCallOutput': case 'subAgentActivity': case 'sleep': case 'enteredReviewMode': case 'contextCompaction': return []

@@ -4,6 +4,7 @@
   import { MediaQuery } from 'svelte/reactivity'
   import { prefs, savePrefs } from './lib/settings.svelte'
   import { openManager } from './lib/manager.svelte'
+  import './lib/openHere'
   import { layouts, store, type LayoutName } from './lib/store.svelte'
   import { fonts, themeStyle } from './lib/themes'
   import Command from './lib/ui/Command.svelte'

@@ -65,7 +65,7 @@ export const sample = (): Session[] => [
     { id: 'e2', role: 'claude', blocks: [{ t: 'p', text: 'Parsing runs on the main thread. Moving `parseRows()` to a worker keeps the window responsive.' }] } ] },
   { id: 'icons', context: 9, awake: false, mb: 0, files: ['assets/tray.ico'], title: 'Replace the tray icon', folder: '~/dev/ledger', when: 'Sunday', status: 'idle', turns: [
     { id: 'f1', role: 'user', blocks: [{ t: 'p', text: 'The tray icon is blurry at 150% scaling.' }] },
-    { id: 'f2', role: 'claude', blocks: [{ t: 'p', text: 'Only a 16 px icon is bundled. I added 24, 32 and 48 px versions.' }] } ] },
+    { id: 'f2', role: 'claude', blocks: [{ t: 'p', text: 'Only a 16 px icon is bundled. I added 24, 32 and 48 px versions. The drawing is in `docs/tray.svg`.' }, { t: 'sent', files: ['docs/tray.svg'], text: 'The new icon' }] } ] },
   { id: 'ci', context: 22, awake: true, mb: 251, files: ['.github/workflows/ci.yml', 'src/http/client.ts'], title: 'Cache dependencies in CI', folder: '~/dev/atlas-api', when: 'Dec 18', status: 'idle', turns: [
     { id: 'g1', role: 'user', blocks: [{ t: 'p', text: 'CI reinstalls everything on each run.' }] },
     { id: 'g2', role: 'claude', blocks: [{ t: 'p', text: 'The cache key included the commit hash, so it never matched. It now uses the lockfile hash.' }] } ] },

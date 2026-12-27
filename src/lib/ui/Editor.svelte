@@ -3,11 +3,13 @@
   import { pop } from '../motion'
   import Icon from './Icon.svelte'
   import Markdown from './Markdown.svelte'
+  import { isPicture, opener } from '../opener'
   import { store } from '../store.svelte'
   import type { FileCell } from '../types'
   let { cell }: { cell: FileCell } = $props()
   let q = $state(''), at = $state(0), files = $state<string[] | null>(null), failed = $state('')
-  const b = $derived(cell.path ? buffer(cell.folder, cell.path) : undefined)
+  const picture = $derived(!cell.pick && isPicture(cell.path) && !/\.svg$/i.test(cell.path))
+  const b = $derived(cell.path && !picture ? buffer(cell.folder, cell.path) : undefined)
   const choosing = $derived(cell.pick || !cell.path)
   /** Markdown can be shown as a page. */
   const paged = $derived(/\.(md|markdown)$/i.test(cell.path))
@@ -54,6 +56,8 @@
       {#if hits.length > 200}<p>{hits.length - 200} more. Type to narrow the list.</p>{/if}
     {/if}
   </div>
+{:else if picture}
+  <div class="scroll picture">{#await opener.picture({ folder: cell.folder, path: cell.path }, cell.path) then src}<img {src} alt={cell.path} />{:catch e}<p>{e}</p>{/await}</div>
 {:else if b}
   {#if cell.at?.note}{#key cell.at?.n}<div class="told" in:pop={{ y: -6 }}><Icon name="note" /><span>{cell.at?.note}</span><button class="icon" aria-label="Hide note" onclick={() => store.hideNote(cell)}><Icon name="close" /></button></div>{/key}{/if}
   {#if b.conflict}<div class="warn"><span>This file changed on disk while you were editing.</span><button class="btn" onclick={() => b.load()}>Discard my edits</button><button class="btn" onclick={() => b.save(true)}>Keep mine</button></div>{/if}
@@ -64,6 +68,7 @@
 {/if}
 
 <style>
+  .picture { flex: 1; padding: 14px; } .picture img { display: block; max-width: 100%; margin: auto; } .picture p { color: var(--dim); }
   .top { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 14px; min-height: 44px; flex: none; } .top .field { flex: 1; }
   .path { flex: 1; text-align: left; font: 13px var(--mono); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .path:hover { color: var(--ink); text-decoration: underline; }
   .list { flex: 1; min-height: 0; padding: 0 8px 8px; }
