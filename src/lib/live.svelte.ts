@@ -13,10 +13,9 @@ import { limitName } from './limits'
 import { loadLimits, named, reading } from './limits.svelte'
 import { grid, SLOTS, validTree } from './layout'
 import { about, store, type WorkTab } from './store.svelte'
-import { asking, busyNow, glance, menuLines, printed, typed, createTerminal, dropTerminal, covered, markedTab, output, stretch } from './terminals'
+import { asking, busyNow, glance, menuLines, printed, typed, createTerminal, dropTerminal, covered, output, stretch } from './terminals'
 import { runTool } from './tools'
-import { fits, pointed, readLook, readMenu, standsFor, type Screen } from './menus'
-import { drive } from './panel'
+import { pointed, readMenu, standsFor, type Choices } from './menus'
 import { keystrokes, marked, plain, saidIn } from './pastes'
 import { addedToCodex, read as readCodex, blankCodex, codex, connectCodex, perSession, verifyCodex, working } from './codex.svelte'
 import { moved } from './manager'
@@ -426,7 +425,7 @@ async function afterCommand(s: Session, tab: string, text: string) {
 /** The window that waits for or shows a command of this session. */
 const commandOf = (s: Session) => (store.menu?.what === 'command' && store.menu.id === s.id ? store.menu : null)
 /** Commands that show something of their own. What others do is in the conversation. */
-const shows = /^\/(remote-control|rc|config|settings|permissions|allowed-tools|memory|hooks|agents|plugins?|status|usage|cost|stats|export|help|doctor|theme|ide|resume|output-style|statusline|keybindings|terminal-setup|mobile|privacy-settings|release-notes|context|autocompact|(model|effort|goal|skills|add-dir)$|btw\s)/
+const shows = /^\/(remote-control|rc|config|settings|permissions|allowed-tools|memory|hooks|agents|plugins?|status|usage|cost|stats|export|help|doctor|theme|ide|resume|output-style|statusline|keybindings|terminal-setup|mobile|privacy-settings|release-notes|autocompact|(model|effort|goal|skills|add-dir)$|btw\s)/
 function awaitCommand(s: Session, text: string) { if (shows.test(text) && visible().includes(s) && !store.over) store.menu = { id: s.id, what: 'command', command: text.split(/\s/)[0]!, wait: true } }
 /** True when a window took over. */
 async function followCommand(s: Session, tab: string, text: string): Promise<boolean> {
@@ -451,8 +450,7 @@ async function followCommand(s: Session, tab: string, text: string): Promise<boo
     if (covered(tab)) {
       await pause(120)
       if (left) { await closeMenu(s.id); return false }
-      const m = lookNow(s.id)
-      if (own()) return open({ mirror: !m || !fits(m) })
+      if (own()) return open({ mirror: true })
       if (asking(tab)) { lent.set(s.id, 'menu'); store.raw[s.id] = true }
       return false
     }
@@ -476,7 +474,6 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const key = { up: '\x1b[A', down: '\x1b[B', enter: '\r', esc: '\x1b' }
 const press = (id: string, data: string) => { const tab = tabs[id]; if (!tab) throw 'This session has ended.'; return put(tab, data) }
 const lines = (id: string) => (tabs[id] ? menuLines(tabs[id]) : [])
-const lookNow = (id: string) => { const l = lines(id); return l.length ? readLook(l, markedTab(tabs[id]!)) : null }
 const menuNow = (id: string) => { const l = lines(id); return l.length ? readMenu(l) : null }
 /** Presses a key and waits until the terminal has drawn the answer. */
 async function act(id: string, data: string, ms = 1500): Promise<boolean> {
@@ -492,7 +489,7 @@ async function act(id: string, data: string, ms = 1500): Promise<boolean> {
   // Some menus never hold still, such as while servers connect.
   return now !== was
 }
-async function openMenu(s: Session, command: string): Promise<Screen> {
+async function openMenu(s: Session, command: string): Promise<Choices> {
   if (s.ask || s.blocked) throw 'Answer Claude first.'
   if (s.run === 'elsewhere') throw 'This session is open in another terminal.'
   if (!tabs[s.id]) await start(s)
@@ -675,32 +672,8 @@ const driver: Driver = {
   },
   sleep(id) { const tab = tabs[id]; if (tab) void invoke('close_tab', { tab }) },
   stop(id) { const tab = tabs[id]; if (tab) void put(tab, '\x1b') },
-  async openMenu(id, command) {
-    const s = store.get(id)!
-    let m = await openMenu(s, command)
-    // A long list shows a part at a time.
-    if (m.kind === 'servers' && m.servers.length < m.total) {
-      const all = new Map(m.servers.map((x) => [x.name, x])), total = m.total
-      for (let i = 0; i < total + 5 && all.size < total; i++) { await act(id, key.down, 250); const n = menuNow(id); if (n?.kind === 'servers') for (const x of n.servers) all.set(x.name, { ...x, group: x.group || (all.get(x.name)?.group ?? '') }) }
-      m = { ...m, servers: [...all.values()] }
-    }
-    return m
-  },
-  look: (id) => lookNow(id),
-  drive: (id, what) => drive(() => { const l = lookNow(id); return l?.screen.kind === 'panel' ? { panel: l.screen, keys: l.keys } : null }, (data, ms) => act(id, data, ms), what),
   boxed: (id) => !!tabs[id] && glance(tabs[id]).ready,
-  async press(id, k) { await act(id, { left: '\x1b[D', right: '\x1b[C', enter: key.enter }[k] ?? k) },
-  async choose(id, line) {
-    const m = menuNow(id), is = (l: string) => { const t = l.replace(/^\d+\.\s+/, ''); return t === line || (m?.kind === 'servers' && t.replace(/^\S+ /, '').split(/\s{2,}/)[0] === line) }
-    if (!(await seek(id, is, key.down, 220)) && !(await seek(id, is, key.up, 220))) throw 'Claude Code’s menu has changed. Open it again.'
-    await act(id, key.enter, 2500)
-    // Connecting to a server can take a while, with neither a menu nor the message box on show.
-    for (let i = 0; i < 200 && tabs[id] && !menuNow(id) && !glance(tabs[id]).ready; i++) await pause(100)
-    return menuNow(id)
-  },
-  async menuBack(id) { await act(id, key.esc, 900); return menuNow(id) },
   closeMenu,
-  showMenu(id) { driving.delete(id); lent.set(id, 'menu'); store.raw[id] = true },
   async rewindTo(id, turn) {
     const s = store.get(id)!, text = messageOf(s, turn)
     // The same words can have been sent more than once.
@@ -711,7 +684,7 @@ const driver: Driver = {
       if (!(await seek(id, (l) => standsFor(l, text) && ++met === nth, key.up, 120))) throw 'Claude Code keeps no point to go back to for this message.'
       await act(id, key.enter, 2500)
       const m = menuNow(id)
-      if (m?.kind !== 'options' || !m.options.some((o) => /^(Restore|Summarize)/.test(o))) throw 'Claude Code’s rewind menu looks different in this version. Use it in the terminal.'
+      if (!m?.options.some((o) => /^(Restore|Summarize)/.test(o))) throw 'Claude Code’s rewind menu looks different in this version. Use it in the terminal.'
       return m
     } catch (e) { await closeMenu(id); throw e }
   },

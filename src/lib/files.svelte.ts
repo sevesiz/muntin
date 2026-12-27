@@ -1,4 +1,6 @@
 import type { EditorState, Text } from '@codemirror/state'
+import type { Answers } from './claude'
+import { sampleClaude } from './sampleClaude'
 import type { Json } from './settings.svelte'
 import { store } from './store.svelte'
 
@@ -15,6 +17,12 @@ type Commands = {
   usage_history: Used[]
   read_config: ConfigFiles
   write_config: null
+  ask_claude: Answers
+  claude_plugins: any
+  change_plugin: null
+  mcp_sign_in: null
+  change_rule: null
+  memory_files: { path: string; kind: string; size: number }[]
 }
 export type ConfigFiles = Record<'user' | 'shared' | 'folder', Record<string, Json>>
 export type Used = { day: string; folder: string; model: string; session: string; codex: boolean; replies: number; output: number; input: number; cached: number }
@@ -98,6 +106,7 @@ const stamps: Record<string, string> = {}
 /** Claude Code's settings in the preview. */
 const defaults: Record<string, Record<string, Json>> = { '': { model: 'opus', 'modelSettings.claude-opus-5-6.effortLevel': 'high' } }
 const sample = {
+  ...sampleClaude,
   read_picture: () => new TextEncoder().encode(disk['docs/tray.svg']).buffer,
   list_files: () => Object.keys(disk),
   find_files: ({ folder, names }: any) => names.map((n: string) => { const w = n.replaceAll('\\', '/').replace(/^\.\//, ''), all = Object.keys(disk); return (all.includes(w) ? [w] : all.filter((f) => f.endsWith('/' + w))).map((path) => ({ folder, path })) }),

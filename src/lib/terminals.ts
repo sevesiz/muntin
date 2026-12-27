@@ -71,15 +71,6 @@ export function menuLines(tab: string): string[] {
   }
   return []
 }
-/** The tab that a menu highlights in its first line. */
-export function markedTab(tab: string): string {
-  const b = all.get(tab)?.term.buffer.active, n = menuLines(tab).slice(1).findIndex((l) => l.trim()) + 1
-  if (!b || !n) return ''
-  const line = b.getLine(Array.from({ length: b.length }, (_, i) => b.length - 1 - i).find((i) => /^[▔─]{10}/.test(b.getLine(i)?.translateToString(true) ?? ''))! + n)
-  let out = ''
-  for (let x = 0; line && x < line.length; x++) { const c = line.getCell(x); if (c && (c.isInverse() || !c.isBgDefault())) out += c.getChars() || ' ' }
-  return out.trim()
-}
 /** Makes the terminal long, so that a list is drawn whole. Its own size comes back once it is on screen, or with `null`. */
 const sizes = new Map<string, [number, number]>()
 export function stretch(tab: string, size: [number, number] | null) {

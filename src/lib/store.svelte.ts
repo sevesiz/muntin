@@ -5,7 +5,7 @@ import type { Limit } from './limits'
 import { reading } from './limits.svelte'
 import { sample, sampleAgents, sampleLimits } from './sample'
 import { prefs, savePrefs } from './settings.svelte'
-import { sampleMenus } from './sampleMenus'
+import { viewOf, type View } from './claude'
 import { base, cellKey, monitorLabel, noticeLabel, type monitorKinds, type Agent, type Block, type Cell, type Driver, type Reply, type FileCell, type MonitorKind, type Notice, type NoticeKind, type Options, type Choice, type Session, type Suggestion, type Todo, type VerifyDraft } from './types'
 
 const uid = () => crypto.randomUUID()
@@ -49,20 +49,31 @@ export class Store {
   peek = $state<null | { cell: Cell; pinned: boolean; from?: DOMRect; back?: Cell }>(null)
   /** The session whose settings are open, and where. */
   panel = $state<null | { id: string; x: number; y: number }>(null)
-  /** Rewind, MCP servers or what a command shows, for one session. */
-  menu = $state<null | { id: string; what: 'rewind' | 'mcp' | 'skills' | 'command'; turn?: string; command?: string
+  /** Rewind, a window of Muntin's own or what a command shows, for one session. */
+  menu = $state<null | { id: string; what: 'rewind' | 'mcp' | 'skills' | 'claude' | 'command'; view?: View; turn?: string; command?: string
     /** Nothing has come yet. */ wait?: boolean; /** The terminal itself stands in the window. */ mirror?: boolean; /** Until it is closed by hand. */ stay?: boolean; /** What a command printed. */ said?: string }>(null)
-  private sampled?: ReturnType<typeof sampleMenus>
-  get menus() { return this.driver ?? (this.sampled ??= sampleMenus(this)) }
+  get menus(): Pick<Driver, 'boxed' | 'closeMenu' | 'rewindTo' | 'rewind'> { return this.driver ?? this.sample }
+  /** Stands in for Claude Code in the browser preview. */
+  private sample = {
+    boxed: () => true, closeMenu: async () => {},
+    rewindTo: async () => ({ title: 'Rewind', notes: ['The conversation goes back to before this message.', 'The code will be restored +1 -4 in refresh.ts.', '⚠ Restored files go back whole, losing later changes by anyone. Bash changes to other files are not undone.'], options: ['Restore code and conversation', 'Restore conversation', 'Restore code', 'Summarize from here', 'Summarize up to here', 'Never mind'] }),
+    rewind: async (id: string, turn: string, option: string) => {
+      const s = this.get(id)!, i = s.turns.findIndex((t) => t.id === turn)
+      if (!/^Restore.*conversation/.test(option)) return
+      this.drafts[id] = s.turns[i]!.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])).join('\n')
+      Object.assign(s, { turns: s.turns.slice(0, i), status: 'idle' })
+    },
+  }
   /** Opens Muntin's own window for a command that has one. */
   ownMenu(id: string, text: string): boolean {
-    const what = /^\/(rewind|checkpoint|undo)$/.test(text) ? 'rewind' : text === '/mcp' ? 'mcp' : text === '/skills' && this.get(id)?.agent ? 'skills' : null, s = this.get(id)
-    if (!this.driver && s && /^\/(export|remote-control)$/.test(text)) { void this.menus.openMenu(id, text).then(() => (this.menu = { id, what: 'command', command: text })); return true }
-    if (!what || !s) return false
-    // Codex is asked for these, so they don't have to wait for the conversation.
-    if (s.agent && what !== 'rewind') { this.menu = { id, what }; return true }
-    if (s.status !== 'idle' || s.blocked || s.run === 'elsewhere') return false
-    this.menu = { id, what }
+    const s = this.get(id), rewind = /^\/(rewind|checkpoint|undo)$/.test(text), view = s?.agent ? undefined : viewOf(text)
+    if (!s) return false
+    // Muntin and Codex answer these, so they don't have to wait for the conversation.
+    if (s.agent && (text === '/mcp' || text === '/skills')) { this.menu = { id, what: text === '/mcp' ? 'mcp' : 'skills' }; return true }
+    if (view) { this.menu = { id, what: 'claude', view }; return true }
+    if (!this.driver && text === '/remote-control') { s.remote ??= 'https://claude.ai/code/session_sample'; this.menu = { id, what: 'command', command: text }; return true }
+    if (!rewind || s.status !== 'idle' || s.blocked || s.run === 'elsewhere') return false
+    this.menu = { id, what: 'rewind' }
     return true
   }
   compare = $state<null | { folder: string; text: string }>(null)
