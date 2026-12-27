@@ -7,8 +7,9 @@
   import { link } from './link.svelte'
   import { view } from './view.svelte'
   let { o }: { o: Overview } = $props()
-  const tab = $derived(o.tabs.some((t) => t.id === view.tab) ? view.tab : '')
-  const here = $derived(tab ? o.rows.filter((r) => r.tabs.includes(tab)) : o.rows)
+  const tab = $derived(view.tab === '' || o.tabs.some((t) => t.id === view.tab) ? view.tab! : o.at)
+  /** In a tab, in the order of its panes. All of them together start with what needs an answer. */
+  const here = $derived(tab ? (o.tabs.find((t) => t.id === tab)?.ids ?? []).flatMap((id) => o.rows.find((r) => r.id === id) ?? []) : o.rows)
   const shown = $derived(view.only ? here.filter((r) => r.state === view.only) : here)
   const kinds: [State, string][] = [['needs', 'need you'], ['working', 'working'], ['done', 'done']]
   const heads: Record<State, string> = { needs: 'Needs you', working: 'Working', done: 'Done' }
@@ -28,9 +29,7 @@
       <button aria-label="Panes" aria-pressed={!view.list} onclick={() => view.set({ list: false })}><Icon name="grid" /></button><button aria-label="List" aria-pressed={view.list} onclick={() => view.set({ list: true })}><Icon name="overview" /></button>
     </div>
   </div>
-  {#if o.tabs.length > 1}
-    <div class="tabs">{#each [{ id: '', name: 'All' }, ...o.tabs] as t (t.id)}{const n = $derived(waits(t.id))}<button aria-pressed={t.id === tab} onclick={() => { view.tab = t.id; view.only = '' }}><span>{t.name}</span>{#if n} ({n}){/if}</button>{/each}</div>
-  {/if}
+  <div class="tabs">{#each [...o.tabs, { id: '', name: 'All' }] as t (t.id)}{const n = $derived(waits(t.id))}<button aria-pressed={t.id === tab} {@attach (el) => { if (t.id === tab) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }} onclick={() => { view.tab = t.id; view.only = '' }}><span>{t.name}</span>{#if n} ({n}){/if}</button>{/each}</div>
 </header>
 <main>
   <div class="counts">
@@ -50,7 +49,7 @@
       </section>{/if}
     {/each}
   {/if}
-  {#if !shown.length}<p>{view.only || tab ? 'Nothing here.' : 'Sessions that are open in Muntin appear here.'}</p>{/if}
+  {#if !shown.length}<p>{view.only ? 'Nothing here.' : tab ? 'This tab has no sessions.' : 'Sessions that are open in Muntin appear here.'}</p>{/if}
 </main>
 {#if sheet?.want}<Sheet row={sheet} want={sheet.want} onclose={() => (up = '')} />{/if}
 {#if bell}<Alerts onclose={() => (bell = false)} />{/if}
