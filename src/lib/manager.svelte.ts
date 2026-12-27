@@ -177,6 +177,8 @@ export async function runManagerTool(m: Session, name: string, args: Record<stri
       if (s.ask || s.blocked) throw 'This session waits for the user’s answer to a request. Only the user can give it.'
       const { text, words } = message(1500), busy = store.busy(s)
       hands.send(s.id, text)
+      // Nobody here sees when it is done.
+      if (s.cloud) return `Sent to “${s.title}”, which works in Claude’s cloud. Muntin can’t tell you when it finishes. The user can open it on claude.ai.`
       note({ session: s.id, title: s.title, folder: s.folder, words, at: Date.now(), state: 'working' })
       return `Sent to “${s.title}”.${busy ? ' It gets it after its current step.' : ''} ${comes(s)}`
     }

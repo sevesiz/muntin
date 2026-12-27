@@ -13,7 +13,7 @@ import { limitName } from './limits'
 import { loadLimits, named, reading } from './limits.svelte'
 import { grid, SLOTS, validTree } from './layout'
 import { about, store, type WorkTab } from './store.svelte'
-import { mac } from './system'
+import { mac, when } from './system'
 import { asking, busyNow, glance, menuLines, printed, typed, createTerminal, dropTerminal, covered, output, stretch } from './terminals'
 import { runTool } from './tools'
 import { pointed, readMenu, standsFor, type Choices } from './menus'
@@ -21,8 +21,9 @@ import { keystrokes, marked, plain, saidIn } from './pastes'
 import { addedToCodex, read as readCodex, blankCodex, codex, connectCodex, perSession, verifyCodex, working } from './codex.svelte'
 import { moved } from './manager'
 import { connectPhone } from './phone.svelte'
-import { answered, askText, cloudTools, connectCloud, explain, goesAhead, runCloudTool, show as showCloud } from './cloud.svelte'
+import { answered, askText, cloudTools, connectCloud, explain, goesAhead, goesUp, own, renameOwn, runCloudTool, sendOwn, show as showCloud, startOwn } from './cloud.svelte'
 import { asked, connectManager, followManager, managerTools, runManagerTool } from './manager.svelte'
+import type { Code } from './cloud'
 import { clashes, edits, fileKey } from './clash'
 import { arrived, type Await } from './sent'
 import { backFromUpdate, connectSettings, connectUpdates, saveNow } from './desktop.svelte'
@@ -51,13 +52,6 @@ function put(tab: string, data: string): Promise<unknown> {
 }
 const fail = (id: string | undefined, e: unknown) => store.notify('failed', String(e instanceof Error ? e.message : e), id, true)
 
-function when(ms: number) {
-  const min = Math.floor((Date.now() - ms) / 60_000), d = new Date(ms)
-  if (min < 1) return 'now'
-  if (min < 60) return `${min} min`
-  if (d.toDateString() === new Date().toDateString()) return d.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: false })
-  return d.toLocaleDateString('en', { month: 'short', day: 'numeric' })
-}
 const blank = (id: string, folder: string, title: string): Session => ({ id, folder, title, when: 'now', modified: Date.now(), used: Date.now(), status: 'idle', turns: [], context: 0, awake: false, mb: 0, files: [], run: 'off', queued: [] })
 
 // Reading
@@ -151,6 +145,7 @@ async function read(s: Session) {
     r.end = c.end
     if (!c.rows.length && !c.bad) return
     r.t.feed(c.rows, c.bad)
+    brought.delete(s.id)
     s.turns = [...r.t.turns]
     // Its id is in use from now on, so Claude Code must be told to resume it.
     if (s.fresh && s.path && s.turns.length) s.fresh = false
@@ -296,7 +291,7 @@ function start(s: Session, o: { prompt?: string } = {}): Promise<void> {
   return run
 }
 async function begin(s: Session, o: { prompt?: string }) {
-  const copyOf = forks.get(s.id)
+  const copyOf = forks.get(s.id) ?? brought.get(s.id)
   await closing.get(s.id)
   if (about.missing) { giveBack(s); return fail(s.id, 'Install Claude Code first. Your message is still in the box.') }
   const live = await refreshLive()
@@ -313,7 +308,7 @@ async function begin(s: Session, o: { prompt?: string }) {
   const v = checks.get(s.id)
   try {
     await invoke('open_tab', { tab, cols: term.cols, rows: term.rows, onData, start: {
-      cwd: s.folder, prompt: o.prompt, fork: !!copyOf, resume: copyOf ?? (s.fresh ? undefined : s.id), sessionId: s.fresh ? s.id : undefined, verify: v && { claudeMd: v.claudeMd, memory: v.memory }, options: optionsFor(s.id), tools: prefs.tools, manager: prefs.manager === s.id ? prefs.managerNotes : undefined,
+      cwd: s.folder, prompt: o.prompt, fork: forks.has(s.id), resume: copyOf ?? (s.fresh ? undefined : s.id), sessionId: s.fresh ? s.id : undefined, verify: v && { claudeMd: v.claudeMd, memory: v.memory }, options: optionsFor(s.id), tools: prefs.tools, manager: prefs.manager === s.id ? prefs.managerNotes : undefined,
     } })
   } catch (e) { delete tabs[s.id]; dropTerminal(tab); s.run = 'off'; s.awake = false; s.status = 'idle'; giveBack(s); return fail(s.id, e) }
   if (about.signedOut) return needTerminal(s, 'Sign in to Claude Code here to start')
@@ -324,11 +319,11 @@ async function begin(s: Session, o: { prompt?: string }) {
 /** Sessions that wait for the answer to what has to be decided before they start. */
 const deciding = new Map<string, (servers: string[] | null | 'again') => void>()
 /** Asks what Claude Code would ask in its terminal before it starts, and notes the answer where it looks. False: don't start. */
-async function mayStart(s: Session): Promise<boolean> {
+async function mayStart(s: Session, /** Nothing starts here, so its servers don't matter. */ trust = false): Promise<boolean> {
   for (;;) {
     // When something goes wrong here, Claude Code asks by itself, and its terminal shows.
     const b = await invoke<Before>('before_start', { folder: s.folder }).catch(() => null)
-    if (!b || (b.trusted && !b.servers.length)) return true
+    if (!b || (b.trusted && (trust || !b.servers.length))) return true
     const why = b.trusted ? 'Which servers of this folder may start?' : 'Do you trust this folder?'
     Object.assign(s, { before: b, blocked: why, status: 'waiting' })
     store.notify('needs', why, s.id)
@@ -802,6 +797,16 @@ const driver: Driver = {
     if (prefs.options[id]) prefs.options[c.id] = { ...$state.snapshot(prefs.options[id]), worktree: undefined }
     void start(store.get(c.id)!)
   },
+  bring(id) {
+    const s = store.get(id)
+    if (!s || !own(s)) return
+    // As with a copy, its id is known when it has started.
+    const c = { ...blank(crypto.randomUUID(), s.folder, s.title), turns: [...s.turns] }
+    store.sessions.unshift(c)
+    replace(id, c.id)
+    brought.set(c.id, id)
+    void start(store.get(c.id)!)
+  },
   async earlier(id) { const s = store.get(id); if (s) await earlier(s).catch((e) => fail(id, e)) },
   create(folder, beside, options, agent) {
     const id = agent === 'codex' ? blankCodex(folder) : blankIn(folder)
@@ -819,11 +824,32 @@ const driver: Driver = {
   pickFolder: (title) => open({ directory: true, title }),
   link: (url) => void openUrl(url),
 }
+/** What can be done with a session in the cloud. The rest needs a program on this computer. */
+const inCloud: Partial<Driver> = {
+  async send(id, text, images) {
+    const s = store.get(id)!, back = (e: unknown) => { toBox(s.id, text); if (images.length) store.pictures[s.id] = images; fail(s.id, e) }
+    if (images.length) return back('Pictures can’t go to the cloud. Your message is still in the box.')
+    if (s.queued?.length || s.blocked) return back('The last message is still on its way. This one is in the box.')
+    s.queued = [text]
+    try {
+      if (own(s)) await sendOwn(s, text)
+      else if (await mayStart(s, true)) await startOwn(s, text)
+      else toBox(s.id, text)
+    } catch (e) { back(e) } finally { s.queued = [] }
+  },
+  rename: renameOwn,
+}
 /** Sends each request to the program that runs the session. */
 const both = { ...driver }
-for (const k of perSession) (both as any)[k] = (id: string, ...rest: unknown[]) => ((store.get(id)?.agent === 'codex' ? codex : driver) as any)[k](id, ...rest)
+for (const k of perSession) (both as any)[k] = (id: string, ...rest: unknown[]) => {
+  const s = store.get(id)
+  if (s && (own(s) || (k === 'send' && goesUp(s)))) return (inCloud as any)[k]?.(id, ...rest)
+  return ((s?.agent === 'codex' ? codex : driver) as any)[k](id, ...rest)
+}
 /** Copies that have no id of their own yet, and what they are copies of. */
 const forks = new Map<string, string>()
+/** Sessions that came from the cloud, and which. Claude Code saves one with its first message here. Until then it has to be fetched again. */
+const brought = new Map<string, string>()
 
 /** Puts one session where another was shown. */
 function replace(from: string, to: string) {
@@ -906,7 +932,8 @@ function onHook(tab: string, e: Hook, request?: string, old = false) {
     if (id !== s.id) {
       // /clear and copies continue under a new id.
       const old = s
-      if (!store.get(id)) store.sessions.unshift({ ...blank(id, old.folder, forks.has(old.id) ? old.title : 'New session'), status: 'idle' })
+      const cloud = brought.get(old.id)
+      if (!store.get(id)) store.sessions.unshift({ ...blank(id, old.folder, forks.has(old.id) || cloud ? old.title : 'New session'), status: 'idle' })
       s = store.get(id)!
       s.view = old.view ?? old.id
       old.view = crypto.randomUUID()
@@ -915,7 +942,12 @@ function onHook(tab: string, e: Hook, request?: string, old = false) {
       old.run = 'off'
       replace(old.id, id)
       follow(old, s)
-      if (forks.delete(old.id)) { delete prefs.options[old.id]; store.sessions = store.sessions.filter((x) => x.id !== old.id) }
+      if (cloud) {
+        Object.assign(s, { turns: old.turns, loaded: true })
+        brought.set(id, cloud)
+        void invoke<Code | null>('cloud_code', { folder: s.folder }).then((c) => { if (c?.branch) store.notify('note', `It is here now, and ${old.folder} is on branch ${c.branch}.`, id, true) }).catch(console.error)
+      }
+      if (forks.delete(old.id) || brought.delete(old.id)) { delete prefs.options[old.id]; store.sessions = store.sessions.filter((x) => x.id !== old.id) }
     }
     s.path = typeof e.transcript_path === 'string' ? e.transcript_path : s.path
     // A session in its own worktree runs in that folder.
@@ -1090,6 +1122,7 @@ export async function connect() {
   await refreshLive().catch(() => {})
   const kept = await adopt(true).catch((e) => { fail(undefined, e); return 0 })
   if (kept && !folder) store.start = null
+  connectCloud(invoke)
   // The layout from last time can hold Codex sessions, so it waits for their list, but not for long.
   const others = connectCodex().catch((e) => fail(undefined, e))
   if (prefs.codex && lastTime().some((id) => !store.get(id))) await Promise.race([others, pause(5000)])
@@ -1154,7 +1187,6 @@ export async function connect() {
     },
     folder: () => invoke('manager_folder'),
   })
-  connectCloud(invoke)
   connectPhone({ load: (s) => (s.agent ? readCodex(s) : read(s)), earlier: (id) => both.earlier(id), invoke, channel: (on) => { const c = new Channel<any>(); c.onmessage = on; return c } })
   // Agents come and go only while something works.
   let turn = 0

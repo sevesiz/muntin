@@ -15,7 +15,7 @@
   const recent = $derived(rest.filter((s) => !running.includes(s)).sort((a, b) => Number(prefs.pinned.includes(b.id)) - Number(prefs.pinned.includes(a.id))).slice(0, 12))
   let over = $state<number | null>(null)
 
-  const icon = (c: Cell): IconName => (c.kind === 'monitor' ? (c.view === 'command' ? 'terminal' : tabIcon[c.view]) : c.kind === 'session' ? 'reply' : 'files')
+  const icon = (c: Cell): IconName => (c.kind === 'monitor' ? (c.view === 'command' ? 'terminal' : tabIcon[c.view]) : c.kind === 'session' ? (store.get(c.id)?.cloud ? 'cloud' : 'reply') : 'files')
   const note = (c: Cell) => (c.kind === 'session' ? base(store.get(c.id)?.folder ?? '') : c.kind === 'monitor' ? 'Dashboard' : base(c.folder))
   const has = (e: DragEvent, type: string) => !!e.dataTransfer?.types.includes(type)
   function drop(e: DragEvent, to: number) {
@@ -84,6 +84,8 @@
   .body { flex: 1; min-height: 0; padding: 4px 8px 12px; font-size: 14px; }
   .row { position: relative; display: flex; align-items: center; gap: 9px; padding: 5px 8px; border-radius: var(--r); cursor: grab; } .row:hover, .on { background: var(--soft); }
   .row > :global(svg) { color: var(--dim); } .on > :global(svg) { color: var(--accent); }
+  /* The row has that icon already. */
+  .row > :global(svg ~ .cloud svg) { display: none; }
   .over { box-shadow: 0 0 0 1.5px var(--accent); }
   .main { flex: 1; display: grid; text-align: left; line-height: 1.35; cursor: inherit; } b, small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } b { font-weight: 550; } .on b { font-weight: 680; } small { font-size: 12.5px; color: var(--dim); } .none { color: var(--dim); }
   .acts { display: none; margin-right: -4px; } .row:hover .acts, .row:focus-within .acts { display: flex; } .row:is(:hover, :focus-within) > :global(.running), .row:is(:hover, :focus-within) > :global(.waiting) { display: none; }

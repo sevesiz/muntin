@@ -87,11 +87,13 @@ Sessions you start here get a few tools and skills. Claude can open a file besid
 
 The tools only change what is on screen, so they run without a permission prompt. Suggested sessions start only when you press Start. Nothing is added to your Claude Code settings, and you can turn this off in Settings > Sessions.
 
-**Send long work to the cloud**
+**Send work to the cloud**
 
-Turn this on in Settings > Cloud. Claude can then start Claude Code sessions in Anthropic's cloud, for long tests and builds that would slow your computer down. Before the first one, Muntin shows the task, which repository and branch go there, and what is missing because you haven't pushed it. Allow it once, or always in that folder.
+A new session can run in Anthropic's cloud instead of on your computer, also while that is off. Choose *Claude's cloud* above the message box of a new session. Muntin says what goes there and what is missing because you haven't pushed it, and your first message starts it. The session has a place of its own in your list, where you write to it. Its answers are on claude.ai, as Muntin can't read them. *Bring to this computer* opens the conversation here and switches the folder to the branch that the session made.
 
-A cloud session appears beside the session that started it, like an agent, and never fills your list of sessions. Muntin can't read it itself, so you see what Claude reports after looking, and can open it on claude.ai. Cloud sessions count toward your Claude limits.
+Claude can also start cloud sessions by itself, for long tests and builds that would slow your computer down. Turn this on in Settings > Cloud. Before the first one, Muntin shows the task, which repository and branch go there, and what is missing because you haven't pushed it. Allow it once, or always in that folder.
+
+Such a session appears beside the one that started it, like an agent, and never fills your list of sessions. You see what Claude reports after looking at it. *Make it my own* moves it to your list. Cloud sessions count toward your Claude limits.
 
 **Make the window yours**
 
@@ -156,7 +158,7 @@ The page for your phone is off until you turn it on. It then listens only on thi
 
 Notifications are off until you turn them on, because they need two things from outside. Browsers allow them only over HTTPS, so Tailscale gets a certificate for this computer's name in your network, and such certificates are listed in public for good: rename the computer in Tailscale first if its name says too much. And the service of the browser's maker (Google, Apple, Mozilla or Microsoft) carries each notification. It sees when one is sent and to which browser, but the text is encrypted for your phone. The text names the session and says what it waits for in a few words, such as "Asks for permission".
 
-Cloud sessions are off until you turn them on. Your own Claude Code starts them, so your code goes to Anthropic, as its [documentation](https://code.claude.com/docs/en/claude-code-on-the-web) describes. A repository that isn't on GitHub is uploaded with its history.
+A session runs in the cloud only when you choose that for it, or once you have let Claude start some. Your own Claude Code starts them, so your code goes to Anthropic, as its [documentation](https://code.claude.com/docs/en/claude-code-on-the-web) describes. A repository that isn't on GitHub is uploaded with its history.
 
 Command monitors run the commands you type, on a timer, with your permissions.
 

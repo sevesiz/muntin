@@ -5,6 +5,7 @@
   import { pop } from '../motion'
   import { fill, fold, folds, hold, marked, saidIn, tokens } from '../pastes'
   import { store } from '../store.svelte'
+  import { goesUp, own } from '../cloud.svelte'
   import { nameOf } from '../types'
   import { tick, untrack } from 'svelte'
   let { session, autofocus = false }: { session: string; autofocus?: boolean } = $props()
@@ -17,6 +18,8 @@
   /** Typing into a waiting terminal could pick an answer, so sending stops until it is settled. */
   const held = $derived(s?.ask ? 'Answer the request above first' : s?.blocked ? 'Answer above first' : '')
   const ready = $derived(!held && (!!text.trim() || images.length > 0))
+  /** Its messages go to Anthropic's cloud, where the commands and modes of this computer mean nothing. */
+  const up = $derived(!!s && (own(s) || goesUp(s)))
   type Command = { name: string; does: string; run: SlashAction | { file: string } }
   let added = $state.raw<{ name: string; does: string }[]>([]), files = $state.raw<string[]>([])
   let caret = $state(0), dropping = $state(false)
@@ -28,7 +31,7 @@
   /** The file name being typed after an @, up to the cursor. */
   const at = $derived(/(?:^|\s)@([^\s"@]*)$/.exec(text.slice(0, caret))?.[1])
   const hits = $derived.by((): Command[] => {
-    if (hidden) return []
+    if (hidden || up) return []
     if (/^\/\S*$/.test(text) || (s?.agent && /^\$\S*$/.test(text))) { const q = text.toLowerCase(), all = commands.filter((c) => c.name.toLowerCase().includes(q.slice(1)) && (q[0] === '/' || c.name[0] === '$')); return [...all.filter((c) => c.name.toLowerCase().startsWith(q)), ...all.filter((c) => !c.name.toLowerCase().startsWith(q))] }
     if (at === undefined) return []
     const q = at.toLowerCase(), name = (f: string) => f.slice(f.lastIndexOf('/') + 1).toLowerCase(), all = files.filter((f) => f.toLowerCase().includes(q))
@@ -144,7 +147,7 @@
     if (e.key === 'b' && mod(e) && s?.canBack) { e.preventDefault(); store.driver?.background(session); return }
     if (e.key === 'Escape' && !store.peek && !store.panel && !store.over && !store.verify && !store.log) {
       if (s?.status === 'running' && store.driver) { e.preventDefault(); store.driver.stop(session); return }
-      if (!text && !held && store.driver && s?.turns.length) { if (Date.now() - escaped < 700) { escaped = 0; store.ownMenu(session, '/rewind') } else escaped = Date.now(); e.preventDefault(); return }
+      if (!text && !held && store.driver && s?.turns.length && !up) { if (Date.now() - escaped < 700) { escaped = 0; store.ownMenu(session, '/rewind') } else escaped = Date.now(); e.preventDefault(); return }
     }
     if (e.key === 'ArrowUp' && s?.waiting && !box.selectionStart && !box.selectionEnd && !e.shiftKey) { e.preventDefault(); store.takeBack(session); return }
     const whole = e.key === 'Backspace' && box.selectionStart === box.selectionEnd && pastes.find((p) => p.from + p.token.length === box.selectionStart)
@@ -169,9 +172,9 @@
     <div class="pastes">{#each pastes as p (p.from)}<details><summary><b>{p.token.slice(1, -1)}</b><i>{p.text.trim().split('\n')[0]}</i></summary><pre class="scroll">{p.text}</pre><button onclick={() => unfold(p)}>Edit in the message</button></details>{/each}</div>
   {/if}
   <div class="row">
-    <textarea id="in-{session}" rows="1" aria-label="Message" placeholder={held || (s?.status === 'running' ? `Add a message while ${nameOf(s)} works` : session === prefs.manager ? 'Message the manager' : 'Message, or / for commands')} value={text}
+    <textarea id="in-{session}" rows="1" aria-label="Message" placeholder={held || (s?.status === 'running' ? `Add a message while ${nameOf(s)} works` : session === prefs.manager ? 'Message the manager' : up ? (own(s!) ? 'Write to this session' : 'What should it do?') : 'Message, or / for commands')} value={text}
       oninput={(e) => { store.drafts[session] = e.currentTarget.value; pick = 0; hidden = false; caret = e.currentTarget.selectionStart }} onselect={(e) => (caret = e.currentTarget.selectionStart)} onkeydown={key} onpaste={paste} {@attach focus} {@attach grow}></textarea>
-    {#if mode}<button class="mode" title="Permission mode. Shift+Tab changes it." onclick={() => store.nextMode(session)}>{modeName}</button>{/if}
+    {#if mode && !up}<button class="mode" title="Permission mode. Shift+Tab changes it." onclick={() => store.nextMode(session)}>{modeName}</button>{/if}
     {#if s?.canBack && !text}<button class="btn" title="Let the command run on while Claude continues ({keys('Ctrl B')})" onclick={() => store.driver?.background(session)}>Background</button>{/if}
     {#if store.driver && s?.status === 'running' && !text}<button class="btn" onclick={() => store.driver?.stop(session)}>Stop</button>{:else}<button class="btn go" disabled={!ready} title={s?.status === 'running' ? s.agent ? `Codex gets it when the reply is finished. ${keys('Ctrl Enter')} adds it to the work now.` : `Claude gets it after the current step. ${keys('Ctrl Enter')} doesn’t wait.` : undefined} onclick={() => send()}>Send</button>{/if}
   </div>

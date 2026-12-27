@@ -16,3 +16,12 @@ export function keys(text: string, onMac = mac): string {
   const own = last === '`' || last === 'M' || last === 'Tab'
   return `${own ? '⌃' : ''}${parts.includes('Shift') ? '⇧' : ''}${own ? '' : '⌘'}${last === 'Enter' ? '↩' : last}`
 }
+
+/** How long ago something was, or its time or day. */
+export function when(ms: number) {
+  const min = Math.floor((Date.now() - ms) / 60_000), d = new Date(ms)
+  if (min < 1) return 'now'
+  if (min < 60) return `${min} min`
+  if (d.toDateString() === new Date().toDateString()) return d.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: false })
+  return d.toLocaleDateString('en', { month: 'short', day: 'numeric' })
+}
