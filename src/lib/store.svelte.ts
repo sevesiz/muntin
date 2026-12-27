@@ -81,7 +81,7 @@ export class Store {
   settings = $state<null | string>(null)
   log = $state(false)
   verify = $state<VerifyDraft | null>(null)
-  raw = $state<Record<string, boolean>>({})
+  raw = $state<Record<string, boolean | 'card'>>({})
   /** A question to scroll to. A new object each time, so the same one can be asked for again. */
   found = $state.raw<null | { session: string; id: string }>(null)
   goTo(session: string, id: string) { this.raw[session] = false; this.found = { session, id }
@@ -553,7 +553,7 @@ export class Store {
   toggleTerminal(id = this.current?.id) {
     if (!id) return
     if (this.driver) this.driver.terminal(id)
-    else this.raw[id] = !this.raw[id]
+    else this.raw[id] = this.raw[id] !== true
   }
   openMonitor(view: Exclude<MonitorKind, 'command'>) { this.openPeek({ kind: 'monitor', view }, true) }
 

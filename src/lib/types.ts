@@ -82,6 +82,8 @@ export type Session = {
   canBack?: boolean
   /** Why messages can't be sent: the terminal is waiting for a choice. */
   blocked?: string
+  /** What has to be decided before Claude Code starts in this folder. */
+  before?: Before
   /** The last message failed because Claude Code is signed out. */
   signedOut?: boolean
   unreadable?: boolean
@@ -105,7 +107,11 @@ export type Suggestion = { id: string; title: string; prompt: string; model?: st
 export type Todo = { id: string; folder: string; text: string; done: boolean; session?: string }
 
 /** What the window asks of Claude Code. Without one, the store plays back sample data. */
+/** `root`: the folder that a yes counts for. `brings`: what it holds that can run without asking. */
+export type Before = { trusted: boolean; root: string; brings: ('hooks' | 'rules' | 'servers')[]; servers: { name: string; what: string }[] }
 export type Driver = {
+  /** Answers what has to be decided before the start: the servers that may run, or null not to start. */
+  begin(id: string, servers: string[] | null): void
   /** `now`: don't wait for the work that is going on. */
   send(id: string, text: string, images: string[], now?: boolean): void
   /** Hurries the messages that wait. */
@@ -138,6 +144,8 @@ export type Driver = {
   /** Makes a folder for a new session in Muntin's own folder, and returns where it is. */
   makeFolder(name: string): Promise<string>
   terminal(id: string): void
+  /** Closes the terminal above the message box, and the menu in it. */
+  closeCard(id: string): void
   copy(id: string): void
   /** Brings sessions here that another window has, or that are stuck. */
   takeOver(id: string): Promise<void>
