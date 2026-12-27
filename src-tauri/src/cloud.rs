@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 /// What a cloud session would get to see.
 #[derive(Serialize)]
 pub struct Code { /// On GitHub, such as `github.com/me/app`. Without it, Claude Code packs the folder itself.
-    repo: Option<String>, branch: String, changed: usize, /// Commits that aren't on GitHub, or none if the branch isn't there.
+    repo: Option<String>, branch: String, changed: usize, /// Those of them that Git knows, which stand in the way of another branch.
+    dirty: usize, /// Commits that aren't on GitHub, or none if the branch isn't there.
     ahead: Option<usize> }
 
 #[tauri::command]
@@ -21,9 +22,10 @@ pub async fn cloud_code(folder: String) -> Option<Code> {
         let mut status = files::look(&folder);
         files::no_filters(&mut status, &folder).ok()?;
         let changed = status.args(["status", "--porcelain", "--ignore-submodules=all"]).output().ok().filter(|o| o.status.success())?;
+        let lines = String::from_utf8_lossy(&changed.stdout).into_owned();
         Some(Code {
             repo: ask(&["remote", "get-url", "origin"]).and_then(|u| on_github(&u)),
-            branch, changed: String::from_utf8_lossy(&changed.stdout).lines().count(),
+            branch, changed: lines.lines().count(), dirty: lines.lines().filter(|l| !l.starts_with("??")).count(),
             ahead: ask(&["rev-list", "--count", "@{upstream}..HEAD"]).and_then(|n| n.parse().ok()),
         })
     }).await
@@ -87,7 +89,7 @@ fn words(text: &str) -> Result<String, String> {
     if !t.contains(char::is_whitespace) && (t.starts_with("session_") || t.starts_with("cse_") || t.contains("://")) { return Err("Describe the task in words.".into()) }
     Ok(if t.starts_with('-') { format!(" {t}") } else { t.to_owned() })
 }
-fn known(id: &str) -> bool { id.strip_prefix("session_").is_some_and(|r| r.len() >= 10 && r.bytes().all(|b| b.is_ascii_alphanumeric())) }
+pub fn known(id: &str) -> bool { id.strip_prefix("session_").is_some_and(|r| r.len() >= 10 && r.bytes().all(|b| b.is_ascii_alphanumeric())) }
 fn address(text: &str) -> Option<String> {
     let rest = text.split("claude.ai/code/").nth(1)?;
     let id = rest.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next()?;

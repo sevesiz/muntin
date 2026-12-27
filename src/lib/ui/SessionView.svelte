@@ -14,6 +14,9 @@
   import Before from './Before.svelte'
   import Blocks from './Blocks.svelte'
   import Card from './Card.svelte'
+  import CloudFoot from './CloudFoot.svelte'
+  import RunsOn from './RunsOn.svelte'
+  import { goesUp, makeOwn, mayGoUp, own } from '../cloud.svelte'
   import CodexSignIn from './CodexSignIn.svelte'
   import Composer from './Composer.svelte'
   import ExchangeView from './Exchange.svelte'
@@ -87,10 +90,10 @@
     <article class={{ dense, settled }}>
       {#if s.more}<button class="btn more" onclick={(e) => earlier(e.currentTarget.closest<HTMLElement>('.talk')!)}>Show earlier messages</button>{/if}
       {#if room && !s.turns.length && !s.queued?.length}<p class="note">Say what you want done, in any of your sessions or a new one. The manager passes it on, and tells you when something finishes or needs you.</p>
-      {:else if s.fresh && !s.turns.length && !s.queued?.length}<p class="note">New session in {s.folder}. {s.agent ? 'Codex' : 'Claude Code'} starts when you send a message.</p>{/if}
+      {:else if s.fresh && !s.turns.length && !s.queued?.length}<p class="note">New session in {s.folder}. {s.agent ? 'Codex' : 'Claude Code'} starts when you send a message.</p>{#if store.driver && mayGoUp(s)}<RunsOn {s} />{/if}{/if}
       {#if s.unreadable && !s.turns.length}<p class="note">Muntin can’t read this conversation. {s.agent ? 'Its file may be damaged, or from another version of Codex.' : 'This version of Claude Code may store it differently. The terminal still works.'}</p>{/if}
       {#each list as e, i (e.id)}<ExchangeView {e} {s} {room} live={i === list.length - 1 && s.status !== 'idle'} />{/each}
-      {#each s.queued ?? [] as q}<div class={['sent', { waits: s.waiting }]}><b>You{#if s.waiting}<span>Waiting for the current step</span>{/if}</b><Said turn={{ id: 'q', role: 'user', blocks: blocksOf(q) }} /></div>{/each}
+      {#each s.queued ?? [] as q}<div class={['sent', { waits: s.waiting }]}><b>You{#if s.waiting}<span>Waiting for the current step</span>{:else if own(s) || goesUp(s)}<span>{s.before ? 'Waiting for your answer' : 'On its way to the cloud'}</span>{/if}</b><Said turn={{ id: 'q', role: 'user', blocks: blocksOf(q) }} /></div>{/each}
       {#if s.waiting && s.queued?.length}<div class="hold"><button onclick={() => { store.takeBack(s.id); document.getElementById(`in-${s.id}`)?.focus() }}>Edit<kbd>↑</kbd></button><button onclick={() => store.sendNow(s.id)}>Send now<kbd>{keys('Ctrl Enter')}</kbd></button></div>{/if}
       {#if s.asks?.length}<p class="note">{s.asks.length} more {s.asks.length === 1 ? 'request' : 'requests'} after this one</p>{/if}
       {#if s.ask}{#key s.ask.request}<Blocks blocks={s.ask.blocks} session={s.id} />{/key}{/if}
@@ -107,7 +110,8 @@
     <div class="chips scroll" aria-label="Agents">{#each agents as a (a.id)}<button class={{ on: a.status === 'running' }} onclick={(e) => store.openAgent(a.id, e.currentTarget.getBoundingClientRect())}>{a.title}</button>{/each}</div>
   {/if}
   <div class={['foot', { dense }]}>
-    {#if s.cloud}<div class="other"><span>In Anthropic’s cloud, for “{store.get(s.parent!)?.title}”. You see what Claude reported there. Write to that session to steer it.</span><span class="acts"><button class="btn" onclick={() => { store.peek = null; store.show(s.parent!, 'replace') }}>Go to session</button><button class="btn" onclick={() => opener.link(s.cloud!.url)}>Open on claude.ai</button></span></div>
+    {#if own(s)}<CloudFoot {s} {autofocus} />
+    {:else if s.cloud}<div class="other"><span>In Anthropic’s cloud, for “{store.get(s.parent!)?.title}”. You see what Claude reported there. Write to that session to steer it.</span><span class="acts"><button class="btn" onclick={() => { store.peek = null; store.show(s.parent!, 'replace') }}>Go to session</button><button class="btn" onclick={() => opener.link(s.cloud!.url)}>Open on claude.ai</button><button class="btn" title="It moves to your sessions, and you write to it yourself" onclick={() => makeOwn(s.id)}>Make it my own</button></span></div>
     {:else if s.parent}<div class="other"><span>This agent works for “{store.get(s.parent)?.title}” and reports there. Write to that session to steer it.</span><button class="btn" onclick={() => { store.peek = null; store.show(s.parent!, 'replace') }}>Go to session</button></div>
     {:else if s.run === 'elsewhere' && s.away}<div class="other"><span role={refused ? 'alert' : undefined}>{refused || away[s.away]}</span>{#if s.away !== 'slow'}<button class="btn" disabled={taking} onclick={take}>{taking ? 'One moment…' : s.away === 'stuck' ? 'Restart it' : 'Bring it here'}</button>{/if}</div>
     {:else if s.run === 'elsewhere'}<div class="other"><span>This session is open in another terminal. New messages appear here as they’re saved.</span><button class="btn" onclick={() => store.driver?.copy(s.id)}>Continue in a copy</button></div>

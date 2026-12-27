@@ -665,7 +665,7 @@ export class Store {
     Object.assign(s, { queued: [], waiting: 0 })
   }
   send(id: string, text: string, images: string[], now = false) {
-    if (this.ownMenu(id, text)) return
+    if (!this.get(id)?.cloud && this.ownMenu(id, text)) return
     if (this.driver) { if (this.peek) this.peek.pinned = false; this.driver.send(id, text, images, now); return }
     const s = this.get(id)!
     if (s.status === 'running' && !now) { s.queued = [...(s.queued ?? []), text]; s.waiting = s.queued.length; return }

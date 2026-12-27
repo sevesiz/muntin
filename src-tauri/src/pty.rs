@@ -1,6 +1,6 @@
 //! Runs the unmodified `claude` program, one per tab, in a pseudo-terminal.
 
-use crate::{claude_exe, config_dir, hook, is_dir, tools};
+use crate::{claude_exe, cloud, config_dir, hook, is_dir, tools};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -12,7 +12,8 @@ pub struct Running { pub master: Box<dyn MasterPty + Send>, pub writer: Box<dyn 
 #[serde(rename_all = "camelCase")]
 pub struct Start {
     pub cwd: String,
-    /// Continue this session. With `fork`, continue a copy of it.
+    /// Continue this session. With `fork`, continue a copy of it. The id of a cloud session brings that one here. It has no
+    /// field of its own, so that a host from an earlier version refuses it, instead of starting something else.
     resume: Option<String>,
     #[serde(default)]
     fork: bool,
@@ -29,7 +30,7 @@ pub struct Start {
     #[serde(default)]
     manager: Option<String>,
 }
-impl Start { pub fn id(&self) -> String { self.session_id.clone().or_else(|| self.resume.clone()).unwrap_or_default() } }
+impl Start { pub fn id(&self) -> String { self.session_id.clone().or_else(|| self.resume.clone().filter(|id| !cloud::known(id))).unwrap_or_default() } }
 /// Choices for one session. Passing them at each start leaves the user's defaults alone.
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -86,7 +87,8 @@ pub fn apart_from_this(cmd: &mut CommandBuilder) {
 pub fn run(start: &Start, plugin: Option<&std::path::Path>, hooks: &str, (cols, rows): (u16, u16)) -> Result<Running, String> {
     let exe = claude_exe().ok_or("Claude Code isn’t installed, or isn’t on PATH.")?;
     if !is_dir(&start.cwd) { return Err(format!("The folder {} no longer exists.", start.cwd)) }
-    for id in [&start.resume, &start.session_id].into_iter().flatten() { uuid::Uuid::parse_str(id).map_err(|_| "That session id isn’t valid.")?; }
+    let from_cloud = start.resume.as_deref().filter(|id| cloud::known(id));
+    for id in [&start.resume, &start.session_id].into_iter().flatten().filter(|id| Some(id.as_str()) != from_cloud) { uuid::Uuid::parse_str(id).map_err(|_| "That session id isn’t valid.")?; }
 
     let mut cmd = CommandBuilder::new(exe);
     cmd.cwd(&start.cwd);
@@ -94,7 +96,7 @@ pub fn run(start: &Start, plugin: Option<&std::path::Path>, hooks: &str, (cols, 
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env(hook::ENV, hooks);
-    if let Some(id) = &start.resume { cmd.args(["--resume", id]); }
+    if let Some(id) = &start.resume { cmd.args([if from_cloud.is_some() { "--teleport" } else { "--resume" }, id]); }
     if start.fork { cmd.arg("--fork-session"); }
     if let Some(id) = &start.session_id { cmd.args(["--session-id", id]); }
     // A check stays independent, so it gets no tools of ours.

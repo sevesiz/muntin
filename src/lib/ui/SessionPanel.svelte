@@ -5,6 +5,8 @@
   import { pop } from '../motion'
   import { codexChoices, haikuPlans, sessionChoices, prefs } from '../settings.svelte'
   import { store } from '../store.svelte'
+  import { forgetOwn, own as cloudOwn } from '../cloud.svelte'
+  import { opener } from '../opener'
   import { inherited, setNews } from '../manager.svelte'
   import { newsLabel } from '../manager'
   import { nameOf } from '../types'
@@ -49,6 +51,10 @@
       {#if ask}
         <form onsubmit={submit}><input class="field" id="panel-text" aria-label={ask.label} placeholder={ask.label} bind:value={text} {@attach focus} /><button class="btn go" disabled={!text.trim()}>{ask.command === '/rename' ? 'Rename' : 'Send'}</button></form>
       {/if}
+      {#if cloudOwn(s)}
+        <small>It runs in Claude’s cloud. Its model and permissions are set on claude.ai.</small>
+        <div class="cmds"><button onclick={() => { opener.link(s.cloud!.url); store.panel = null }}>Open on claude.ai</button><button onclick={() => { store.togglePin(s.id); store.panel = null }}>{prefs.pinned.includes(s.id) ? 'Unpin' : 'Pin'}</button><button title="It stays on claude.ai" onclick={() => { store.panel = null; forgetOwn(s.id) }}>Remove from Muntin</button></div>
+      {:else}
       {#each rows as [key, label] (key)}
         <div class="row" role="group" aria-label={label}><span>{label}</span><div class="seg slide">{#each choices[key] as [value, name] (value)}<button aria-pressed={(own[key] ?? '') === value} onclick={() => store.setOptions(at.id, { [key]: value })}>{name}</button>{/each}</div></div>
       {/each}
@@ -60,6 +66,7 @@
       {#if !s.agent}<div class="row"><span>Remote</span>{#if s.remote && s.awake}<p>On. Continue on your phone or at claude.ai.</p><button class="btn" onclick={() => { store.driver?.link(s.remote!); store.panel = null }}>Open</button><button class="btn" disabled={!!why} onclick={() => run('/remote-control')}>QR code or turn off</button>{:else}<p>Continue this session on your phone.</p><button class="btn" disabled={!!why} title="/remote-control" onclick={() => run('/remote-control')}>Turn on</button>{/if}</div>{/if}
       <div class="cmds">{#each commands as [command, label, needs] (command)}<button disabled={!!why} title={command} onclick={() => { if (needs) { ask = { command, label: needs }; text = '' } else run(command) }}>{label}</button>{/each}</div>
       {#if why}<small>{why}</small>{/if}
+      {/if}
     </div>
   </div>
 {/if}

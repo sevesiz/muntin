@@ -44,7 +44,7 @@ export type Session = {
   parent?: string
   /** An agent's type, such as Explore. */
   kind?: string
-  /** Set on an agent that works in Anthropic's cloud: its address, and how it is doing. */
+  /** Set on an agent that works in Anthropic's cloud, and on a session that you opened there: its address, and how it is doing. */
   cloud?: { url: string; word: string }
   /** An agent that works now or finished minutes ago. */
   recent?: boolean
@@ -63,6 +63,8 @@ export type Session = {
   restart?: boolean
   /** Not on disk yet. */
   fresh?: boolean
+  /** A new session that is to run in Anthropic's cloud. */
+  where?: 'cloud'
   /** Sent, but not in the transcript yet. */
   queued?: string[]
   /** How many of those Claude Code holds, because Claude is still busy. They can be taken back. */
@@ -149,6 +151,8 @@ export type Driver = {
   /** Closes the terminal above the message box, and the menu in it. */
   closeCard(id: string): void
   copy(id: string): void
+  /** Goes on here with a session of yours in the cloud. */
+  bring(id: string): void
   /** Brings sessions here that another window has, or that are stuck. */
   takeOver(id: string): Promise<void>
   earlier(id: string): Promise<void>
