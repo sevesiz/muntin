@@ -162,7 +162,10 @@ fn program() -> Result<std::process::Command, String> {
     let mut places: Vec<PathBuf> = std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join("Tailscale").join(name)).into_iter().collect();
     places.push("/Applications/Tailscale.app/Contents/MacOS/Tailscale".into());
     places.extend(std::env::var_os("PATH").iter().flat_map(std::env::split_paths).filter(|d| d.is_absolute()).map(|d| d.join(name)));
-    Ok(std::process::Command::new(places.into_iter().find(|p| p.is_file()).ok_or("missing")?))
+    let mut c = std::process::Command::new(places.into_iter().find(|p| p.is_file()).ok_or("missing")?);
+    // On a Mac the app and the command are one program, which would open the app otherwise.
+    if cfg!(target_os = "macos") { c.env("TAILSCALE_BE_CLI", "1"); }
+    Ok(c)
 }
 /// The certificate and its key for this computer's name. Tailscale keeps them, and renews them in time when it is asked again.
 fn certificate(name: &str) -> Result<Vec<u8>, String> {

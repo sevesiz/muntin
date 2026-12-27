@@ -1,4 +1,5 @@
 /** The manager session: one conversation that passes work on to the others and says what came of it. */
+import { keys } from './system'
 import { gist } from './activity'
 import { call } from './files.svelte'
 import { findMoved, isFolder, moveFolder } from './folders.svelte'
@@ -244,7 +245,7 @@ async function organize(m: Session, c: Record<string, unknown>): Promise<string>
     }
     case 'take_out': { const list = many(); store.gather(list.map((s) => s.id)); return `${titles(list)} no longer in a tab. What they do goes on.` }
     case 'rename_tab': { const t = tab(), was = store.tabTitle(t); store.renameTab(t.id, name); return name ? `The tab “${was}” is now “${name}”.` : `The tab “${was}” is named after its sessions again.` }
-    case 'close_tab': { const t = tab(), was = store.tabTitle(t); store.closeTab(t.id); return `Closed the tab “${was}”. Its sessions go on, and Ctrl+Shift+T brings it back.` }
+    case 'close_tab': { const t = tab(), was = store.tabTitle(t); store.closeTab(t.id); return `Closed the tab “${was}”. Its sessions go on, and ${keys('Ctrl Shift T')} brings it back.` }
     case 'show_tab': { const t = tab(); store.goTab(t.id); return `The tab “${store.tabTitle(t)}” is on the screen.` }
   }
   throw 'do is rename_session, sleep_session, set_model, new_tab, move_to_tab, take_out, rename_tab, close_tab or show_tab.'

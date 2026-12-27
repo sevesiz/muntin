@@ -22,7 +22,7 @@ export const themeStyle = (name: ThemeName, mode: 'light' | 'dark') => names.map
 
 export const fonts = {
   hanken: { name: 'Hanken Grotesk', css: "'Hanken Grotesk Variable', var(--kr)" },
-  system: { name: 'Windows', css: "'Segoe UI Variable Text', 'Segoe UI', var(--kr)" },
+  system: { name: 'System', css: "'Segoe UI Variable Text', 'Segoe UI', -apple-system, var(--kr)" },
   serif: { name: 'Serif', css: "'Sitka Text', Cambria, Georgia, 'Batang', serif" },
   mono: { name: 'Monospace', css: 'var(--mono)' },
 }

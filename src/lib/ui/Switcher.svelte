@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys, mod } from '../system'
   import { backdrop } from '../backdrop'
   import { fade, pop } from '../motion'
   import { call } from '../files.svelte'
@@ -35,7 +36,7 @@
     if (chosen.includes(id)) chosen = chosen.filter((c) => c !== id)
     else if (chosen.length < SLOTS) chosen = [...chosen, id]
   }
-  function click(e: MouseEvent, i: number) { if (e.ctrlKey || e.shiftKey) toggle(i, e.shiftKey); else pick(hits[i]!.id) }
+  function click(e: MouseEvent, i: number) { if (mod(e) || e.shiftKey) toggle(i, e.shiftKey); else pick(hits[i]!.id) }
   async function search() {
     const asked = q.trim()
     looking = true
@@ -52,7 +53,7 @@
       list?.querySelectorAll('.item')[at]?.scrollIntoView({ block: 'nearest' })
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      if (e.ctrlKey) { if (hits[at]) toggle(at) }
+      if (mod(e)) { if (hits[at]) toggle(at) }
       else if (chosen.length) store.openMany(chosen, store.switcher === 'split')
       else if (hits[at]) pick(hits[at]!.id)
       else if (q.trim() && boards[0]) store.showBoard(boards[0])
@@ -87,7 +88,7 @@
         <button class="btn go" onclick={() => store.openMany(chosen, false)}>Open {chosen.length} together</button>
         <button class="btn" onclick={() => store.openMany(chosen, true)}>Add to what’s open</button>
         <button class="btn" onclick={() => (chosen = [])}>Clear</button>
-      {:else}<span>To open several, tick them or press Ctrl Enter. Up to {SLOTS}.</span>{/if}
+      {:else}<span>To open several, tick them or press {keys('Ctrl Enter')}. Up to {SLOTS}.</span>{/if}
     </div>
   </div>
 </div>

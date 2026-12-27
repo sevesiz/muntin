@@ -1,8 +1,9 @@
-/** What only the installed program does: its settings file, updates, and starting with Windows. */
+/** What only the installed program does: its settings file, updates, and starting at sign-in. */
 import { invoke } from '@tauri-apps/api/core'
 import { fromFile, toFile } from './portable'
 import { onSave, prefs, savePrefs } from './settings.svelte'
 import { store } from './store.svelte'
+import { mac } from './system'
 import { fonts, themes } from './themes'
 
 let written = '', timer: ReturnType<typeof setTimeout> | undefined, told = false, broken = false
@@ -21,7 +22,7 @@ export async function connectSettings() {
   } catch (e) {
     // Left as it is, so that whoever edited it can repair it.
     broken = true
-    store.notify('note', `${store.home}\\settings.json couldn’t be read, so Muntin uses the settings from last time and leaves the file alone. ${e}`)
+    store.notify('note', `${store.home}${mac ? '/' : '\\'}settings.json couldn’t be read, so Muntin uses the settings from last time and leaves the file alone. ${e}`)
   }
   onSave.run = () => { clearTimeout(timer); timer = setTimeout(write, 400) }
   await write()
@@ -63,4 +64,4 @@ export function connectUpdates(busy: () => number, unsaved: () => { folder: stri
   setInterval(() => { if (Date.now() - u.checked > 86_400_000) look() }, 3_600_000)
   setInterval(() => { u.busy = busy(); if (u.files.length) u.files = unsaved(); if (u.waiting && !u.busy && !unsaved().length && Date.now() - typed > 15_000) void u.install() }, 1000)
 }
-export const autostart = { get: () => invoke<boolean>('starts_with_windows'), set: (on: boolean) => invoke('start_with_windows', { on }) }
+export const autostart = { get: () => invoke<boolean>('starts_at_login'), set: (on: boolean) => invoke('start_at_login', { on }) }

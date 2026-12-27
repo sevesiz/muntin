@@ -35,10 +35,9 @@ impl Tab {
     fn end(&mut self) {
         let (pid, mut killer) = (self.pid, self.killer.clone_killer());
         std::thread::spawn(move || {
-            #[cfg(windows)]
-            if let Some(p) = pid { let _ = crate::quiet(std::process::Command::new("taskkill").args(["/PID", &p.to_string(), "/T", "/F"])).output(); }
-            let _ = pid;
-            let _ = killer.kill();
+            if let Some(p) = pid { crate::system::end_tree(p) }
+            // Elsewhere this only sends a signal, to a number that may be free again.
+            if cfg!(windows) || pid.is_none() { let _ = killer.kill(); }
         });
     }
     /// Claude Code's reply is over, but a command or an agent that it started may still run.

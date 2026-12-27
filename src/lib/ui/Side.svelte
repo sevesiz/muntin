@@ -1,5 +1,6 @@
 <!-- A strip of icons and the tab that is open beside it. Any dashboard can be dragged from here into the layout. -->
 <script lang="ts">
+  import { keys } from '../system'
   import { MediaQuery } from 'svelte/reactivity'
   import { prefs, savePrefs } from '../settings.svelte'
   import { store } from '../store.svelte'
@@ -47,7 +48,7 @@
         <Icon name={tabIcon[t]} />{#if count[t]}<i class={{ wait: t === 'overview' }}>{count[t]}</i>{/if}
       </button>
     {/each}
-    <button class={{ on: tab === 'manager' }} aria-label={news ? `Manager, ${news}` : 'Manager'} aria-pressed={tab === 'manager'} title="Manager (Ctrl M). One conversation for all your sessions." onclick={() => (tab === 'manager' ? choose('manager') : openManager())}><Icon name="manager" />{#if m?.status === 'waiting'}<i class="wait">!</i>{:else if news}<i>{news}</i>{/if}</button>
+    <button class={{ on: tab === 'manager' }} aria-label={news ? `Manager, ${news}` : 'Manager'} aria-pressed={tab === 'manager'} title="Manager ({keys('Ctrl M')}). One conversation for all your sessions." onclick={() => (tab === 'manager' ? choose('manager') : openManager())}><Icon name="manager" />{#if m?.status === 'waiting'}<i class="wait">!</i>{:else if news}<i>{news}</i>{/if}</button>
     <span></span>
     <button aria-label="Settings" title="Settings" onclick={() => (store.settings = '')}><Icon name="gear" /></button>
   </nav>

@@ -13,6 +13,7 @@ mod phone;
 mod push;
 mod tls;
 mod pty;
+mod system;
 mod tools;
 mod transcripts;
 mod update;
@@ -96,13 +97,23 @@ fn sign_in() -> Option<bool> {
 /// Runs Anthropic's installer in its own window, so its output and errors stay readable.
 #[tauri::command(async)]
 fn install_claude() -> Result<(), String> {
-    let mut cmd = std::process::Command::new("powershell.exe");
-    cmd.args(["-NoProfile", "-NoExit", "-Command", "irm https://claude.ai/install.ps1 | iex"]);
     #[cfg(windows)]
-    {
+    let mut cmd = {
         use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x10); // CREATE_NEW_CONSOLE
-    }
+        let mut cmd = std::process::Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-NoExit", "-Command", "irm https://claude.ai/install.ps1 | iex"]).creation_flags(0x10); // CREATE_NEW_CONSOLE
+        cmd
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        use std::os::unix::fs::PermissionsExt;
+        // Terminal runs files with this ending.
+        let file = std::env::temp_dir().join("muntin-install-claude.command");
+        std::fs::write(&file, "#!/bin/bash\ncurl -fsSL https://claude.ai/install.sh | bash\n").and_then(|_| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755))).map_err(|e| e.to_string())?;
+        let mut cmd = std::process::Command::new("open");
+        cmd.arg(file);
+        cmd
+    };
     cmd.spawn().map(drop).map_err(|e| e.to_string())
 }
 
@@ -168,7 +179,11 @@ fn main() {
         tools::serve(std::env::args().nth(2).as_deref() == Some("manager"));
         return;
     }
-    tauri::Builder::default()
+    system::take_path();
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(system::menu).on_menu_event(|app, e| if e.id() == "quit" { for w in app.webview_windows().values() { let _ = w.close(); } });
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -189,7 +204,7 @@ fn main() {
             transcripts::list_sessions, transcripts::live_sessions, transcripts::read_transcript, transcripts::find_transcript, transcripts::search_sessions, transcripts::list_agents, transcripts::usage_history,
             files::list_files, files::find_files, files::find_moved, files::is_folder, files::move_memory, files::add_worktree, files::read_file, files::write_file, files::read_picture, files::file_modified, files::git_changes, files::run_command,
             codex::codex_found, codex::codex_start, codex::codex_send,
-            home::home_folder, home::read_settings, home::write_settings, home::new_workspace, home::manager_folder, home::starts_with_windows, home::start_with_windows,
+            home::home_folder, home::read_settings, home::write_settings, home::new_workspace, home::manager_folder, system::starts_at_login, system::start_at_login,
             update::this_copy, update::update_check, update::update_install,
             phone::phone_start, phone::phone_stop, phone::phone_code, phone::phone_devices, phone::phone_remove, phone::phone_act, phone::phone_secure, phone::phone_notify, phone::phone_push, phone::phone_reply,
             commands::list_commands, ask::ask_claude, ask::claude_plugins, ask::change_plugin, ask::mcp_sign_in, ask::memory_files, ask::change_rule, config::read_config, config::write_config,
