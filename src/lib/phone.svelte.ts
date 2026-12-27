@@ -23,11 +23,11 @@ const held = (s: Session) => [...s.files, ...(s.places ?? [])]
 export function overview(): Overview {
   const tabs = store.phoneTabs(), where = new Map<string, string[]>()
   for (const t of tabs) for (const id of t.ids) where.set(id, [...(where.get(id) ?? []), t.id])
-  const rows: Row[] = store.sessions.filter((s) => s.id !== prefs.manager && shown(s, where) && (s.turns.length || !s.fresh)).map((s) => {
+  const rows: Row[] = store.sessions.filter((s) => s.id !== prefs.manager && shown(s, where) && (s.turns.length || !s.fresh || where.has(s.id))).map((s) => {
     const doing = activity(s, 1).log.at(-1)
     return rowOf(s, where.get(s.id) ?? [], store.busy(s), { last: gist(s), now: doing ? `${doing.name} ${doing.arg}` : '' })
   })
-  return { computer: phone.computer, palette: prefs.palette, tabs: tabs.filter((t) => t.ids.length).map(({ id, name }) => ({ id, name })), rows: sorted(rows), manager: store.get(prefs.manager) ? prefs.manager : '' }
+  return { computer: phone.computer, palette: prefs.palette, tabs, at: store.tab, rows: sorted(rows), manager: store.get(prefs.manager) ? prefs.manager : '' }
 }
 
 /** Messages that arrived. A phone that lost its connection sends the same one again. */

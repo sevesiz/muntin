@@ -17,7 +17,8 @@ export type Row = {
   want?: Want
   /** Changes with the conversation. */ v: string
 }
-export type Overview = { computer: string; palette: string; tabs: { id: string; name: string }[]; rows: Row[]; manager: string }
+/** `tabs`: as on the computer, with their sessions in the order of the panes. `at`: the one that is open there. */
+export type Overview = { computer: string; palette: string; tabs: { id: string; name: string; ids: string[] }[]; at: string; rows: Row[]; manager: string }
 export type Talk = { name: string; place: string; codex: boolean; live: boolean; more: boolean; want?: Want; /** Sent, but not read yet. */ queued?: string[]; v: string; list: Exchange[]; /** The list replaces what follows this exchange, and the exchange itself. */ since?: string }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
