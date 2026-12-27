@@ -21,10 +21,10 @@ fn send(mut msg: Value) -> Option<TcpStream> {
     Some(stream)
 }
 
-/// Sends a message and waits a few seconds for the window's answer.
-pub fn ask(msg: Value) -> Option<String> {
+/// Sends a message and waits for the window's answer, at most that many seconds.
+pub fn ask(msg: Value, most: u64) -> Option<String> {
     let stream = send(msg)?;
-    stream.set_read_timeout(Some(Duration::from_secs(10))).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(most))).ok()?;
     let mut answer = String::new();
     BufReader::new(stream).read_line(&mut answer).ok()?;
     (!answer.is_empty()).then_some(answer)

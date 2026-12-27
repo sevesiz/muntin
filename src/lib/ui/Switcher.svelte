@@ -75,7 +75,7 @@
         <div class={['item', { on: i === at, sel: chosen.includes(s.id) }]} role="group" aria-label={s.title} oncontextmenu={(e) => store.openPanel(e, s.id)} onpointermove={() => (at = i)}>
           <input type="checkbox" aria-label="Select {s.title}" checked={chosen.includes(s.id)} disabled={chosen.length >= SLOTS && !chosen.includes(s.id)} onclick={(e) => toggle(i, e.shiftKey)} />
           <button class="main" onclick={(e) => click(e, i)}>
-            <span class="t">{s.title}</span><Status {s} /><span class="f">{inside?.get(s.id) ?? s.folder}</span><span class="w">{s.when}</span>
+            <span class="t">{s.title}</span><Status {s} /><span class="f">{inside?.get(s.id) ?? s.folder}{#if store.inCloud(s.id)}, {store.inCloud(s.id)} in the cloud{/if}</span><span class="w">{s.when}</span>
           </button>
           <button class={['icon pin', { yes: prefs.pinned.includes(s.id) }]} aria-label="{prefs.pinned.includes(s.id) ? 'Unpin' : 'Pin'} {s.title}" onclick={() => store.togglePin(s.id)}><Icon name="pin" /></button>
         </div>

@@ -9,6 +9,10 @@ use std::path::Path;
 /// Changing only what is on screen, these run without a permission prompt.
 const NAMES: [&str; 6] = ["show_file", "show_changes", "list_sessions", "add_todos", "suggest_sessions", "notify"];
 
+/// Not for the manager, which does no work itself. The first one sends code away, so it is always asked about.
+const CLOUD: [&str; 3] = ["start_cloud_session", "message_cloud_session", "report_cloud_session"];
+pub const CLOUD_START: &str = "mcp__muntin__start_cloud_session";
+
 /// Only for the manager session. The first ones only read or change the screen. Claude Code asks about the others, as the user has set it.
 const READS: [&str; 6] = ["find_sessions", "read_session", "show_session", "find_folder", "set_news", "organize"];
 #[cfg(test)]
@@ -20,11 +24,12 @@ pub fn manager_prompt(extra: &str) -> String {
     if extra.trim().is_empty() { role } else { format!("{role}\nFrom the user:\n{}\n", extra.chars().take(6000).collect::<String>()) }
 }
 
-const PLUGIN: [(&str, &str); 5] = [
+const PLUGIN: [(&str, &str); 6] = [
     (".claude-plugin/plugin.json", include_str!("../plugin/.claude-plugin/plugin.json")),
     ("skills/window/SKILL.md", include_str!("../plugin/skills/window/SKILL.md")),
     ("skills/split/SKILL.md", include_str!("../plugin/skills/split/SKILL.md")),
     ("skills/handoff/SKILL.md", include_str!("../plugin/skills/handoff/SKILL.md")),
+    ("skills/cloud/SKILL.md", include_str!("../plugin/skills/cloud/SKILL.md")),
     ("skills/tour/SKILL.md", include_str!("../plugin/skills/tour/SKILL.md")),
 ];
 
@@ -39,7 +44,7 @@ pub fn write_plugin(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-pub fn allowed(manager: bool) -> Vec<String> { NAMES.iter().chain(READS.iter().filter(|_| manager)).map(|n| format!("mcp__muntin__{n}")).collect() }
+pub fn allowed(manager: bool) -> Vec<String> { NAMES.iter().chain(if manager { &READS[..] } else { &CLOUD[1..] }).map(|n| format!("mcp__muntin__{n}")).collect() }
 
 /// Claude Code fills in the variable, so the token never appears on a command line.
 pub fn mcp_config(exe: &str, manager: bool) -> Value {
@@ -61,6 +66,16 @@ fn list(manager: bool) -> Value {
             "worktree": { "type": "boolean", "description": "Work in its own Git worktree" } } } } }), &["sessions"]),
         tool("notify", "Shows the user a short message in Muntin.", json!({ "text": text("One or two sentences") }), &["text"]),
     ]);
+    if !manager {
+        let id = || text("The id that start_cloud_session gave");
+        let more = json!([
+            tool("start_cloud_session", "Starts a Claude Code session in Anthropic's cloud on a copy of this repository. The user is asked first. Read the cloud skill before the first use.", json!({ "title": text("A few words"), "task": text("The whole task. The cloud session sees nothing else of this conversation."),
+                "model": { "type": "string", "enum": ["fable", "opus", "sonnet", "haiku"], "description": "Leave out to use the user's default" } }), &["title", "task"]),
+            tool("message_cloud_session", "Sends a message to a cloud session that this session started. It doesn't wait for the reply.", json!({ "session": id(), "text": text("The message") }), &["session", "text"]),
+            tool("report_cloud_session", "Shows the user how a cloud session is doing. Muntin can't read it, so call this each time you have read it.", json!({ "session": id(), "state": { "type": "string", "enum": ["working", "done", "failed"] }, "summary": text("What it did or found since the last report, in a few sentences") }), &["session", "state", "summary"]),
+        ]);
+        all.as_array_mut().unwrap().extend(more.as_array().unwrap().iter().cloned());
+    }
     if manager {
         let id = || text("The session's id, from find_sessions");
         let words = || json!({ "type": "array", "minItems": 1, "maxItems": 12, "items": { "type": "string" }, "description": "Exact passages from the user's messages in this conversation, in order. Anything else is refused. They are sent as whole sentences." });
@@ -108,7 +123,7 @@ fn respond(msg: &Value, manager: bool, call: impl Fn(&Value) -> Result<String, S
 
 fn ask_window(params: &Value) -> Result<String, String> {
     let gone = || "The Muntin window didn’t answer.".to_string();
-    let answer = hook::ask(json!({ "call": { "name": params["name"], "arguments": params["arguments"] } })).ok_or_else(gone)?;
+    let answer = hook::ask(json!({ "call": { "name": params["name"], "arguments": params["arguments"] } }), if params["name"] == CLOUD[0] || params["name"] == CLOUD[1] { 90 } else { 10 }).ok_or_else(gone)?;
     let answer: Value = serde_json::from_str(&answer).map_err(|_| gone())?;
     let text = answer["text"].as_str().unwrap_or_default().to_string();
     if answer["ok"] == true { Ok(text) } else { Err(text) }
@@ -138,11 +153,11 @@ mod tests {
         assert!(ask(json!({ "method": "notifications/initialized" })).is_none());
         let tools = ask(json!({ "id": 1, "method": "tools/list" })).unwrap();
         let names: Vec<&str> = tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, NAMES);
+        assert_eq!(names, [&NAMES[..], &CLOUD].concat());
         let all = list(true);
         let names: Vec<&str> = all.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(names, [&NAMES[..], &READS, &ACTS].concat());
-        assert!(ACTS.iter().all(|n| !allowed(true).contains(&format!("mcp__muntin__{n}"))) && allowed(false).len() == NAMES.len(), "Claude Code asks before these");
+        assert!(ACTS.iter().all(|n| !allowed(true).contains(&format!("mcp__muntin__{n}"))) && !allowed(false).contains(&CLOUD_START.to_string()) && allowed(false).len() == NAMES.len() + 2, "Claude Code asks before these");
         assert_eq!(ask(json!({ "id": "a", "method": "tools/call", "params": { "name": "notify" } })).unwrap()["result"]["isError"], false);
         assert_eq!(ask(json!({ "id": 2, "method": "tools/call", "params": { "name": "x" } })).unwrap()["result"]["isError"], true);
         assert_eq!(ask(json!({ "id": 3, "method": "nope" })).unwrap()["error"]["code"], -32601);

@@ -180,8 +180,9 @@ export class Store {
   get = (id: string) => this.sessions.find((s) => s.id === id) ?? this.agents.find((s) => s.id === id)
   /** Agents worth showing next to their session, working ones first. */
   agentsOf = (id: string) => this.agents.filter((a) => a.parent === id && (a.status === 'running' || a.recent)).sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running'))
-  busy = (s: Session) => s.status === 'running' || this.agents.some((a) => a.parent === s.id && a.status === 'running') || (s.run === 'elsewhere' && Date.now() - (s.modified ?? 0) < 30_000)
+  busy = (s: Session) => s.status === 'running' || this.agents.some((a) => a.parent === s.id && !a.cloud && a.status === 'running') || (s.run === 'elsewhere' && Date.now() - (s.modified ?? 0) < 30_000)
   /** Raises an agent over its session. Closing it goes back to what was raised before. */
+  inCloud = (id: string) => this.agents.filter((a) => a.cloud && a.parent === id).length
   openAgent(id: string, from?: DOMRect) { this.peek = { cell: session(id), pinned: true, from, back: this.peek?.cell } }
   closePeek() { const back = this.peek?.back; this.verify = null; this.peek = back ? { cell: back, pinned: true } : null }
   /** Right-clicking selected text or a text box keeps its usual meaning. */

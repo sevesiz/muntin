@@ -2,6 +2,7 @@
 <script lang="ts">
   import { store } from '../store.svelte'
   import type { Session } from '../types'
+  import Icon from './Icon.svelte'
   import Panes from './Panes.svelte'
   import Doing from './Doing.svelte'
   let { a, lines = 2 }: { a: Session; lines?: number } = $props()
@@ -9,7 +10,7 @@
 </script>
 
 <button class={['agent', { working }]} onclick={(e) => store.openAgent(a.id, e.currentTarget.getBoundingClientRect())}>
-  <span class="top"><b>{a.title}</b><i>{#if working}<Panes />{/if}{working ? 'Working' : 'Finished'}</i></span>
+  <span class="top">{#if a.cloud}<Icon name="cloud" />{/if}<b>{a.title}</b><i>{#if working}<Panes />{/if}{a.cloud?.word ?? (working ? 'Working' : 'Finished')}</i></span>
   <small>{[a.kind, a.model?.replace(/^claude-/, '')].filter(Boolean).join(', ')}</small>
   <Doing s={a} lines={working ? lines : 0} />
 </button>

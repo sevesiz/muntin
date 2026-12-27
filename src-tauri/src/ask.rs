@@ -74,7 +74,7 @@ fn what(server: &Value) -> String {
 fn too_wide(root: &Path, home: Option<PathBuf>) -> bool { root.parent().is_none() || home.is_some_and(|h| h.ancestors().any(|a| same(&a.to_string_lossy(), root))) }
 
 #[derive(Serialize)]
-pub struct Before { trusted: bool, /// The folder that a yes would count for.
+pub struct Before { pub trusted: bool, /// The folder that a yes would count for.
     root: String, /// What the folder brings along that can run without asking.
     brings: Vec<&'static str>, servers: Vec<Server> }
 #[derive(Serialize)]
@@ -248,7 +248,7 @@ fn talk(to: &mut impl Write, heard: &std::sync::mpsc::Receiver<String>, ask: &As
 }
 
 /// Runs one of Claude Code's own subcommands and gives what it printed.
-fn run(folder: &str, args: &[&str], most: Duration) -> Result<String, String> {
+pub fn run(folder: &str, args: &[&str], most: Duration) -> Result<String, String> {
     let mut child = claude(folder)?.args(args).stdin(Stdio::null()).spawn().map_err(|e| e.to_string())?;
     let (out, err, end) = (drain(child.stdout.take().unwrap()), drain(child.stderr.take().unwrap()), Instant::now() + most);
     let status = loop {

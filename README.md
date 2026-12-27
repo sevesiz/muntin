@@ -87,6 +87,12 @@ Sessions you start here get a few tools and skills. Claude can open a file besid
 
 The tools only change what is on screen, so they run without a permission prompt. Suggested sessions start only when you press Start. Nothing is added to your Claude Code settings, and you can turn this off in Settings > Sessions.
 
+**Send long work to the cloud**
+
+Turn this on in Settings > Cloud. Claude can then start Claude Code sessions in Anthropic's cloud, for long tests and builds that would slow your computer down. Before the first one, Muntin shows the task, which repository and branch go there, and what is missing because you haven't pushed it. Allow it once, or always in that folder.
+
+A cloud session appears beside the session that started it, like an agent, and never fills your list of sessions. Muntin can't read it itself, so you see what Claude reports after looking, and can open it on claude.ai. Cloud sessions count toward your Claude limits.
+
 **Make the window yours**
 
 - **Layouts you shape yourself.** Drag borders to resize, drag a pane, session or dashboard onto another's edge to split it or onto its middle to swap. Save an arrangement as a workspace.
@@ -149,6 +155,8 @@ It reads Claude Code's files in `~/.claude`, changes its settings file only when
 The page for your phone is off until you turn it on. It then listens only on this computer's Tailscale address, never on your Wi-Fi or the internet, and Tailscale encrypts the way there. A phone must also be added with a code that works once and for five minutes, and you can remove it at any time. It can read the conversations that are open in Muntin, and only those files that such a conversation names. It can't change anything until you turn on *Reply and allow* for that phone, on the computer. Then it can also send messages, answer questions and allow requests one at a time. It can't choose *Always allow* or auto mode, and Muntin's log notes each answer with the phone's name. Anyone who can use an added phone can do the same, so lock your phone, and remove it in Settings if you lose it.
 
 Notifications are off until you turn them on, because they need two things from outside. Browsers allow them only over HTTPS, so Tailscale gets a certificate for this computer's name in your network, and such certificates are listed in public for good: rename the computer in Tailscale first if its name says too much. And the service of the browser's maker (Google, Apple, Mozilla or Microsoft) carries each notification. It sees when one is sent and to which browser, but the text is encrypted for your phone. The text names the session and says what it waits for in a few words, such as "Asks for permission".
+
+Cloud sessions are off until you turn them on. Your own Claude Code starts them, so your code goes to Anthropic, as its [documentation](https://code.claude.com/docs/en/claude-code-on-the-web) describes. A repository that isn't on GitHub is uploaded with its history.
 
 Command monitors run the commands you type, on a timer, with your permissions.
 

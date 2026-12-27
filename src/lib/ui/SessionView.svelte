@@ -22,6 +22,7 @@
   import Raw from './Raw.svelte'
   import Gone from './Gone.svelte'
   import Work from './Work.svelte'
+  import { opener } from '../opener'
   import Suggest from './Suggest.svelte'
   import Status from './Status.svelte'
   /** `front`: this is the pane in use. The others show what is going on in them instead of a message box. */
@@ -106,7 +107,8 @@
     <div class="chips scroll" aria-label="Agents">{#each agents as a (a.id)}<button class={{ on: a.status === 'running' }} onclick={(e) => store.openAgent(a.id, e.currentTarget.getBoundingClientRect())}>{a.title}</button>{/each}</div>
   {/if}
   <div class={['foot', { dense }]}>
-    {#if s.parent}<div class="other"><span>This agent works for “{store.get(s.parent)?.title}” and reports there. Write to that session to steer it.</span><button class="btn" onclick={() => { store.peek = null; store.show(s.parent!, 'replace') }}>Go to session</button></div>
+    {#if s.cloud}<div class="other"><span>In Anthropic’s cloud, for “{store.get(s.parent!)?.title}”. You see what Claude reported there. Write to that session to steer it.</span><span class="acts"><button class="btn" onclick={() => { store.peek = null; store.show(s.parent!, 'replace') }}>Go to session</button><button class="btn" onclick={() => opener.link(s.cloud!.url)}>Open on claude.ai</button></span></div>
+    {:else if s.parent}<div class="other"><span>This agent works for “{store.get(s.parent)?.title}” and reports there. Write to that session to steer it.</span><button class="btn" onclick={() => { store.peek = null; store.show(s.parent!, 'replace') }}>Go to session</button></div>
     {:else if s.run === 'elsewhere' && s.away}<div class="other"><span role={refused ? 'alert' : undefined}>{refused || away[s.away]}</span>{#if s.away !== 'slow'}<button class="btn" disabled={taking} onclick={take}>{taking ? 'One moment…' : s.away === 'stuck' ? 'Restart it' : 'Bring it here'}</button>{/if}</div>
     {:else if s.run === 'elsewhere'}<div class="other"><span>This session is open in another terminal. New messages appear here as they’re saved.</span><button class="btn" onclick={() => store.driver?.copy(s.id)}>Continue in a copy</button></div>
     {:else}
