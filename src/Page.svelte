@@ -51,7 +51,7 @@
   {#if store.needy.length}<button class="count needs" title="Go to the one that has waited longest" onclick={() => store.nextNeedy()}><b>{store.needy.length === 1 ? '1 needs you' : `${store.needy.length} need you`}</b><kbd>{keys('Ctrl J')}</kbd></button>{/if}
   <Update />
   {#if tight}<button class="use" title={usage} onclick={() => store.openMonitor('usage')}>{#each makers as m (m.agent)}<span class={{ other: m.agent !== tight.agent }}>{' '}{m.name}{#each m.list as l (l.key)}<span class={{ other: l.key !== tight.key, high: l.used >= 80 }}>{' '}<span class="long">{l.name.replace(' limit', '').replace(/^W/, 'w')}</span><span class="short">{shortName(l.length / 60_000)}</span> <b>{l.used}%</b></span>{/each}</span>{/each}</button>{/if}
-  <button class="icon" aria-label="Terminal" title="Terminal ({keys('Ctrl `')})" aria-pressed={!!store.raw[current?.id ?? '']} disabled={!current || !!current.agent} onclick={() => store.toggleTerminal()}><Icon name="terminal" /></button>
+  <button class="icon" aria-label="Terminal" title="Terminal ({keys('Ctrl `')})" aria-pressed={store.raw[current?.id ?? ''] === true} disabled={!current || !!current.agent} onclick={() => store.toggleTerminal()}><Icon name="terminal" /></button>
   {#if current}<SessionMenu s={current} />{/if}
   {#if !rail}<button class="icon" aria-label="All sessions" title="All sessions" onclick={() => store.openMonitor('overview')}><Icon name="overview" /></button>{/if}
   <LayoutPicker />

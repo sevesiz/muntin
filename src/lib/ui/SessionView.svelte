@@ -11,7 +11,9 @@
   import { flip } from 'svelte/animate'
   import { glide, side } from '../motion'
   import AgentTile from './AgentTile.svelte'
+  import Before from './Before.svelte'
   import Blocks from './Blocks.svelte'
+  import Card from './Card.svelte'
   import CodexSignIn from './CodexSignIn.svelte'
   import Composer from './Composer.svelte'
   import ExchangeView from './Exchange.svelte'
@@ -24,7 +26,7 @@
   import Status from './Status.svelte'
   /** `front`: this is the pane in use. The others show what is going on in them instead of a message box. */
   let { s, dense = false, autofocus = false, front = true, center = false, room = false }: { s: Session; dense?: boolean; autofocus?: boolean; front?: boolean; center?: boolean; /** The narrow chat of the manager. */ room?: boolean } = $props()
-  let w = $state(0)
+  let w = $state(0), h = $state(0)
   const away = { window: 'Another Muntin window has this session.', slow: 'Muntin is connecting to this session…', stuck: 'The program that runs this session doesn’t answer. Restarting it stops what its sessions are doing. Their conversations stay.' }
   let taking = $state(false), refused = $state('')
   async function take() { taking = true; refused = ''; try { await store.driver?.takeOver(s.id) } catch (e) { refused = String(e) } taking = false }
@@ -75,10 +77,10 @@
   }
 </script>
 
-{#if store.raw[s.id]}<Raw {s} />{:else}
+{#if store.raw[s.id] === true && !s.before}<Raw {s} />{:else}
 <div class={['split', prefs.agentSide]} bind:clientWidth={w}>
 {#if rail}<aside class="scroll" aria-label="Agents">{#each agents as a (a.id)}<div animate:flip={glide()} transition:side={{ x: prefs.agentSide === 'left' ? -20 : 20 }}><AgentTile {a} /></div>{/each}</aside>{/if}
-<div class={['col', { room }]} bind:this={col} style:--shift="{shift}px">
+<div class={['col', { room }]} bind:this={col} bind:clientHeight={h} style:--shift="{shift}px" style:--high="{h}px">
   {#if room}<Work room />{/if}
   <div class="scroll talk" bind:this={talk} data-session={s.id} onscroll={(e) => { if (e.currentTarget.scrollTop < 150) void earlier(e.currentTarget) }} {@attach stick(() => sent, s.id)}>
     <article class={{ dense, settled }}>
@@ -112,6 +114,7 @@
       {#if s.agent === 'codex' && (store.codex.out || store.codex.expired || store.codex.login)}<CodexSignIn />{/if}
       {#if s.gone}<Gone {s} />{/if}
       {#if prefs.manager === s.id && !room}<Work />{/if}
+      {#if s.before}<Before {s} b={s.before} />{:else if store.raw[s.id]}<Card {s} />{/if}
       <Composer session={s.id} {autofocus} />{/if}
   </div>
 </div>

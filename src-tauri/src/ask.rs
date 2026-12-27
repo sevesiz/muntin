@@ -4,7 +4,7 @@ use crate::config::{file, load, ONE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -26,26 +26,127 @@ fn json_file(p: &Path) -> Value { std::fs::read(p).ok().and_then(|b| serde_json:
 fn state_file() -> std::path::PathBuf {
     match std::env::var_os("CLAUDE_CONFIG_DIR") { Some(d) => Path::new(&d).join(".claude.json"), None => std::env::home_dir().unwrap_or_default().join(".claude.json") }
 }
+/// Claude Code tells upper from lower case here, except for the letter of a drive.
 fn same(key: &str, folder: &Path) -> bool {
-    let flat = |s: &str| { let s = s.replace('\\', "/"); let s = s.trim_end_matches('/').to_owned(); if cfg!(windows) { s.to_lowercase() } else { s } };
+    let flat = |s: &str| { let s = s.replace('\\', "/"); let mut s = s.trim_end_matches('/').to_owned(); if s.as_bytes().get(1) == Some(&b':') { s[..1].make_ascii_uppercase() } s };
     flat(key) == flat(&folder.to_string_lossy())
 }
 fn names(v: &Value) -> impl Iterator<Item = &str> { v.as_array().into_iter().flatten().filter_map(Value::as_str) }
+/// The folders whose trust counts for this one, and the one that Claude Code would note a yes for. A repository doesn't inherit
+/// from the folders above it, and a worktree belongs to its repository. Checked with 2.1.358.
+fn reach(folder: &Path) -> (Vec<PathBuf>, PathBuf) {
+    let Some(top) = folder.ancestors().find(|a| a.join(".git").exists()) else { return (folder.ancestors().map(Path::to_owned).collect(), folder.to_owned()) };
+    let mut all: Vec<PathBuf> = folder.ancestors().take_while(|a| *a != top).chain([top]).map(Path::to_owned).collect();
+    let link = std::fs::read_to_string(top.join(".git")).unwrap_or_default().replace('\\', "/");
+    let main = link.trim().strip_prefix("gitdir:").and_then(|p| p.trim().split_once("/.git/worktrees/")).and_then(|(p, _)| std::path::absolute(top.join(p)).ok());
+    let root = main.unwrap_or_else(|| top.to_owned());
+    if !all.contains(&root) { all.push(root.clone()) }
+    (all, root)
+}
 
-/// What Claude Code would ask about before it uses this folder: whether it is trusted, and which of its servers aren't approved.
+/// What Claude Code would ask about before it uses this folder.
+struct Doubts { trusted: bool, root: PathBuf, /// Servers that aren't approved. The second part says whether they were refused, so that nobody asks again.
+    servers: Vec<(String, bool, String)> }
 /// Without a terminal, Claude Code skips both questions.
-fn doubts(folder: &Path, state: &Value, user: &Value) -> (bool, Vec<String>) {
-    let entries: Vec<&Value> = state["projects"].as_object().into_iter().flatten().filter(|(k, _)| folder.ancestors().any(|a| same(k, a))).map(|(_, v)| v).collect();
+fn doubts(folder: &Path, state: &Value, user: &Value) -> Doubts {
+    let (near, root) = reach(folder);
+    let entries: Vec<&Value> = state["projects"].as_object().into_iter().flatten().filter(|(k, _)| near.iter().any(|a| same(k, a))).map(|(_, v)| v).collect();
     let trusted = entries.iter().any(|e| e["hasTrustDialogAccepted"] == true);
     let own = |f: &str| json_file(&folder.join(".claude").join(f));
     let settings = [user.clone(), own("settings.json"), own("settings.local.json")];
-    if settings.iter().any(|s| s["enableAllProjectMcpServers"] == true) { return (trusted, vec![]) }
-    let approved: Vec<&str> = entries.iter().copied().chain(&settings).flat_map(|v| names(&v["enabledMcpjsonServers"])).collect();
-    let mut waiting: Vec<String> = folder.ancestors().flat_map(|a| json_file(&a.join(".mcp.json"))["mcpServers"].as_object().into_iter().flat_map(|m| m.keys().cloned()).collect::<Vec<_>>())
-        .filter(|n| !approved.contains(&n.as_str())).collect();
-    waiting.sort();
-    waiting.dedup();
-    (trusted, waiting)
+    if settings.iter().any(|s| s["enableAllProjectMcpServers"] == true) { return Doubts { trusted, root, servers: vec![] } }
+    let listed = |key: &str| entries.iter().copied().chain(&settings).flat_map(|v| names(&v[key]).map(str::to_owned).collect::<Vec<_>>()).collect::<Vec<_>>();
+    let (yes, no) = (listed("enabledMcpjsonServers"), listed("disabledMcpjsonServers"));
+    let mut servers: Vec<(String, bool, String)> = folder.ancestors().flat_map(|a| json_file(&a.join(".mcp.json"))["mcpServers"].as_object().into_iter().flatten().map(|(n, v)| (n.clone(), no.contains(n), what(v))).collect::<Vec<_>>())
+        .filter(|(n, ..)| !yes.contains(n)).collect();
+    servers.sort();
+    servers.dedup_by(|a, b| a.0 == b.0);
+    Doubts { trusted, root, servers }
+}
+/// What a server runs or calls, as its file says.
+fn what(server: &Value) -> String {
+    let line = server["command"].as_str().into_iter().chain(names(&server["args"])).collect::<Vec<_>>().join(" ");
+    let line = if line.is_empty() { server["url"].as_str().unwrap_or_default().to_owned() } else { line };
+    line.chars().take(300).collect()
+}
+
+/// Trusting the home folder, or one above it, would cover nearly everything. Claude Code asks for it each time and doesn't note it.
+fn too_wide(root: &Path, home: Option<PathBuf>) -> bool { root.parent().is_none() || home.is_some_and(|h| h.ancestors().any(|a| same(&a.to_string_lossy(), root))) }
+
+#[derive(Serialize)]
+pub struct Before { trusted: bool, /// The folder that a yes would count for.
+    root: String, /// What the folder brings along that can run without asking.
+    brings: Vec<&'static str>, servers: Vec<Server> }
+#[derive(Serialize)]
+pub struct Server { name: String, what: String }
+/// What the user has to decide before Claude Code starts in a folder, so that it needn't ask in its terminal.
+#[tauri::command(async)]
+pub fn before_start(folder: String) -> Result<Before, String> {
+    let at = Path::new(&folder);
+    // Someone who never used Claude Code goes through its own first steps.
+    if !state_file().is_file() || !at.is_dir() { return Ok(Before { trusted: true, root: folder, brings: vec![], servers: vec![] }) }
+    let d = doubts(at, &json_file(&state_file()), &json_file(&crate::config_dir().join("settings.json")));
+    if too_wide(&d.root, std::env::home_dir()) { return Ok(Before { trusted: true, root: folder, brings: vec![], servers: vec![] }) }
+    let own = ["settings.json", "settings.local.json"].map(|f| json_file(&at.join(".claude").join(f)));
+    let some = |f: fn(&Value) -> bool| own.iter().any(f);
+    let mut brings = vec![];
+    if some(|s| s["hooks"].as_object().is_some_and(|h| !h.is_empty())) { brings.push("hooks") }
+    if some(|s| s["permissions"]["allow"].as_array().is_some_and(|a| !a.is_empty())) { brings.push("rules") }
+    if !d.servers.is_empty() { brings.push("servers") }
+    Ok(Before { trusted: d.trusted, root: crate::system::own(&d.root.to_string_lossy()), brings, servers: d.servers.into_iter().filter(|s| !s.1).map(|(name, _, what)| Server { name, what }).collect() })
+}
+
+/// Claude Code changes its state all the time, so this holds the same lock as it does: a folder beside the file.
+struct Lock(PathBuf);
+impl Lock {
+    fn take(file: &Path) -> Result<Self, String> {
+        let at = PathBuf::from(format!("{}.lock", file.display()));
+        for _ in 0..100 {
+            match std::fs::create_dir(&at) {
+                Ok(()) => return Ok(Self(at)),
+                // Whoever holds it keeps it fresh. An old one was left behind.
+                Err(_) if std::fs::metadata(&at).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e > Duration::from_secs(12))) => { let _ = std::fs::remove_dir(&at); }
+                Err(_) => std::thread::sleep(Duration::from_millis(60)),
+            }
+        }
+        Err("Claude Code is busy with its settings.".into())
+    }
+}
+impl Drop for Lock { fn drop(&mut self) { let _ = std::fs::remove_dir(&self.0); } }
+
+/// Notes that the user trusts a folder, where Claude Code notes it. Only after they pressed the button for it.
+fn trust(file: &Path, folder: &Path) -> Result<(), String> {
+    let real = std::fs::canonicalize(file).map_err(|e| e.to_string())?;
+    let _lock = Lock::take(file)?;
+    let mut all = load(&real)?;
+    let key = reach(folder).1.to_string_lossy().replace('\\', "/");
+    let key = if key.ends_with(":/") || key.len() < 2 { key } else { key.trim_end_matches('/').to_owned() };
+    let projects = all.entry("projects").or_insert_with(|| json!({})).as_object_mut().ok_or("Claude Code’s file isn’t what Muntin expected.")?;
+    let one = projects.entry(key).or_insert_with(|| json!({})).as_object_mut().ok_or("Claude Code’s file isn’t what Muntin expected.")?;
+    one.insert("hasTrustDialogAccepted".into(), json!(true));
+    // Someone may be reading it at this moment, which Windows doesn't allow a file to be replaced for.
+    for i in 0.. { match crate::config::save(&real, &all) { Err(_) if i < 10 => std::thread::sleep(Duration::from_millis(50)), r => return r } }
+    unreachable!()
+}
+#[tauri::command(async)]
+pub fn trust_folder(folder: String) -> Result<(), String> {
+    if !crate::is_dir(&folder) { return Err(format!("{folder} no longer exists.")) }
+    if too_wide(&reach(Path::new(&folder)).1, std::env::home_dir()) { return Err("Claude Code asks for this folder itself.".into()) }
+    let _one = ONE.lock().unwrap();
+    trust(&state_file(), Path::new(&folder))
+}
+/// Which of the servers in the folder's own files may start. Claude Code keeps this in the folder too, for this user alone.
+#[tauri::command(async)]
+pub fn choose_servers(folder: String, yes: Vec<String>, no: Vec<String>) -> Result<(), String> {
+    let _one = ONE.lock().unwrap();
+    let path = file(Some(&folder))?;
+    let mut all = load(&path)?;
+    for (key, add) in [("enabledMcpjsonServers", yes), ("disabledMcpjsonServers", no)] {
+        if add.is_empty() { continue }
+        let list = all.entry(key).or_insert_with(|| json!([])).as_array_mut().ok_or("The settings file isn’t what Muntin expected.")?;
+        for n in add { if !list.iter().any(|v| *v == json!(n)) { list.push(json!(n)) } }
+    }
+    crate::config::save(&path, &all)
 }
 
 fn claude(folder: &str) -> Result<Command, String> {
@@ -96,7 +197,8 @@ pub async fn ask_claude(ask: Ask, plugin: tauri::State<'_, crate::link::Plugin>)
 
 fn ask_now(ask: &Ask, plugin: Option<&Path>) -> Result<Answers, String> {
     if let Some(a) = ask.asks.iter().find(|a| !ASKS.contains(&a.as_str())) { return Err(format!("Muntin doesn’t ask for “{a}”.")) }
-    let (trusted, unapproved) = doubts(Path::new(&ask.folder), &json_file(&state_file()), &json_file(&crate::config_dir().join("settings.json")));
+    let d = doubts(Path::new(&ask.folder), &json_file(&state_file()), &json_file(&crate::config_dir().join("settings.json")));
+    let (trusted, unapproved) = (d.trusted, d.servers.into_iter().map(|s| s.0).collect::<Vec<_>>());
     let mut c = claude(&ask.folder)?;
     c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence"]);
     c.args(["--settings", &json!({ "disableAllHooks": true, "disabledMcpjsonServers": unapproved }).to_string()]);
@@ -269,12 +371,36 @@ mod tests {
         std::fs::create_dir_all(folder.join(".claude")).unwrap();
         std::fs::write(root.join(".mcp.json"), r#"{"mcpServers":{"above":{}}}"#).unwrap();
         std::fs::write(folder.join(".mcp.json"), r#"{"mcpServers":{"yes":{},"no":{}}}"#).unwrap();
-        let key = root.to_string_lossy().replace('\\', "/");
-        let state = |trust: bool| json!({ "projects": { key.clone(): { "hasTrustDialogAccepted": trust, "enabledMcpjsonServers": ["yes"] }, "/elsewhere": { "hasTrustDialogAccepted": true, "enabledMcpjsonServers": ["no"] } } });
-        assert_eq!(doubts(&folder, &state(true), &Value::Null), (true, vec!["above".into(), "no".into()]));
-        assert_eq!(doubts(&folder, &state(false), &Value::Null).0, false);
-        assert_eq!(doubts(&folder, &Value::Null, &Value::Null), (false, vec!["above".into(), "no".into(), "yes".into()]));
-        assert_eq!(doubts(&folder, &state(true), &json!({ "enableAllProjectMcpServers": true })), (true, vec![]));
+        let key = |p: &Path| p.to_string_lossy().replace('\\', "/");
+        let state = |at: &Path, trust: bool| json!({ "projects": { key(at): { "hasTrustDialogAccepted": trust, "enabledMcpjsonServers": ["yes"] }, "/elsewhere": { "hasTrustDialogAccepted": true, "enabledMcpjsonServers": ["no"] } } });
+        let look = |state: &Value, user: &Value| { let d = doubts(&folder, state, user); (d.trusted, d.servers.into_iter().map(|s| s.0).collect::<Vec<_>>()) };
+        assert_eq!(look(&state(&root, true), &Value::Null), (true, vec!["above".into(), "no".into()]));
+        assert_eq!(look(&state(&root, false), &Value::Null).0, false);
+        assert_eq!(look(&Value::Null, &Value::Null), (false, vec!["above".into(), "no".into(), "yes".into()]));
+        assert_eq!(look(&state(&root, true), &json!({ "enableAllProjectMcpServers": true })), (true, vec![]));
+        let d = doubts(&folder, &state(&root, true), &json!({ "disabledMcpjsonServers": ["no"] }));
+        assert_eq!(d.servers.iter().map(|s| s.1).collect::<Vec<_>>(), [false, true]);
+        // A repository starts anew, and what is inside it belongs to it.
+        std::fs::create_dir_all(folder.join(".git")).unwrap();
+        std::fs::create_dir_all(folder.join("deep")).unwrap();
+        assert!(!look(&state(&root, true), &Value::Null).0 && look(&state(&folder, true), &Value::Null).0);
+        assert!(doubts(&folder.join("deep"), &state(&folder, true), &Value::Null).trusted);
+        // A worktree goes by its repository.
+        let tree = root.join("tree");
+        std::fs::create_dir_all(&tree).unwrap();
+        std::fs::write(tree.join(".git"), format!("gitdir: {}/.git/worktrees/tree\n", key(&folder))).unwrap();
+        let d = doubts(&tree, &state(&folder, true), &Value::Null);
+        assert!(d.trusted && same(&key(&d.root), &folder));
+        // A yes is noted for the repository, and the rest of the file stays.
+        let file = root.join("state.json");
+        std::fs::write(&file, r#"{"numStartups":9,"projects":{"/elsewhere":{"lastCost":0.25}}}"#).unwrap();
+        trust(&file, &folder.join("deep")).unwrap();
+        let now = json_file(&file);
+        assert!(doubts(&folder, &now, &Value::Null).trusted && now["numStartups"] == 9 && now["projects"]["/elsewhere"]["lastCost"] == 0.25);
+        assert!(!root.join("state.json.lock").exists());
+        assert!(too_wide(&root, Some(folder.clone())) && too_wide(&folder, Some(folder.clone())) && !too_wide(&folder.join("deep"), Some(folder.clone())));
+        std::fs::write(&file, "{ broken").unwrap();
+        assert!(trust(&file, &folder).is_err() && std::fs::read_to_string(&file).unwrap() == "{ broken");
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]

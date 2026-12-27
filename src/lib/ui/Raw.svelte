@@ -1,11 +1,11 @@
 <script lang="ts">
   import { source, type Session } from '../types'
   import { store } from '../store.svelte'
-  let { s }: { s: Session } = $props()
+  let { s, card = false }: { s: Session; card?: boolean } = $props()
 </script>
 
 {#if store.driver}
-  {#await import('./Terminal.svelte') then T}<T.default {s} />{/await}
+  {#await import('./Terminal.svelte') then T}<T.default {s} {card} />{/await}
 {:else}
 <pre class="scroll">{#each s.turns as t}{t.role === 'user' ? '> ' : '● '}{t.blocks.map(source).join('\n\n  ')}{'\n\n'}{/each}&gt; <i></i></pre>
 {/if}

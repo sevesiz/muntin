@@ -58,17 +58,18 @@
 <div class={['strip', { fixed, down }]} bind:this={strip} onpointerenter={() => reach(true)} onpointerleave={() => reach(false)} ondragenter={(e) => { if (carries(e)) reach(true, 0) }} ondragleave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) reach(false) }} ondragover={(e) => { if (carries(e)) reach(true, 0) }} onfocusin={() => reach(true, 0)} onfocusout={() => reach(false)}>
 {#if !fixed}<div class="marks" aria-hidden="true">{#each store.tabs as t (t.id)}{const list = $derived(sessions(t))}<i class={{ on: t.id === store.tab, wait: list.some((s) => s.status === 'waiting'), fresh: t.id !== store.tab && list.some((s) => store.noticesFor(s.id).length) }}></i>{/each}</div>{/if}
 <nav class="scroll" aria-label="Tabs">
-  {#each store.tabs as t (t.id)}
+  {#each store.tabs as t, i (t.id)}
     {const list = $derived(sessions(t))}
     {const wait = $derived(list.some((s) => s.status === 'waiting'))}
     {const fresh = $derived(t.id !== store.tab && list.some((s) => store.noticesFor(s.id).length))}
+    {const n = $derived(i < 8 ? i + 1 : i === store.tabs.length - 1 ? 9 : 0)}
     <div class={['tab', { on: t.id === store.tab, over: over === t.id }]} role="group" aria-label={store.tabTitle(t)} animate:flip={glide()} in:pop={{ y: 0 }} draggable={editing !== t.id} onpointerenter={(e) => look(e, t.id)} onpointerdown={shut} oncontextmenu={(e) => rightClick(e, t.id)}
       ondragstart={(e) => e.dataTransfer?.setData('application/x-tab', t.id)} ondragover={(e) => { if (carries(e)) { e.preventDefault(); over = t.id } }} ondragleave={() => (over = '')} ondrop={(e) => drop(e, t.id)}>
       {#if editing === t.id}
         <input aria-label="Tab name" placeholder={store.tabTitle({ ...t, name: '' })} value={t.name} {@attach focus} onblur={done} onkeydown={(e) => { if (e.isComposing) return; if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') { e.stopPropagation(); editing = '' } }} />
       {:else}
-        <button class="name" aria-current={t.id === store.tab} title="Double-click or right-click to name this tab" onclick={() => store.goTab(t.id)} ondblclick={() => (editing = t.id)} onauxclick={(e) => { if (e.button === 1) store.closeTab(t.id) }}>
-          {#if wait}<i class="dot wait" role="img" aria-label="Needs you"></i>{:else if list.some((s) => s.status === 'running')}<Panes />{:else if fresh}<i class="dot" role="img" aria-label="Something new"></i>{/if}<span>{store.tabTitle(t)}</span></button>
+        <button class="name" aria-current={t.id === store.tab} title="{n && store.tabs.length > 1 ? `${keys(`Ctrl ${n}`)} goes here, ${keys('Ctrl Tab')} to the next tab. ` : ''}Double-click or right-click to name this tab" onclick={() => store.goTab(t.id)} ondblclick={() => (editing = t.id)} onauxclick={(e) => { if (e.button === 1) store.closeTab(t.id) }}>
+          {#if wait}<i class="dot wait" role="img" aria-label="Needs you"></i>{:else if list.some((s) => s.status === 'running')}<Panes />{:else if fresh}<i class="dot" role="img" aria-label="Something new"></i>{/if}<span>{store.tabTitle(t)}</span>{#if n && store.tabs.length > 1}<kbd aria-hidden="true">{n}</kbd>{/if}</button>
         {#if store.tabs.length > 1}<button class="shut" aria-label="Close tab {store.tabTitle(t)}" title="Close tab. Its sessions keep running, and {keys('Ctrl Shift T')} brings it back." onclick={() => store.closeTab(t.id)}><Icon name="close" /></button>{/if}
       {/if}
     </div>
@@ -91,7 +92,7 @@
   .tab { position: relative; display: flex; align-items: center; flex: 0 1 220px; width: 190px; min-width: 84px; height: 28px; border-radius: 7px; font-size: 13.5px; color: var(--dim); transition: background .12s, color .12s; }
   .tab:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); } .on, .on:hover { background: var(--bg); color: var(--ink); box-shadow: 0 0 0 1px var(--line); } .on { font-weight: 620; }
   .over { box-shadow: 0 0 0 2px var(--accent) !important; }
-  .name { flex: 1; display: flex; align-items: center; gap: 7px; height: 100%; padding: 0 10px; } .name span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .name { flex: 1; display: flex; align-items: center; gap: 7px; height: 100%; padding: 0 10px; } .name span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .name kbd { margin-left: auto; font: 11.5px var(--mono); opacity: .65; }
   .shut { display: grid; place-items: center; width: 20px; height: 20px; margin-right: 5px; border-radius: 5px; opacity: 0; flex: none; } .shut :global(svg) { width: 11px; height: 11px; } .tab:hover .shut, .on .shut, .shut:focus-visible { opacity: .75; } .shut:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); opacity: 1; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; } .wait { background: var(--wait); }
   input { flex: 1; width: 100%; height: 100%; padding: 0 10px; border: 0; border-radius: 7px; background: var(--panel); font-size: 13.5px; outline: 2px solid var(--accent); }

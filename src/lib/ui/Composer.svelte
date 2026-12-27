@@ -15,7 +15,7 @@
   const pastes = $derived(tokens(text, store.pasted[session]))
   const s = $derived(store.get(session))
   /** Typing into a waiting terminal could pick an answer, so sending stops until it is settled. */
-  const held = $derived(s?.ask ? 'Answer the request above first' : s?.blocked ? 'Answer in the terminal first' : '')
+  const held = $derived(s?.ask ? 'Answer the request above first' : s?.blocked ? 'Answer above first' : '')
   const ready = $derived(!held && (!!text.trim() || images.length > 0))
   type Command = { name: string; does: string; run: SlashAction | { file: string } }
   let added = $state.raw<{ name: string; does: string }[]>([]), files = $state.raw<string[]>([])

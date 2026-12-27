@@ -16,7 +16,7 @@
     null,
     { label: 'Edit a file', keys: keys('Ctrl E'), run: () => store.openFile(s.folder) },
     { label: 'Git changes', keys: keys('Ctrl Shift D'), run: () => store.openChanges(s.folder) },
-    ...(s.agent ? [] : [{ label: store.raw[s.id] ? 'Conversation' : 'Terminal', keys: keys('Ctrl `'), run: () => store.toggleTerminal(s.id) }]),
+    ...(s.agent ? [] : [{ label: store.raw[s.id] === true ? 'Conversation' : 'Terminal', keys: keys('Ctrl `'), run: () => store.toggleTerminal(s.id) }]),
     null,
     { label: prefs.pinned.includes(s.id) ? 'Unpin from the top of the list' : 'Pin to the top of the list', run: () => store.togglePin(s.id) },
     { label: s.more ? 'Copy loaded messages' : 'Copy conversation', run: () => void copyAll() },

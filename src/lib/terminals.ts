@@ -25,6 +25,7 @@ export function createTerminal(tab: string, build: number, input: (data: string)
     // On a Mac, the menu copies.
     if (!mac && e.key.toLowerCase() === 'c' && !e.shiftKey && term.hasSelection()) { navigator.clipboard.writeText(term.getSelection()); term.clearSelection(); return false }
     if (e.shiftKey && e.key.toLowerCase() === 't') return false
+    if (!e.shiftKey && /^(Digit|Numpad)[1-9]$/.test(e.code)) return false
     return !['`', '\\', ',', 'k', 'v', 'e', 'd', 'tab', ...(mac ? ['t', 'j', 'm'] : [])].includes(e.key.toLowerCase())
   })
   const host = document.createElement('div')

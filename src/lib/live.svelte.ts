@@ -26,7 +26,7 @@ import { clashes, edits, fileKey } from './clash'
 import { arrived, type Await } from './sent'
 import { backFromUpdate, connectSettings, connectUpdates, saveNow } from './desktop.svelte'
 import { readPrompt, toolBlock, Transcript } from './transcript'
-import type { Ask, Block, Cell, Driver, Options, Session, VerifyDraft } from './types'
+import type { Ask, Before, Block, Cell, Driver, Options, Session, VerifyDraft } from './types'
 
 type Meta = { id: string; path: string; title: string; cwd: string; modified: number; size: number; used?: string; gone?: boolean }
 type Hook = Record<string, any>
@@ -220,7 +220,7 @@ function needTerminal(s: Session, why: string) {
   if (!store.raw[s.id]) lent.set(s.id, 'question')
   s.blocked = why
   s.status = 'waiting'
-  store.raw[s.id] = true
+  store.raw[s.id] ||= 'card'
   store.notify('needs', why, s.id)
 }
 
@@ -299,6 +299,7 @@ async function begin(s: Session, o: { prompt?: string }) {
   if (about.missing) { giveBack(s); return fail(s.id, 'Install Claude Code first. Your message is still in the box.') }
   const live = await refreshLive()
   if (!copyOf && live.has(s.id)) { giveBack(s); return fail(s.id, s.away ? 'This session isn’t connected to this window. Use the button below the conversation.' : 'This session is open in another terminal. Continue in a copy, or close it there first.') }
+  if (!(await mayStart(s))) { store.raw[s.id] = false; return giveBack(s) }
   void rest().catch(console.error)
   const tab = crypto.randomUUID()
   const { term, onData } = terminalFor(tab)
@@ -316,6 +317,33 @@ async function begin(s: Session, o: { prompt?: string }) {
   if (about.signedOut) return needTerminal(s, 'Sign in to Claude Code here to start')
   // No SessionStart hook means that Claude Code is asking something first, such as whether to trust the folder.
   void askedFirst(tab, 3000)
+}
+
+/** Sessions that wait for the answer to what has to be decided before they start. */
+const deciding = new Map<string, (servers: string[] | null | 'again') => void>()
+/** Asks what Claude Code would ask in its terminal before it starts, and notes the answer where it looks. False: don't start. */
+async function mayStart(s: Session): Promise<boolean> {
+  for (;;) {
+    // When something goes wrong here, Claude Code asks by itself, and its terminal shows.
+    const b = await invoke<Before>('before_start', { folder: s.folder }).catch(() => null)
+    if (!b || (b.trusted && !b.servers.length)) return true
+    const why = b.trusted ? 'Which servers of this folder may start?' : 'Do you trust this folder?'
+    Object.assign(s, { before: b, blocked: why, status: 'waiting' })
+    store.notify('needs', why, s.id)
+    const yes = await new Promise<string[] | null | 'again'>((r) => deciding.set(s.id, r))
+    deciding.delete(s.id)
+    Object.assign(s, { before: undefined, blocked: undefined, status: 'idle' })
+    store.markRead(s.id)
+    if (yes === 'again') continue
+    if (!yes) return false
+    try {
+      if (!b.trusted) await invoke('trust_folder', { folder: s.folder })
+      if (b.servers.length) await invoke('choose_servers', { folder: s.folder, yes, no: b.servers.map((x) => x.name).filter((n) => !yes.includes(n)) })
+    } catch (e) { fail(s.id, e) }
+    // Others may wait for the same answer.
+    for (const again of [...deciding.values()]) again('again')
+    return true
+  }
 }
 
 /** Shows the terminal when Claude Code asks something before it starts. A long conversation only takes long to load. */
@@ -413,7 +441,12 @@ async function takeBack(s: Session) {
 const noted = new Map<string, { command: string; text: string }>()
 /** Shows what a command did where the conversation doesn't tell it: as a window, or a message. The terminal is for the rest. */
 async function afterCommand(s: Session, tab: string, text: string) {
-  if (/^\/(login|logout)\b/.test(text)) { store.raw[s.id] = true; return }
+  if (/^\/(login|logout)\b/.test(text)) {
+    store.raw[s.id] ||= 'card'
+    // It goes again once the menu that opens now is gone.
+    for (let i = 0; i < 40 && tabs[s.id] === tab; i++) { if (asking(tab)) { if (store.raw[s.id] === 'card') lent.set(s.id, 'menu'); return } await pause(250) }
+    return
+  }
   // Its screen belongs to the window from the start, so that nothing else takes it for a question.
   driving.add(s.id)
   // Not while it is on screen, where it has the size of its pane.
@@ -452,7 +485,7 @@ async function followCommand(s: Session, tab: string, text: string): Promise<boo
       await pause(120)
       if (left) { await closeMenu(s.id); return false }
       if (own()) return open({ mirror: true })
-      if (asking(tab)) { lent.set(s.id, 'menu'); store.raw[s.id] = true }
+      if (asking(tab)) { lent.set(s.id, 'menu'); store.raw[s.id] = 'card' }
       return false
     }
     if (i === 2 && !waited) { awaitCommand(s, text); waited = commandOf(s)?.wait }
@@ -493,7 +526,9 @@ async function act(id: string, data: string, ms = 1500): Promise<boolean> {
 async function openMenu(s: Session, command: string): Promise<Choices> {
   if (s.ask || s.blocked) throw 'Answer Claude first.'
   if (s.run === 'elsewhere') throw 'This session is open in another terminal.'
-  if (!tabs[s.id]) await start(s)
+  let up = !!tabs[s.id]
+  if (!up) void start(s).finally(() => (up = true))
+  while (!up && !s.blocked) await pause(50)
   for (let i = 0; i < 150 && s.run === 'starting' && !s.blocked; i++) await pause(200)
   const tab = tabs[s.id]
   if (!tab || s.run !== 'ready' || s.blocked) throw 'Claude Code didn’t start.'
@@ -595,7 +630,7 @@ async function enter(s: Session, tab: string, text: string, now: boolean) {
   if (slash) return void afterCommand(s, tab, plain(clean))
   if (s.status === 'idle') {
     s.status = 'running'
-    setTimeout(() => { if (s.queued?.includes(text) && !s.ask && tabs[s.id] === tab) { store.raw[s.id] = true; store.notify('needs', 'Your message may not have been sent. Check the terminal.', s.id); s.queued = [] } }, 15_000)
+    setTimeout(() => { if (s.queued?.includes(text) && !s.ask && tabs[s.id] === tab) { store.raw[s.id] ||= 'card'; store.notify('needs', 'Your message may not have been sent. Check the terminal.', s.id); s.queued = [] } }, 15_000)
   }
 }
 
@@ -732,12 +767,21 @@ const driver: Driver = {
     if (!s) return
     if (s.run === 'elsewhere') return fail(id, 'This session is open in another terminal.')
     const tab = tabs[id]
-    // Going back leaves a menu that a command opened, so it doesn't wait there unseen.
-    if (store.raw[id] && tab && lent.get(id) === 'menu' && asking(tab)) void put(tab, '\x1b')
-    lent.delete(id)
+    // Back from the whole pane while Claude Code still asks: it goes on as a card.
+    if (store.raw[id] === true && tab && asking(tab)) { if (!lent.has(id)) lent.set(id, 'question'); store.raw[id] = 'card'; return }
+    // From the card to the whole pane, which only closes by itself if the card would.
+    if (store.raw[id] === 'card') { store.raw[id] = true; return }
     store.raw[id] = !store.raw[id]
     if (store.raw[id] && !tabs[id]) void start(s)
   },
+  closeCard(id) {
+    const tab = tabs[id]
+    // This leaves the menu too, so it doesn't wait there unseen.
+    if (tab && asking(tab)) void put(tab, '\x1b')
+    lent.delete(id)
+    store.raw[id] = false
+  },
+  begin(id, servers) { deciding.get(id)?.(servers) },
   async takeOver(id) {
     const r = await invoke<{ tabs: Kept[]; held?: string }>('take_over', { restart: store.get(id)?.away === 'stuck' })
     await join(r.tabs)
@@ -1020,7 +1064,7 @@ export async function connect() {
       const s = sessionOf(p.tab)
       if (!s) return dropTerminal(p.tab)
       const early = s.run === 'starting'
-      if (early && p.code) { fail(s.id, 'Claude Code closed before the session started. The terminal shows why.'); s.blocked = undefined; giveBack(s); s.run = 'off'; s.awake = false; s.status = 'idle'; store.raw[s.id] = true; ended[s.id] = p.tab; delete tabs[s.id]; return }
+      if (early && p.code) { fail(s.id, 'Claude Code closed before the session started. The terminal shows why.'); s.blocked = undefined; giveBack(s); s.run = 'off'; s.awake = false; s.status = 'idle'; store.raw[s.id] = 'card'; ended[s.id] = p.tab; delete tabs[s.id]; return }
       delete tabs[s.id]
       dropTerminal(p.tab)
       Object.assign(s, { run: 'off', awake: false, mb: 0, status: 'idle', ask: undefined, asks: [], blocked: undefined })
