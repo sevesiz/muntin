@@ -61,7 +61,8 @@ export function connectUpdates(busy: () => number, unsaved: () => { folder: stri
   }
   const look = () => { if (prefs.update) void u.check() }
   setTimeout(look, 8000)
-  setInterval(() => { if (Date.now() - u.checked > 86_400_000) look() }, 3_600_000)
+  // Every four hours, and a bit less, so that a timer that is early doesn't add an hour. After a failure, in an hour.
+  setInterval(() => { if (Date.now() - u.checked > 3.9 * 3_600_000) look() }, 3_600_000)
   setInterval(() => { u.busy = busy(); if (u.files.length) u.files = unsaved(); if (u.waiting && !u.busy && !unsaved().length && Date.now() - typed > 15_000) void u.install() }, 1000)
 }
 export const autostart = { get: () => invoke<boolean>('starts_at_login'), set: (on: boolean) => invoke('start_at_login', { on }) }

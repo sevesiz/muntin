@@ -82,7 +82,7 @@
         <div class="row"><label for="set-agents">Agents beside their session<small>In the pane you’re using, when it’s wide enough.</small></label><select id="set-agents" bind:value={prefs.agentSide}><option value="right">On the right</option><option value="left">On the left</option><option value="off">Compact row</option></select></div>
         {#if store.driver}
           {#if store.update.installed}
-            <label class="row chk"><span><span>Update automatically<small>Asks GitHub once a day and downloads a new version. It is installed when you say so.</small></span></span><input id="set-update" type="checkbox" bind:checked={prefs.update} /></label>
+            <label class="row chk"><span><span>Update automatically<small>Asks GitHub every four hours and downloads a new version. It is installed when you say so.</small></span></span><input id="set-update" type="checkbox" bind:checked={prefs.update} /></label>
             <div class="row"><span>Muntin {store.update.version}<small>{store.update.error || (store.update.ready ? `${store.update.ready} is ready. Press Update at the top.` : store.update.checking ? 'Looking for a new version' : store.update.checked ? 'This is the newest version.' : '')}</small></span><button class="btn" disabled={store.update.checking} onclick={() => store.update.check()}>Check now</button></div>
           {:else}<p>Muntin {store.update.version}. This copy wasn’t installed with the setup file, so it doesn’t update itself.</p>{/if}
           {#if store.home}<p>These settings are kept in {store.home}\settings.json. Copy it to use them on another computer.</p>{/if}

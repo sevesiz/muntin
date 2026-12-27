@@ -73,7 +73,7 @@ const defaults = {
   phoneAlerts: false,
   /** Flash the taskbar button for a notice while another window is in front. */
   flash: false,
-  /** Look for a new version once a day and download it. */
+  /** Look for a new version every four hours and download it. */
   update: true,
   popups: { needs: true, reply: true, done: true, failed: true, conflict: true, limit: true, note: true } as Record<NoticeKind, boolean>,
 }
