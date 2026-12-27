@@ -64,8 +64,9 @@ class Link {
       }
     }
   }
-  async pair(name: string): Promise<boolean> {
-    const r = await fetch('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: this.code, name }) }).catch(() => null)
+  /** `code`: typed in, where nothing was scanned. */
+  async pair(name: string, code = this.code): Promise<boolean> {
+    const r = await fetch('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name }) }).catch(() => null)
     if (!r) throw 'The computer doesn’t answer. Is Tailscale on?'
     this.code = ''
     if (!r.ok) { this.state = 'new'; return false }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ago, mentions, merge, pictureOf, replyOf, rowOf, sorted, talkOf, version, wantOf } from '../src/lib/phone.ts'
+import { ago, alertOf, mentions, merge, pictureOf, replyOf, rowOf, sorted, talkOf, version, wantOf } from '../src/lib/phone.ts'
 import type { Block, Session, Turn } from '../src/lib/types.ts'
 
 const turn = (id: string, role: Turn['role'], ...blocks: Block[]): Turn => ({ id, role, blocks })
@@ -39,6 +39,17 @@ test('an answer from the phone fits only the request that it was given for', () 
   const two = s({ t: 'question', questions: [{ question: 'A?', options: [] }, { question: 'B?', options: [], optional: true }] })
   assert.deepEqual(replyOf(two, { request: 'r1', answers: { 'A?': 'x', 'B?': '', 'C?': 'more' } }), { answers: { 'A?': 'x', 'B?': '' } })
   assert.throws(() => replyOf(two, { request: 'r1', answers: { 'B?': 'x' } }))
+})
+test('a phone is told only what still holds, and nothing of what was said', () => {
+  const ask = (request: string, ...blocks: Block[]) => ({ request, blocks }), run: Block = { t: 'ask', command: 'rm secret.txt', reason: '' }
+  const s = session(talk(1), { status: 'waiting', ask: ask('r1', run), asks: [ask('r2', run)] })
+  assert.deepEqual(alertOf(s, 'needs', 'r1'), { title: 'Work', body: 'Asks for permission.', needs: true })
+  assert.ok(alertOf(s, 'needs', 'r2'))
+  assert.equal(alertOf(s, 'needs', 'r0'), undefined)
+  assert.equal(alertOf(s, 'reply'), undefined)
+  assert.equal(alertOf(session(talk(1)), 'needs', 'r1'), undefined)
+  assert.deepEqual(alertOf(session(talk(1)), 'reply'), { title: 'Work', body: 'Is done.', needs: false })
+  assert.equal(alertOf(session(talk(1), { queued: ['next'] }), 'reply'), undefined)
 })
 test('only what is new goes to the phone, and it fits what is there', () => {
   const s = session(talk(20)), first = talkOf(s, false, 12)

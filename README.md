@@ -48,6 +48,7 @@ Turn this on in Settings > Phone, and scan a code with the phone's camera. The p
 
 - **Files open there too.** Tap a name in a conversation to read text and Markdown, or see pictures and PDFs. Pictures that Claude or Codex sends appear in the conversation itself.
 - **Reply and allow from there**, once you turn that on for the phone. You see the whole command or edit, and allow it once or deny it, answer questions, approve plans, and send messages. A new phone only reads.
+- **Get notified** when a session waits for you, and if you like, when it is done. Turn on *Notify your phone* in Settings > Phone, add the phone again, and tap the bell there. An iPhone needs the page on its Home Screen for this.
 - It needs [Tailscale](https://tailscale.com) on both, signed in to the same account, and Muntin open on the computer. [How it is protected](#privacy)
 
 **Steer it without typing commands**
@@ -137,6 +138,8 @@ It reads Claude Code's files in `~/.claude`, changes its settings file only when
 
 The page for your phone is off until you turn it on. It then listens only on this computer's Tailscale address, never on your Wi-Fi or the internet, and Tailscale encrypts the way there. A phone must also be added with a code that works once and for five minutes, and you can remove it at any time. It can read the conversations that are open in Muntin, and only those files that such a conversation names. It can't change anything until you turn on *Reply and allow* for that phone, on the computer. Then it can also send messages, answer questions and allow requests one at a time. It can't choose *Always allow* or auto mode, and Muntin's log notes each answer with the phone's name. Anyone who can use an added phone can do the same, so lock your phone, and remove it in Settings if you lose it.
 
+Notifications are off until you turn them on, because they need two things from outside. Browsers allow them only over HTTPS, so Tailscale gets a certificate for this computer's name in your network, and such certificates are listed in public for good: rename the computer in Tailscale first if its name says too much. And the service of the browser's maker (Google, Apple, Mozilla or Microsoft) carries each notification. It sees when one is sent and to which browser, but the text is encrypted for your phone. The text names the session and says what it waits for in a few words, such as "Asks for permission".
+
 Command monitors run the commands you type, on a timer, with your permissions.
 
 ## Develop
@@ -169,7 +172,7 @@ If Rust can't find `link.exe`, put `scripts\msvc.cmd` in front of the command.
 - `src/phone/` is the page for the phone. `src/lib/phone.ts` decides what it is shown, and `src-tauri/src/phone.rs` serves it. Try it with sample data at http://127.0.0.1:5199/phone.html?demo.
 - `src/lib/layout.ts` holds the layout as a tree of splits.
 - `src/lib/themes.ts` holds the themes. A test checks that their text is readable.
-- `src-tauri/src/`: `host.rs` runs the sessions in a process of its own, `link.rs` connects the window to it over the messages in `wire.rs`, `pty.rs` starts `claude.exe`, `hook.rs` passes on its hooks, `codex.rs` runs Codex, `tools.rs` offers the window's tools to Claude, `transcripts.rs` reads sessions, `config.rs` changes Claude Code's defaults, `files.rs` serves the editor, Git and command monitors, `phone.rs` serves the page for the phone, `home.rs` keeps the folder in Documents, `update.rs` installs updates.
+- `src-tauri/src/`: `host.rs` runs the sessions in a process of its own, `link.rs` connects the window to it over the messages in `wire.rs`, `pty.rs` starts `claude.exe`, `hook.rs` passes on its hooks, `phone.rs` serves the phone's page, with `tls.rs` for HTTPS and `push.rs` for notifications, `codex.rs` runs Codex, `tools.rs` offers the window's tools to Claude, `transcripts.rs` reads sessions, `config.rs` changes Claude Code's defaults, `files.rs` serves the editor, Git and command monitors, `phone.rs` serves the page for the phone, `home.rs` keeps the folder in Documents, `update.rs` installs updates.
 
 To release, set the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, then push a matching tag such as `v0.1.0`. The workflow signs the setup file with the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. A fork needs its own key pair (`npx tauri signer generate`), with the public key and address in `src-tauri/tauri.conf.json`. While testing, set `MUNTIN_HOME` to use another folder than `Documents\Muntin`, and `MUNTIN_DATA` for another than Muntin's data folder, so that you don't take over the sessions of a window in use.
 

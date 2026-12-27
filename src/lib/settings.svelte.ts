@@ -65,6 +65,8 @@ const defaults = {
   agent: 'claude' as Agent,
   /** Show the sessions to phones that were added, over Tailscale. */
   phone: false,
+  /** Notify those phones. The page then needs HTTPS, and with it a public certificate. */
+  phoneAlerts: false,
   /** Flash the taskbar button for a notice while another window is in front. */
   flash: false,
   /** Look for a new version once a day and download it. */
