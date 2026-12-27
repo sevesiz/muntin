@@ -22,6 +22,7 @@
   import ExchangeView from './Exchange.svelte'
   import Doing from './Doing.svelte'
   import Said from './Said.svelte'
+  import Older from './Older.svelte'
   import Raw from './Raw.svelte'
   import Gone from './Gone.svelte'
   import Work from './Work.svelte'
@@ -119,6 +120,7 @@
       {#if s.signedOut}<div class="other out"><span>{about.signedOut ? 'Claude Code is signed out, so your message wasn’t answered.' : 'You’re signed in again.'}</span><span class="acts">{#if about.signedOut}<button class="btn go" onclick={() => store.driver?.signIn(s.id)}>Sign in</button>{/if}{#if last}<button class="btn" onclick={() => store.driver?.send(s.id, turnText(last), [])}>Send again</button>{/if}</span></div>{/if}
       {#if s.agent === 'codex' && (store.codex.out || store.codex.expired || store.codex.login)}<CodexSignIn />{/if}
       {#if s.gone}<Gone {s} />{/if}
+      {#if s.old && !room && !store.keepOld[s.id]}<Older {s} />{/if}
       {#if prefs.manager === s.id && !room}<Work />{/if}
       {#if s.before}<Before {s} b={s.before} />{:else if store.raw[s.id]}<Card {s} />{/if}
       <Composer session={s.id} {autofocus} />{/if}

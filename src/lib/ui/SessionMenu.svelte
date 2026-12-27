@@ -30,6 +30,7 @@
     { label: prefs.pinned.includes(s.id) ? 'Unpin from the top of the list' : 'Pin to the top of the list', run: () => store.togglePin(s.id) },
     { label: s.more ? 'Copy loaded messages' : 'Copy conversation', run: () => void copyAll() },
     ...(store.driver ? [{ label: 'New session in this folder', run: () => void store.driver?.create(s.folder, true, undefined, s.agent) }, { label: 'New session in its own worktree', run: () => void store.driver?.create(s.folder, true, { worktree: true }, s.agent) }] : []),
+    ...(s.old && !s.restart ? [{ label: `Move to Muntin ${store.update.version}`, run: () => store.driver?.renew([s.id]) }] : []),
     ...(s.awake && s.status === 'idle' && s.run !== 'elsewhere' ? [{ label: 'Put to sleep', run: () => store.sleep(s.id) }] : []),
   ])
 </script>

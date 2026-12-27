@@ -133,7 +133,7 @@ You need Windows 10 or 11 and [Claude Code](https://code.claude.com/docs) as `cl
 1. Download the setup file from [Releases](https://github.com/sevesiz/muntin/releases) and run it. It installs for your account only, without administrator rights.
 2. Type `mtn` in Explorer's address bar to open it for the folder you're viewing, or open Muntin from the Start menu.
 
-Muntin looks for a new version every four hours and downloads it. An *Update* button then appears at the top: press it to restart into the new version. Muntin opens again with the same tabs, and Claude Code's sessions keep working meanwhile. Codex sessions still end with the window, so while one is working you can have the update wait for it. To update by hand instead, turn this off in Settings > General. *Start with Windows* is there too, off by default.
+Muntin looks for a new version every four hours and downloads it. An *Update* button then appears at the top: press it to restart into the new version. Muntin opens again with the same tabs, and Claude Code's sessions keep working meanwhile. They stay on the version they started with until they rest, so Muntin says so in the session, and one button moves it. Codex sessions still end with the window, so while one is working you can have the update wait for it. To update by hand instead, turn this off in Settings > General. *Start with Windows* is there too, off by default.
 
 If Claude Code isn't installed, Muntin offers to run Anthropic's installer. If you're signed out, it opens the sign-in screen. Your account details stay with Claude Code: Muntin only asks whether you're signed in.
 

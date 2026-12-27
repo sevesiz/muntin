@@ -119,7 +119,8 @@ fn list(cache: &Cache) -> Vec<Meta> {
 }
 
 #[derive(Serialize)]
-pub struct Live { id: String, mb: u64, ours: bool, behind: bool, away: Option<&'static str> }
+pub struct Live { id: String, mb: u64, ours: bool, behind: bool, away: Option<&'static str>, /// An earlier version of Muntin that it still runs on.
+    old: Option<String> }
 
 /// Sessions that have a process now, in Muntin or in any other terminal.
 #[tauri::command(async)]
@@ -136,7 +137,7 @@ pub fn live_sessions(sessions: State<'_, Sessions>) -> Vec<Live> {
     known.into_iter().filter_map(|(pid, id)| {
         // A left-over file can name a process id that something else uses now.
         let p = sys.process(sysinfo::Pid::from_u32(pid)).filter(|p| p.name().to_string_lossy().to_lowercase().contains("claude"))?;
-        Some(Live { id, mb: p.memory() / 1024 / 1024, ours: ours.contains(&pid), behind: busy.contains(&pid), away: p.parent().and_then(|h| sessions.away(h.as_u32())) })
+        Some(Live { id, mb: p.memory() / 1024 / 1024, ours: ours.contains(&pid), behind: busy.contains(&pid), away: p.parent().and_then(|h| sessions.away(h.as_u32())), old: sessions.older(pid) })
     }).collect()
 }
 

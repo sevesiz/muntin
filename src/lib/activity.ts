@@ -18,6 +18,9 @@ export function activity(s: Session, max = 4): { said: string; log: LogLine[] } 
   }
 }
 
+/** It set something to happen later, which is lost with its process. */
+export const later = (s: Session) => s.turns.some((t) => t.blocks.some((b) => b.t === 'tool' && /^(CronCreate|ScheduleWakeup|Monitor)$/.test(b.name)))
+
 /** The line worth showing where there is little room: a bold conclusion if there is one, else the last paragraph. */
 export function gist(s: Session): string {
   const last = s.turns.findLast((t) => t.role === 'claude' && t.blocks.some((b) => b.t === 'p'))

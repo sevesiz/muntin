@@ -19,6 +19,7 @@ import { runTool } from './tools'
 import { pointed, readMenu, standsFor, type Choices } from './menus'
 import { keystrokes, marked, plain, saidIn } from './pastes'
 import { addedToCodex, read as readCodex, blankCodex, codex, connectCodex, perSession, verifyCodex, working } from './codex.svelte'
+import { later } from './activity'
 import { moved } from './manager'
 import { connectPhone } from './phone.svelte'
 import { answered, askText, cloudTools, connectCloud, explain, goesAhead, goesUp, own, renameOwn, runCloudTool, sendOwn, show as showCloud, startOwn } from './cloud.svelte'
@@ -87,7 +88,7 @@ async function refreshList() {
 }
 
 async function refreshLive() {
-  const live = new Map((await invoke<{ id: string; mb: number; ours: boolean; behind: boolean; away?: Session['away'] }[]>('live_sessions')).map((l) => [l.id, l]))
+  const live = new Map((await invoke<{ id: string; mb: number; ours: boolean; behind: boolean; away?: Session['away']; old?: string }[]>('live_sessions')).map((l) => [l.id, l]))
   for (const s of store.sessions) {
     if (s.agent || closing.has(s.id)) continue
     const l = live.get(s.id), mine = !!tabs[s.id]
@@ -96,6 +97,7 @@ async function refreshLive() {
     s.behind = mine && !!l?.behind
     if (!mine) s.run = l && !l.ours ? 'elsewhere' : 'off'
     s.away = l?.away ?? undefined
+    s.old = mine ? (l?.old ?? undefined) : undefined
   }
   return live
 }
@@ -374,8 +376,6 @@ function restart(s: Session) {
   })().catch(console.error).finally(() => closing.delete(s.id)))
 }
 
-/** What a session set to happen later is lost with its process. */
-const later = (s: Session) => s.turns.some((t) => t.blocks.some((b) => b.t === 'tool' && /^(CronCreate|ScheduleWakeup|Monitor)$/.test(b.name)))
 function been(s: Session, t: Transcript) {
   const now = [...t.places].reverse()
   if (now.length !== s.places?.length || now[0] !== s.places[0]) s.places = now
@@ -759,6 +759,7 @@ const driver: Driver = {
     prefs.names[id] = name; savePrefs(); handName(s)
   },
   setOptions(id) { const s = store.get(id); if (s) restart(s) },
+  renew(ids) { for (const id of ids) { const s = store.get(id); if (s?.old) { restart(s); if (!s.restart) s.old = undefined } } },
   install() { void invoke('install_claude').catch((e) => fail(undefined, e)) },
   terminal(id) {
     const s = store.get(id)

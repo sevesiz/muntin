@@ -59,6 +59,8 @@ export type Session = {
   run?: 'off' | 'starting' | 'ready' | 'elsewhere'
   /** Why: another Muntin window has it, or the program that runs it doesn't answer (yet). Without this, it is a terminal. */
   away?: 'window' | 'slow' | 'stuck'
+  /** The earlier version of Muntin that it still runs on, after an update that didn't stop it. */
+  old?: string
   /** New options wait for the current work to finish. */
   restart?: boolean
   /** Not on disk yet. */
@@ -163,6 +165,8 @@ export type Driver = {
   /** Also while it works. */
   rename(id: string, name: string): void
   setOptions(id: string, options: Options): void
+  /** Moves sessions to this version of Muntin once nothing goes on in them. */
+  renew(ids: string[]): void
   /** Flashes the taskbar button. */
   attention(urgent: boolean): void
   chooseFolder(agent?: Agent): void

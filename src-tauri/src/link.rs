@@ -46,6 +46,11 @@ impl Link {
 
 impl Sessions {
     pub fn pids(&self) -> Vec<u32> { self.tabs.lock().unwrap().values().filter_map(|t| t.pid).collect() }
+    /// The version that a session of this window still runs on, when an update left it on an earlier one.
+    pub fn older(&self, pid: u32) -> Option<String> {
+        let exe = self.tabs.lock().unwrap().values().find(|t| t.pid == Some(pid)).map(|t| t.link.exe.clone())?;
+        version_of(&exe).filter(|v| v != env!("CARGO_PKG_VERSION"))
+    }
     /// Why this window can't use the sessions of a host.
     pub fn away(&self, host: u32) -> Option<&'static str> {
         self.away.lock().unwrap().get(&host).map(|a| if a.busy { "window" } else if a.fails > 1 { "stuck" } else { "slow" })
@@ -73,6 +78,11 @@ fn host_exe(dir: &Path) -> Result<PathBuf, String> {
         if std::fs::rename(&new, &exe).is_err() { let _ = std::fs::remove_file(&new); if !exe.is_file() { return Err("Muntin couldn’t prepare the program that runs sessions.".into()) } }
     }
     Ok(exe)
+}
+
+fn version_of(host: &Path) -> Option<String> {
+    let v = host.parent()?.file_name()?.to_str()?.split('-').next()?;
+    v.starts_with(|c: char| c.is_ascii_digit()).then(|| v.to_owned())
 }
 
 #[cfg(windows)]
@@ -389,6 +399,12 @@ pub fn answer_call(sessions: State<'_, Sessions>, request: String, ok: bool, tex
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_host_is_named_after_its_version() {
+        let of = |p: &str| super::version_of(&std::path::Path::new("data").join(p).join("muntin-host"));
+        assert_eq!(of("0.1.18-18689536-1798304532").as_deref(), Some("0.1.18"));
+        assert_eq!(of("release"), None);
+    }
     #[test]
     fn finds_who_is_connected() {
         let text = "\n  Proto  Local Address  Foreign Address  State  PID\n  TCP    127.0.0.1:64568   0.0.0.0:0   LISTENING   4496\n  TCP    127.0.0.1:4076    127.0.0.1:64568   ESTABLISHED   30276\n  TCP    127.0.0.1:64568   127.0.0.1:4076   ESTABLISHED   4496\n  TCP    127.0.0.1:4075    127.0.0.1:64568   TIME_WAIT   0\n";
