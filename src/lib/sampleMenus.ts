@@ -3,7 +3,7 @@ import type { Screen } from './menus'
 import type { Store } from './store.svelte'
 import type { Driver } from './types'
 
-type Menus = Pick<Driver, 'openMenu' | 'look' | 'press' | 'choose' | 'menuBack' | 'closeMenu' | 'showMenu' | 'rewindTo' | 'rewind'>
+type Menus = Pick<Driver, 'openMenu' | 'look' | 'boxed' | 'drive' | 'press' | 'choose' | 'menuBack' | 'closeMenu' | 'showMenu' | 'rewindTo' | 'rewind'>
 const servers = { kind: 'servers', total: 4, servers: [
   { name: 'github', mark: '✔', info: '26 tools', group: '' }, { name: 'postgres', mark: '✘', info: '', group: '' },
   { name: 'linear', mark: '!', info: '', group: '' }, { name: 'muntin', mark: '✔', info: '6 tools', group: '' } ] } satisfies Screen
@@ -14,6 +14,8 @@ export function sampleMenus(store: Store): Menus {
       if (command === '/remote-control') { now = null; store.get(id)!.remote ??= 'https://claude.ai/code/session_sample'; return servers }
       return (now = command === '/export' ? { kind: 'options', title: 'Export conversation', fields: [], notes: [], at: 0, art: [], options: ['Copy to clipboard  Copy the conversation to your system clipboard', 'Save to file  Save the conversation to a file in the current directory'] } : servers)
     },
+    boxed: () => !now,
+    drive: async () => {},
     look: () => now && { screen: now, keys: [], odd: false },
     press: async () => {},
     choose: async (_, line) => (now = line.startsWith('Copy to') || line.startsWith('Save to') ? null : servers.servers.some((x) => x.name === line) ? { kind: 'options', title: line, art: [], fields: [['Status', line === 'postgres' ? '✘ failed' : '✔ connected'], ['Config location', '~/dev/atlas-api/.mcp.json']], notes: [], options: ['View tools', 'Reconnect', 'Disable in this project', 'Back'], at: 0 } : null),

@@ -6,6 +6,20 @@ use std::io::{Read, Write};
 /// Raised when an older window or host would misunderstand a newer one.
 pub const VERSION: u64 = 1;
 
+/// A second handle to a connection. On Windows, programs that are started later would get a plain copy too, and keep the
+/// connection open after this one has ended: the other side would wait for a window that is long gone.
+pub fn share(stream: &std::net::TcpStream) -> std::io::Result<std::net::TcpStream> {
+    let copy = stream.try_clone()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawSocket;
+        #[link(name = "kernel32")]
+        extern "system" { fn SetHandleInformation(handle: *mut std::ffi::c_void, mask: u32, flags: u32) -> i32; }
+        if unsafe { SetHandleInformation(copy.as_raw_socket() as *mut _, 1, 0) } == 0 { return Err(std::io::Error::last_os_error()) }
+    }
+    Ok(copy)
+}
+
 pub enum Frame { Json(Value), Data(String, Vec<u8>) }
 
 pub fn json(v: &Value) -> Vec<u8> { pack(0, &[v.to_string().as_bytes()]) }
@@ -39,6 +53,20 @@ pub fn write(to: &mut impl Write, frame: &[u8]) -> std::io::Result<()> { to.writ
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_started_later_does_not_keep_a_connection() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let one = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let (mut other, _) = l.accept().unwrap();
+        let two = share(&one).unwrap();
+        let mut child = std::process::Command::new(if cfg!(windows) { "ping" } else { "sleep" }).args(if cfg!(windows) { vec!["-n", "4", "127.0.0.1"] } else { vec!["3"] }).stdout(std::process::Stdio::null()).spawn().unwrap();
+        drop((one, two));
+        other.set_read_timeout(Some(std::time::Duration::from_millis(1500))).unwrap();
+        assert_eq!(other.read(&mut [0u8; 8]).expect("the connection should have ended"), 0);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
 
     #[test]
     fn frames_survive_the_trip() {

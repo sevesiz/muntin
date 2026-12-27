@@ -20,15 +20,15 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 - **Pick up where you left off.** When Muntin opens, tick the sessions to load, or start a new one in this folder, another one, or a new folder in `Documents\Muntin`.
 - **Close the window, keep the work.** Claude Code's sessions go on when Muntin closes, crashes or updates. Open it again and they are back, with any permission request that is waiting. Five minutes after the last output without a window, a session closes by itself and resumes when you message it. Settings > Muntin can stop them with the window instead.
 - **Idle sessions give their memory back.** After an hour without work, a session that isn't on screen goes to sleep. The conversation stays, and a message wakes it. One with a command, an agent, Remote Control or a scheduled task still running stays awake. Settings > Muntin has other times, or never.
-- **Conversations you can scan.** Each question stands apart from its answer, and the commands and edits behind an answer are one click away. The side bar lists every question with what came of it: search them, read an answer there, or jump to its place.
+- **Conversations you can scan.** Each question stands apart from its answer, and what Claude says while it works stays in view. The commands and edits in between are one click away. The side bar lists every question with what came of it: search them, read an answer there, or jump to its place.
 - **Nothing disappears after a summary.** When Claude Code compacts a conversation, the terminal can stop showing what came before. Muntin still shows all of it: keep scrolling up.
 - **Keep typing while Claude works.** A message waits for the current step. Press `↑` to take it back and change it, or `Ctrl+Enter` to send it without waiting.
 - **Claude's questions and plans** are answered with buttons in the chat. Send a plan back with what to change, or approve it and choose how much Claude may do by itself.
 - **The keys you know from Claude Code.** `/` lists commands, also your own skills, `@` finds files, `!` runs a shell command, `Shift+Tab` changes the permission mode, `↑` brings back an earlier message, `Esc` stops, `Esc` twice rewinds, and `Ctrl+B` moves a command to the background. Drop files anywhere on a session to add them.
 - **Rewind in the window.** Point at one of your messages and choose *Rewind to here*, or press `Esc` twice. Claude Code says what would be restored: the conversation, the code or both.
 - **MCP servers in the window.** `/mcp` lists the session's servers, with those that need attention first. Reconnect one, turn it off or look at its tools.
-- **Commands in the window.** What `/export`, `/btw`, `/autocompact`, `/remote-control` and others show appears as a window with buttons, or as a message.
-- **The terminal when it's needed.** A menu that takes typing, such as `/skills`, opens there, and the chat returns when you close it.
+- **Commands in the window.** `/config`, `/permissions`, `/skills`, `/plugin`, `/model`, `/remote-control` and others open as Muntin's own window, with tabs, switches, lists and search. Short answers appear as a message.
+- **The terminal when it's needed.** Muntin reads the screens that Claude Code draws. If a new version shows one that it can't read, the terminal itself stands in that window, and works.
 - **All sessions in one list** (`Ctrl+K`), from every folder. Tick several to open them together, pin the ones you return to, or search inside conversations.
 - **Tabs** (`Ctrl+T`), each with its own layout, to keep related sessions together. They stay out of the way as a few short bars, and come down when the pointer is near. Rest on a tab to see what its sessions are doing before you switch. Drag a pane onto a tab to move it there. `Ctrl+Shift+T` brings back a closed one.
 - **Agents beside their session**, as small live chats. Click one to read its whole conversation.
@@ -60,6 +60,7 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 - **It keeps you posted.** When any session finishes, gets stuck or needs you, the manager tells you in its conversation, also about work you started elsewhere. Answer it there, and it passes that on. What is in progress stands at the top, with requests you can answer.
 - **You choose the news.** Every time, only what's important, or nothing: for a session, a tab, a folder, or all of them. Tell the manager, such as "from this tab only what needs me, and nothing about the docs", or set it in Settings > Manager. What you leave out doesn't wake the manager, so it uses none of your limit.
 - **Replace it at any time.** A fresh one starts from the list of sessions and work, without the old one's opinions. Any session can take the role from its menu, or give it back.
+- **It keeps things tidy.** Such as "give these sessions proper names", "put the login work in a tab of its own", "use Haiku for the docs" or "put what's idle to sleep". It only does this when you ask. It can't delete a conversation or change what a session is allowed to do.
 - **Renamed and moved folders.** Say where a folder is now, or pick what Muntin found, and its sessions, to-dos and layouts go on there. This also works without a manager.
 
 ![The manager's chat in the side bar, next to three sessions and the usage dashboard](docs/manager.png)

@@ -84,8 +84,10 @@ test('what a command shows is a window, unless it takes typing', () => {
   assert.deepEqual(slider.keys, [['←/→', 'adjust'], ['enter', 'apply'], ['esc', 'cancel']])
   assert.deepEqual(slider.screen.kind === 'text' && slider.screen.lines, ['Window: auto (400k tokens)', '─▲──────', '  auto  100k'])
   assert.ok(fits(slider))
-  for (const s of ['  Add directory\n\n  Directory path\n  > ../other\n\n  enter to add · esc to cancel', '  Skills\n\n  ⌕ Search skills…\n  ❯ one\n    two\n\n  ↑/↓ to navigate · space to change · esc to close', '  Memory\n\n  ❯ Auto-memory  on\n\n  ❯ User instructions\n    Project\n\n  ↑/↓ to navigate · enter to select · esc to close', '  Hooks\n\n    Stop\n  ❯ one\n\n    Start\n    two\n\n  ↑/↓ to navigate · enter to view · esc to close'])
-    assert.equal(fits(readLook(lines(s))!), false, s)
+  // One that takes typing is drawn by the reader for settings.
+  assert.equal(readLook(lines('  Add directory\n\n  Directory path\n  > ../other\n\n  enter to add · esc to cancel'))!.screen.kind, 'panel')
+  // A list that wasn't understood stays as it is.
+  assert.equal(fits(readLook(lines('  Things\n\n  one\n  two\n\n  ↑/↓ to navigate · esc to close'))!), false)
 })
 test('a QR code keeps its shape', () => {
   const m = readMenu(lines(`  Remote Control

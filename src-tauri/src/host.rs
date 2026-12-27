@@ -154,7 +154,7 @@ pub fn stop_all(dir: &Path) {
 fn serve(host: &Arc<Host>, stream: TcpStream) -> Option<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
     let _ = stream.set_nodelay(true);
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
+    let mut reader = BufReader::new(wire::share(&stream).ok()?);
     let mut line = String::new();
     // Hook input can carry a whole file, but never without limit.
     reader.by_ref().take(64 << 20).read_line(&mut line).ok()?;
@@ -210,10 +210,10 @@ fn window(host: &Arc<Host>, mut stream: TcpStream, mut reader: BufReader<TcpStre
         }
         s.windows += 1;
         s.window = Some((s.windows, out.clone()));
-        s.conn = stream.try_clone().ok();
+        s.conn = wire::share(&stream).ok();
         s.windows
     };
-    let end = stream.try_clone().ok();
+    let end = wire::share(&stream).ok();
     std::thread::spawn(move || { for f in frames { if wire::write(&mut stream, &f).is_err() { break } } let _ = stream.shutdown(Shutdown::Both); });
     if reader.get_ref().set_read_timeout(None).is_ok() {
         while let Some(f) = wire::read(&mut reader) {

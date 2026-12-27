@@ -39,6 +39,18 @@ export function parts(rest: Turn[]) {
   }
 }
 
+/** What Claude said on the way, and the work in between. Lines from Claude Code itself go with the work. */
+export function stages(steps: Step[]): ({ said: Block[] } | { work: Step[] })[] {
+  const out: ({ said: Block[] } | { work: Step[] })[] = []
+  for (const s of steps) {
+    const was = out.at(-1)
+    if (isStep(s) || s.t === 'note') { if (was && 'work' in was) was.work.push(s); else out.push({ work: [s] }) }
+    else if (was && 'said' in was) was.said.push(s as Block)
+    else out.push({ said: [s as Block] })
+  }
+  return out
+}
+
 const kinds: [string, string, RegExp][] = [
   ['command', 'commands', /^(Bash|PowerShell|Shell|Command)$/], ['read', 'reads', /^(Read|Grep|Glob|LS|Search|WebSearch|WebFetch|ToolSearch)$/],
   ['edit', 'edits', /^(Edit|Write|NotebookEdit)$/], ['agent', 'agents', /^(Agent|Task)$/], ['question', 'questions', /^Question$/], ['plan', 'plans', /^Plan$/],

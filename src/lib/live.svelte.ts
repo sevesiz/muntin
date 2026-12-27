@@ -13,9 +13,10 @@ import { limitName } from './limits'
 import { loadLimits, reading } from './limits.svelte'
 import { grid, SLOTS, validTree } from './layout'
 import { about, store, type WorkTab } from './store.svelte'
-import { asking, busyNow, glance, menuLines, printed, typed, createTerminal, dropTerminal } from './terminals'
+import { asking, busyNow, glance, menuLines, printed, typed, createTerminal, dropTerminal, covered, markedTab, output, stretch } from './terminals'
 import { runTool } from './tools'
 import { fits, pointed, readLook, readMenu, standsFor, type Screen } from './menus'
+import { drive } from './panel'
 import { keystrokes, marked, plain, saidIn } from './pastes'
 import { addedToCodex, read as readCodex, blankCodex, codex, connectCodex, perSession, verifyCodex, working } from './codex.svelte'
 import { moved } from './manager'
@@ -262,7 +263,7 @@ async function join(all: Kept[]): Promise<number> {
     await invoke('follow_tab', { tab: k.tab, onData })
     // Another size makes Claude Code draw everything again, also what was left out of the copy.
     await invoke('resize_tab', { tab: k.tab, cols: k.cols, rows: k.rows - 1 })
-    setTimeout(() => { void invoke('resize_tab', { tab: k.tab, cols: term.cols, rows: term.rows }); if (tabs[s.id] === k.tab && s.run === 'starting') needTerminal(s, 'Claude Code is asking something before it starts') }, 1500)
+    setTimeout(() => { void invoke('resize_tab', { tab: k.tab, cols: term.cols, rows: term.rows }); void askedFirst(k.tab, 0) }, 1500)
     // Messages that Claude Code still holds.
     void read(s).then(() => { for (const q of readers.get(s.id)?.t.queue ?? []) { const p = q.startsWith('<') ? null : readPrompt(q); if (p && 'text' in p && !s.queued?.includes(p.text)) queue(s, p.text) } })
   }
@@ -313,9 +314,21 @@ async function begin(s: Session, o: { prompt?: string }) {
   } catch (e) { delete tabs[s.id]; dropTerminal(tab); s.run = 'off'; s.awake = false; s.status = 'idle'; giveBack(s); return fail(s.id, e) }
   if (about.signedOut) return needTerminal(s, 'Sign in to Claude Code here to start')
   // No SessionStart hook means that Claude Code is asking something first, such as whether to trust the folder.
-  setTimeout(() => { const now = sessionOf(tab); if (now?.run === 'starting') needTerminal(now, 'Claude Code is asking something before it starts') }, 9000)
+  void askedFirst(tab, 3000)
 }
 
+/** Shows the terminal when Claude Code asks something before it starts. A long conversation only takes long to load. */
+async function askedFirst(tab: string, after: number) {
+  await pause(after)
+  for (let i = 0, n = 0; i < 90; i++) {
+    const s = sessionOf(tab)
+    if (s?.run !== 'starting' || s.blocked) return
+    n = asking(tab) ? n + 1 : 0
+    // Without any sign of a question, only after a long wait.
+    if (n > 2 || i === 89) return needTerminal(s, 'Claude Code is asking something before it starts')
+    await pause(500)
+  }
+}
 /** Without the choices left at their default. */
 const optionsFor = (id: string) => Object.fromEntries(Object.entries($state.snapshot(prefs.options[id]) ?? {}).filter(([, v]) => v))
 const closing = new Map<string, Promise<void>>()
@@ -400,9 +413,29 @@ const noted = new Map<string, { command: string; text: string }>()
 /** Shows what a command did where the conversation doesn't tell it: as a window, or a message. The terminal is for the rest. */
 async function afterCommand(s: Session, tab: string, text: string) {
   if (/^\/(login|logout)\b/.test(text)) { store.raw[s.id] = true; return }
+  // Its screen belongs to the window from the start, so that nothing else takes it for a question.
+  driving.add(s.id)
+  // Not while it is on screen, where it has the size of its pane.
+  if (visible().includes(s) && !store.raw[s.id]) stretch(tab, [140, 150])
+  try { if (await followCommand(s, tab, text)) return } catch (e) { console.error(e) }
+  if (commandOf(s)?.wait) store.menu = null
+  stretch(tab, null)
+  driving.delete(s.id)
+}
+/** The window that waits for or shows a command of this session. */
+const commandOf = (s: Session) => (store.menu?.what === 'command' && store.menu.id === s.id ? store.menu : null)
+/** Commands that show something of their own. What others do is in the conversation. */
+const shows = /^\/(remote-control|rc|config|settings|permissions|allowed-tools|memory|hooks|agents|plugins?|status|usage|cost|stats|export|help|doctor|theme|ide|resume|output-style|statusline|keybindings|terminal-setup|mobile|privacy-settings|release-notes|context|autocompact|(model|effort|goal|skills|add-dir)$|btw\s)/
+function awaitCommand(s: Session, text: string) { if (shows.test(text) && visible().includes(s) && !store.over) store.menu = { id: s.id, what: 'command', command: text.split(/\s/)[0]!, wait: true } }
+/** True when a window took over. */
+async function followCommand(s: Session, tab: string, text: string): Promise<boolean> {
   const before = s.turns.length, had = s.remote, command = text.split(/\s/)[0]!, phone = /^\/(remote-control|rc)$/.test(command)
-  const own = () => visible().includes(s) && !store.over
+  let waited = commandOf(s)?.wait
+  const own = () => visible().includes(s) && (!store.over || !!commandOf(s))
+  const open = (how: { mirror?: boolean; stay?: boolean; said?: string } = {}) => { store.menu = { id: s.id, what: 'command', command, ...how }; return true }
   const note = () => {
+    // An answer of several lines is for the window.
+    if (output(tab).split('\n').length > 3) return false
     const p = printed(tab), was = noted.get(tab)
     if (!p.text || p.text.length > 400 || (p.note && was?.text === p.text && was.command !== command)) return false
     noted.set(tab, { command, text: p.text })
@@ -411,21 +444,29 @@ async function afterCommand(s: Session, tab: string, text: string) {
   }
   for (let i = 0; i < (phone ? 80 : 14); i++) {
     await pause(250)
-    if (tabs[s.id] !== tab || store.raw[s.id] || s.status !== 'idle') return
-    if (asking(tab)) {
+    if (tabs[s.id] !== tab || store.raw[s.id] || s.status !== 'idle') return false
+    // Closed before anything came: what comes is closed too.
+    const left = waited && !commandOf(s)
+    if (covered(tab)) {
       await pause(120)
+      if (left) { await closeMenu(s.id); return false }
       const m = lookNow(s.id)
-      if (m && fits(m) && own()) { driving.add(s.id); store.menu = { id: s.id, what: 'command', command } }
-      else if (asking(tab)) { lent.set(s.id, 'menu'); store.raw[s.id] = true }
-      return
+      if (own()) return open({ mirror: !m || !fits(m) })
+      if (asking(tab)) { lent.set(s.id, 'menu'); store.raw[s.id] = true }
+      return false
     }
+    if (i === 2 && !waited) { awaitCommand(s, text); waited = commandOf(s)?.wait }
     if (phone && i % 4 === 3) await read(s)
-    if (phone && s.remote && s.remote !== had) { if (own()) store.menu = { id: s.id, what: 'command', command: '/remote-control' }; return }
-    if (i > 2) { const p = printed(tab); if (p.note && p.text.includes(command) && note()) return }
-    if (!phone && i > 3 && s.turns.length > before) return
+    if (phone && s.remote && s.remote !== had) { stretch(tab, null); driving.delete(s.id); if (own() && !left) store.menu = { id: s.id, what: 'command', command: '/remote-control' }; return true }
+    if (i > 2) { const p = printed(tab); if (p.note && p.text.includes(command) && note()) return false }
+    // The conversation tells it, unless only the command itself came.
+    if (!phone && i > 3 && s.turns.length > before) { if (s.turns.at(-1)!.role === 'user' && output(tab)) break; return false }
   }
-  if (note()) return
-  if (!/^\/(compact|clear|rename|goal)\b/.test(text)) store.raw[s.id] = true
+  if (note()) return false
+  // It may have printed more than a message holds.
+  if (/^\/(compact|clear|rename|goal)\b/.test(text) || (waited && !commandOf(s)) || !own()) return false
+  const said = output(tab)
+  return open(said ? { said } : { mirror: true, stay: true })
 }
 
 /** Sessions whose menu Muntin shows in its own window. */
@@ -434,7 +475,7 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const key = { up: '\x1b[A', down: '\x1b[B', enter: '\r', esc: '\x1b' }
 const press = (id: string, data: string) => { const tab = tabs[id]; if (!tab) throw 'This session has ended.'; return put(tab, data) }
 const lines = (id: string) => (tabs[id] ? menuLines(tabs[id]) : [])
-const lookNow = (id: string) => { const l = lines(id); return l.length ? readLook(l) : null }
+const lookNow = (id: string) => { const l = lines(id); return l.length ? readLook(l, markedTab(tabs[id]!)) : null }
 const menuNow = (id: string) => { const l = lines(id); return l.length ? readMenu(l) : null }
 /** Presses a key and waits until the terminal has drawn the answer. */
 async function act(id: string, data: string, ms = 1500): Promise<boolean> {
@@ -479,7 +520,8 @@ async function openMenu(s: Session, command: string): Promise<Screen> {
 }
 async function closeMenu(id: string) {
   const tab = tabs[id]
-  for (let i = 0; tab && i < 6 && asking(tab); i++) await act(id, key.esc, 700)
+  for (let i = 0; tab && i < 6 && covered(tab); i++) await act(id, key.esc, 700)
+  if (tab) stretch(tab, null)
   driving.delete(id)
 }
 /** Finds a line with the arrow keys. `is` gets the line under the cursor. */
@@ -562,6 +604,7 @@ async function enter(s: Session, tab: string, text: string, now: boolean) {
 async function deliver(s: Session, text: string, now = false) {
   const slash = /^\/\S/.test(text)
   if (!slash) queue(s, text)
+  else if (!tabs[s.id]) awaitCommand(s, text)
   if (tabs[s.id] && s.run === 'ready') return type(s, text, now)
   // The command line has a length limit, so a very long message waits until the session is ready.
   // One with a paste waits too, so that Claude Code knows which part was pasted. A command that
@@ -643,6 +686,8 @@ const driver: Driver = {
     return m
   },
   look: (id) => lookNow(id),
+  drive: (id, what) => drive(() => { const l = lookNow(id); return l?.screen.kind === 'panel' ? { panel: l.screen, keys: l.keys } : null }, (data, ms) => act(id, data, ms), what),
+  boxed: (id) => !!tabs[id] && glance(tabs[id]).ready,
   async press(id, k) { await act(id, { left: '\x1b[D', right: '\x1b[C', enter: key.enter }[k] ?? k) },
   async choose(id, line) {
     const m = menuNow(id), is = (l: string) => { const t = l.replace(/^\d+\.\s+/, ''); return t === line || (m?.kind === 'servers' && t.replace(/^\S+ /, '').split(/\s{2,}/)[0] === line) }
@@ -718,7 +763,12 @@ const driver: Driver = {
     store.raw[id] = !store.raw[id]
     if (store.raw[id] && !tabs[id]) void start(s)
   },
-  async takeOver(id) { await join(await invoke<Kept[]>('take_over', { restart: store.get(id)?.away === 'stuck' })); await refreshLive() },
+  async takeOver(id) {
+    const r = await invoke<{ tabs: Kept[]; held?: string }>('take_over', { restart: store.get(id)?.away === 'stuck' })
+    await join(r.tabs)
+    await refreshLive()
+    if (r.held && store.get(id)?.run === 'elsewhere') throw r.held
+  },
   copy(id) {
     const s = store.get(id)
     if (!s) return
@@ -1056,6 +1106,16 @@ export async function connect() {
     send: (id, text) => both.send(id, text, []),
     stop: (id) => both.stop(id),
     load: (s) => (s.agent ? readCodex(s) : read(s)),
+    rename(s, name) {
+      if (s.agent) return both.rename(s.id, name)
+      // Naming one that sleeps shouldn't start it. It gets the name when it runs.
+      s.title = name
+      prefs.names[s.id] = name; savePrefs(); handName(s)
+    },
+    async sleep(s) {
+      if (s.agent) { both.sleep(s.id); return s.run === 'off' }
+      return !!tabs[s.id] && free(s) && !later(s) && nap(s)
+    },
     tell(s, text) {
       // It isn't running, such as after the computer was restarted. The report goes once it is.
       if (!tabs[s.id] && s.run === 'off' && !s.gone && Date.now() - woken > 600_000) { woken = Date.now(); void start(s) }

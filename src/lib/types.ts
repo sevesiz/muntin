@@ -1,4 +1,5 @@
 import type { Look, Screen } from './menus'
+import type { Doing } from './panel'
 
 export type Block =
   | { t: 'p'; text: string; pasted?: true }
@@ -130,6 +131,10 @@ export type Driver = {
   openMenu(id: string, command: string): Promise<Screen>
   /** Reads the open menu again. Null when it has closed. */
   look(id: string): Look | null
+  /** Does what was clicked on a screen that Muntin draws. */
+  drive(id: string, what: Doing): Promise<void>
+  /** Its message box is there again, so no menu covers it. */
+  boxed(id: string): boolean
   /** Presses one of the keys that the menu offers. */
   press(id: string, key: string): Promise<void>
   /** Moves to a line and presses Enter. */

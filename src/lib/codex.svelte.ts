@@ -14,7 +14,7 @@ import { base, type Ask, type Block, type Driver, type Session, type VerifyDraft
 
 type Json = Record<string, any>
 /** The part of the driver that belongs to one session. */
-export const perSession = ['send', 'sendNow', 'takeBack', 'answer', 'respond', 'nextMode', 'background', 'sleep', 'stop', 'signIn', 'openMenu', 'look', 'choose', 'menuBack', 'closeMenu', 'showMenu', 'rewindTo', 'rewind', 'terminal', 'copy', 'earlier', 'command', 'rename', 'setOptions'] as const
+export const perSession = ['send', 'sendNow', 'takeBack', 'answer', 'respond', 'nextMode', 'background', 'sleep', 'stop', 'signIn', 'openMenu', 'look', 'boxed', 'drive', 'choose', 'menuBack', 'closeMenu', 'showMenu', 'rewindTo', 'rewind', 'terminal', 'copy', 'earlier', 'command', 'rename', 'setOptions'] as const
 type Base = { model?: string; effort?: string | null; approvalPolicy: unknown; sandboxPolicy: Json }
 /** What is known of a conversation. `live`: the app-server has it open. */
 type Held = { turns: CodexTurn[]; views: Map<string, LiveTurn[]>; live: boolean; turn?: string; base?: Base; forced: Set<string>; sent: string[]; held: string[]; read: number; opening?: Promise<void> }
@@ -448,7 +448,7 @@ export const codex: Pick<Driver, (typeof perSession)[number]> = {
   stop(id) { const h = held(id); if (h.turn) void ask('turn/interrupt', { threadId: id, turnId: h.turn }).catch((e) => fail(id, e)) },
   signIn: () => void codexAccount.signIn(),
   terminal: (id) => store.notify('note', 'Codex sessions have no terminal view. Everything they do is shown here.', id),
-  openMenu: async () => none(), look: () => null, choose: async () => none(), menuBack: async () => null, closeMenu: async () => {}, showMenu() {},
+  openMenu: async () => none(), look: () => null, boxed: () => true, drive: async () => none(), choose: async () => none(), menuBack: async () => null, closeMenu: async () => {}, showMenu() {},
   async rewindTo(id, message) {
     if (!turnWith(id, message)) throw 'Codex keeps no point to go back to for this message.'
     return { kind: 'options', art: [], title: 'Rewind', fields: [], at: 0, notes: ['The code will be unchanged. Codex restores only the conversation.'], options: [RESTORE] }

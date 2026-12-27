@@ -1,6 +1,6 @@
 <!-- One question with what came of it. The work behind an answer stays folded above it. -->
 <script lang="ts">
-  import { changed, clock, isReport, parts, span, tally, type Exchange, type Step } from '../exchange'
+  import { changed, clock, isReport, parts, span, stages, tally, type Exchange, type Step } from '../exchange'
   import { copy } from '../copy'
   import { store } from '../store.svelte'
   import { nameOf, turnText, type Block, type Session } from '../types'
@@ -20,23 +20,25 @@
   const text = $derived(e.ask?.blocks.flatMap((b) => (b.t === 'p' && !b.pasted ? [b.text] : [])) ?? [])
   const long = $derived(text.join('\n').length > 900 || text.join('\n').split('\n').length > 14)
   const took = $derived(span((e.rest.at(-1)?.end ?? 0) - (e.ask?.at ?? Infinity)))
-  const key = $derived(`work ${e.id}`)
-  const work = $derived(store.opened[key] ?? live)
+  const list = $derived(stages(p.steps))
+  /** The work that goes on now is open. */
+  const now = $derived(live && !p.answer.length && 'work' in (list.at(-1) ?? {}) ? list.length - 1 : -1)
+  const key = (i: number) => `work ${e.id} ${i}`
   /** Blocks in a row are drawn together, and notes stand between them. */
-  const runs = $derived.by(() => {
+  const runs = (steps: Step[]) => {
     const out: (Block[] | string)[] = []
-    for (const x of work ? p.steps : ([] as Step[])) {
+    for (const x of steps) {
       if (x.t === 'note') out.push(x.text)
       else { const was = out.at(-1); if (Array.isArray(was)) was.push(x); else out.push([x]) }
     }
     return out
-  })
+  }
   // Finished work folds away, unless someone is reading further up.
-  let was = false
+  let was = -1
   $effect.pre(() => {
-    const now = live, view = el?.closest('.talk')
-    if (was && !now && view && view.scrollHeight - view.scrollTop - view.clientHeight > 400) store.opened[key] ??= true
-    was = now
+    const at = now, view = el?.closest('.talk')
+    if (was >= 0 && was !== at && view && view.scrollHeight - view.scrollTop - view.clientHeight > 400) store.opened[key(was)] ??= true
+    was = at
   })
 </script>
 
@@ -51,13 +53,17 @@
     {#if report}<p class="note">{report}</p>{/if}
     {#if e.rest.length}
       {#if !room}<div class="who claude"><b>{nameOf(s)}</b>{#if took && !live}<span>{took}</span>{/if}</div>{/if}
-      {#if p.steps.length}
-        <div class={['work', { shown: work }]}>
-          <button class="sum" aria-expanded={work} onclick={() => (store.opened[key] = !work)}><Icon name={work ? 'down' : 'right'} />{live ? 'Work so far' : 'Work'}: {tally(p.steps)}</button>
-          {#if work}<div class="steps">{#each runs as r}{#if typeof r === 'string'}<p class="note">{r}</p>{:else}<Blocks blocks={r} session={s.id} />{/if}{/each}</div>{/if}
-          {#if files.length}<div class="files">{#each files as f (f.file)}<button title="Edit this file" onclick={() => store.openFile(s.folder, f.file)}>{f.file}{#if f.add || f.del}<i class="add">+{f.add}</i><i class="del">−{f.del}</i>{/if}</button>{/each}</div>{/if}
-        </div>
-      {/if}
+      {#each list as x, i (i)}
+        {#if 'said' in x}{#if room}<div class="reply"><Blocks blocks={x.said} session={s.id} /></div>{:else}<Blocks blocks={x.said} session={s.id} />{/if}
+        {:else if x.work.every((w) => w.t === 'note')}{#each x.work as w}{#if w.t === 'note'}<p class="note">{w.text}</p>{/if}{/each}
+        {:else}{const open = $derived(store.opened[key(i)] ?? i === now)}
+          <div class="work">
+            <button class="sum" aria-expanded={open} onclick={() => (store.opened[key(i)] = !open)}><Icon name={open ? 'down' : 'right'} />{tally(x.work)}</button>
+            {#if open}<div class="steps">{#each runs(x.work) as r}{#if typeof r === 'string'}<p class="note">{r}</p>{:else}<Blocks blocks={r} session={s.id} />{/if}{/each}</div>{/if}
+          </div>
+        {/if}
+      {/each}
+      {#if files.length}<div class="files work">{#each files as f (f.file)}<button title="Edit this file" onclick={() => store.openFile(s.folder, f.file)}>{f.file}{#if f.add || f.del}<i class="add">+{f.add}</i><i class="del">−{f.del}</i>{/if}</button>{/each}</div>{/if}
       {#if room}{#if p.answer.length}<div class="reply"><Blocks blocks={p.answer} session={s.id} /><button class="icon" aria-label="Copy" title="Copy" onclick={() => copy(turnText({ id: e.id, role: 'claude', blocks: p.answer }))}><Icon name="copy" /></button></div>{/if}{:else}<Blocks blocks={p.answer} session={s.id} />{/if}
       {#each p.notes as n}<p class="note">{n}</p>{/each}
       {#if p.answer.length && !room}<TurnActions turn={{ id: e.id, role: 'claude', blocks: p.answer }} session={s.id} />{/if}

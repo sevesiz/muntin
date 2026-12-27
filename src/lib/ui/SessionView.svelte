@@ -25,8 +25,8 @@
   let { s, dense = false, autofocus = false, front = true, center = false, room = false }: { s: Session; dense?: boolean; autofocus?: boolean; front?: boolean; center?: boolean; /** The narrow chat of the manager. */ room?: boolean } = $props()
   let w = $state(0)
   const away = { window: 'Another Muntin window has this session.', slow: 'Muntin is connecting to this session…', stuck: 'The program that runs this session doesn’t answer. Restarting it stops what its sessions are doing. Their conversations stay.' }
-  let taking = $state(false)
-  async function take() { taking = true; try { await store.driver?.takeOver(s.id) } catch (e) { store.notify('failed', String(e), s.id) } taking = false }
+  let taking = $state(false), refused = $state('')
+  async function take() { taking = true; refused = ''; try { await store.driver?.takeOver(s.id) } catch (e) { refused = String(e) } taking = false }
   const agents = $derived(store.agentsOf(s.id))
   const rail = $derived(front && agents.length > 0 && prefs.agentSide !== 'off' && w >= 760)
   /** Without work or agents there is nothing here that the conversation doesn't already show. */
@@ -104,7 +104,7 @@
   {/if}
   <div class={['foot', { dense }]}>
     {#if s.parent}<div class="other"><span>This agent works for “{store.get(s.parent)?.title}” and reports there. Write to that session to steer it.</span><button class="btn" onclick={() => { store.peek = null; store.show(s.parent!, 'replace') }}>Go to session</button></div>
-    {:else if s.run === 'elsewhere' && s.away}<div class="other"><span>{away[s.away]}</span>{#if s.away !== 'slow'}<button class="btn" disabled={taking} onclick={take}>{s.away === 'stuck' ? 'Restart it' : 'Bring it here'}</button>{/if}</div>
+    {:else if s.run === 'elsewhere' && s.away}<div class="other"><span role={refused ? 'alert' : undefined}>{refused || away[s.away]}</span>{#if s.away !== 'slow'}<button class="btn" disabled={taking} onclick={take}>{taking ? 'One moment…' : s.away === 'stuck' ? 'Restart it' : 'Bring it here'}</button>{/if}</div>
     {:else if s.run === 'elsewhere'}<div class="other"><span>This session is open in another terminal. New messages appear here as they’re saved.</span><button class="btn" onclick={() => store.driver?.copy(s.id)}>Continue in a copy</button></div>
     {:else}
       {#if s.signedOut}<div class="other out"><span>{about.signedOut ? 'Claude Code is signed out, so your message wasn’t answered.' : 'You’re signed in again.'}</span><span class="acts">{#if about.signedOut}<button class="btn go" onclick={() => store.driver?.signIn(s.id)}>Sign in</button>{/if}{#if last}<button class="btn" onclick={() => store.driver?.send(s.id, turnText(last), [])}>Send again</button>{/if}</span></div>{/if}
