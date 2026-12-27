@@ -1,5 +1,5 @@
 /** Keeps the limits over a restart, so that the forecast has something to go by and nothing is announced twice. */
-import { clock, take, told, type Limit, type Reading } from './limits'
+import { clock, current, take, told, type Limit, type Reading } from './limits'
 import type { Agent } from './types'
 import { store } from './store.svelte'
 
@@ -18,6 +18,14 @@ addEventListener('storage', (e) => { if (e.key === KEY && store.driver) loadLimi
 export function forgetLimits(agent: Agent) {
   store.limits = store.limits.filter((l) => l.agent !== agent)
   localStorage.setItem(KEY, JSON.stringify(store.limits))
+}
+
+/** An answer named these limits. */
+export function named(agent: Agent, keys: string[]) {
+  const left = current(store.limits, agent, keys, Date.now())
+  if (!keys.length || left.length === store.limits.length) return
+  store.limits = left
+  if (store.driver) localStorage.setItem(KEY, JSON.stringify(store.limits))
 }
 
 export function reading(r: Reading, sure = true) {

@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { access, changeBlocks, commandOf, filesOf, formContent, formQuestions, mcpError, modeOf, reason, textInput, toTurns, type CodexTurn } from './codexItems'
 import { limitName } from './limits'
-import { forgetLimits, reading } from './limits.svelte'
+import { forgetLimits, named, reading } from './limits.svelte'
 import { plain, saidIn } from './pastes'
 import { codexChoices, prefs, savePrefs } from './settings.svelte'
 import { store } from './store.svelte'
@@ -135,11 +135,12 @@ export async function read(s: Session) {
 }
 
 function limits(r: Json | undefined) {
-  for (const w of [r?.primary, r?.secondary] as (Json | null)[]) {
-    if (typeof w?.usedPercent !== 'number') continue
+  const all = ([r?.primary, r?.secondary] as (Json | null)[]).filter((w) => typeof w?.usedPercent === 'number') as Json[]
+  for (const w of all) {
     const minutes = w.windowDurationMins ?? 0
     reading({ key: `codex ${minutes}`, agent: 'codex', name: limitName(minutes), used: Math.round(w.usedPercent), reset: w.resetsAt ? w.resetsAt * 1000 : 0, length: minutes * 60_000 })
   }
+  named('codex', all.map((w) => `codex ${w.windowDurationMins ?? 0}`))
 }
 
 // Running

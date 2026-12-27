@@ -12,7 +12,7 @@
   import Peek from './lib/ui/Peek.svelte'
   import Setup from './lib/ui/Setup.svelte'
   import SessionMenu from './lib/ui/SessionMenu.svelte'
-  import { over, told, type Limit } from './lib/limits'
+  import { over, shortName, told } from './lib/limits'
   import { time } from './lib/limits.svelte'
   import Side from './lib/ui/Side.svelte'
   import Start from './lib/ui/Start.svelte'
@@ -21,8 +21,12 @@
   import Update from './lib/ui/Update.svelte'
   import Verify from './lib/ui/Verify.svelte'
   import WindowButtons from './lib/ui/WindowButtons.svelte'
-  /** The limit you would reach first. */
-  const tight = $derived(store.limits.filter((l) => !over(l, time.now) && (l.agent === 'claude' || store.codex.on)).reduce<Limit | undefined>((a, b) => (a && a.used >= b.used ? a : b), undefined))
+  /** Every limit that the accounts have, by maker. One that has reset stays at 0 until the next reply. */
+  const limits = $derived(store.limits.filter((l) => l.agent === 'claude' || store.codex.on).map((l) => { const done = over(l, time.now); return { ...l, used: done ? 0 : Math.round(l.used), says: done ? '' : told(l, time.now) } }))
+  const makers = $derived((['claude', 'codex'] as const).map((agent) => ({ agent, name: agent === 'codex' ? 'Codex' : 'Claude', list: limits.filter((l) => l.agent === agent) })).filter((m) => m.list.length))
+  /** The one you would reach first. A narrow window only has room for that. */
+  const tight = $derived(limits.reduce<(typeof limits)[number] | undefined>((a, b) => (a && a.used >= b.used ? a : b), undefined))
+  const usage = $derived(makers.flatMap((m) => m.list.map((l) => `${m.name}, ${l.name.replace(/^W/, 'w')}: ${l.used}%. ${l.says}`.trim())).join('\n'))
   /** Nothing is current while the start screen covers the panes. */
   const current = $derived(store.start ? undefined : store.current)
   /** With one session on screen, the window carries its name. */
@@ -45,7 +49,7 @@
   <div class="end right" data-tauri-drag-region>
   {#if store.needy.length}<button class="count needs" title="Go to the one that has waited longest" onclick={() => store.nextNeedy()}><b>{store.needy.length === 1 ? '1 needs you' : `${store.needy.length} need you`}</b><kbd>Ctrl J</kbd></button>{/if}
   <Update />
-  {#if tight}<button class={['use', { high: tight.used >= 80 }]} title={told(tight, time.now) || 'Usage limits'} onclick={() => store.openMonitor('usage')}>{tight.agent === 'codex' ? 'Codex ' : ''}{(tight.agent === 'codex' ? tight.name.replace(/^W/, 'w') : tight.name).replace(' limit', '')} {Math.round(tight.used)}%</button>{/if}
+  {#if tight}<button class="use" title={usage} onclick={() => store.openMonitor('usage')}>{#each makers as m (m.agent)}<span class={{ other: m.agent !== tight.agent }}>{' '}{m.name}{#each m.list as l (l.key)}<span class={{ other: l.key !== tight.key, high: l.used >= 80 }}>{' '}<span class="long">{l.name.replace(' limit', '').replace(/^W/, 'w')}</span><span class="short">{shortName(l.length / 60_000)}</span> <b>{l.used}%</b></span>{/each}</span>{/each}</button>{/if}
   <button class="icon" aria-label="Terminal" title="Terminal (Ctrl `)" aria-pressed={!!store.raw[current?.id ?? '']} disabled={!current || !!current.agent} onclick={() => store.toggleTerminal()}><Icon name="terminal" /></button>
   {#if current}<SessionMenu s={current} />{/if}
   {#if !rail}<button class="icon" aria-label="All sessions" title="All sessions" onclick={() => store.openMonitor('overview')}><Icon name="overview" /></button>{/if}
@@ -86,7 +90,12 @@
   .where { min-width: 0; } .where b { font-weight: 650; } .where b, .where span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .where span { color: var(--dim); }
   .where:hover { background: var(--soft); }
-  .use { font-size: 13.5px; color: var(--dim); padding: 0 10px; height: 30px; border-radius: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; } .use:hover { background: var(--soft); color: var(--ink); } .use { transition: background .12s, color .3s; } .high { color: var(--wait); font-weight: 650; }
+  .use > span + span { margin-left: 16px; } .use > span > span { margin-left: 5px; } .use b { font-weight: 600; color: var(--ink); } .use .high, .use .high b { color: var(--wait); font-weight: 650; } .short { display: none; }
+  @media (max-width: 1700px) { .long { display: none; } .short { display: inline; } }
+  /* The counts need the room more than the hints for keys. */
+  @media (max-width: 1400px) { .count kbd { display: none; } }
+  @media (max-width: 1080px) { .use .other { display: none; } }
+  .use { font-size: 13.5px; color: var(--dim); padding: 0 10px; height: 30px; border-radius: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; } .use:hover { background: var(--soft); color: var(--ink); } .use { transition: background .12s, color .3s; }
   .bell { position: relative; } .bell i { position: absolute; top: 0; right: -1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; font: 700 11px/16px var(--font); background: var(--accent); color: var(--accent-ink); text-align: center; transition: scale .3s cubic-bezier(.3,1.8,.5,1); @starting-style { scale: .4; } }
   .ring { transform-origin: 50% 10%; animation: ring .5s ease-out; } @keyframes ring { 20% { rotate: 14deg; } 45% { rotate: -11deg; } 70% { rotate: 6deg; } }
   .work { position: relative; flex: 1; min-height: 0; display: flex; }

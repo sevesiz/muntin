@@ -10,7 +10,7 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { prefs, savePrefs, sessionChoices } from './settings.svelte'
 import { unsaved } from './files.svelte'
 import { limitName } from './limits'
-import { loadLimits, reading } from './limits.svelte'
+import { loadLimits, named, reading } from './limits.svelte'
 import { grid, SLOTS, validTree } from './layout'
 import { about, store, type WorkTab } from './store.svelte'
 import { asking, busyNow, glance, menuLines, printed, typed, createTerminal, dropTerminal, covered, markedTab, output, stretch } from './terminals'
@@ -967,10 +967,12 @@ function onStatus(s: Session, e: Hook) {
   const same = JSON.stringify(e.rate_limits ?? null), before = lastLimits.get(s.id)
   if (same === before || same === 'null') return
   lastLimits.set(s.id, same)
-  for (const [part, minutes] of [['five_hour', 300], ['seven_day', 10_080]] as const) {
+  const parts = ([['five_hour', 300], ['seven_day', 10_080]] as const).filter(([p]) => typeof e.rate_limits[p]?.used_percentage === 'number')
+  for (const [part, minutes] of parts) {
     const l = e.rate_limits[part]
-    if (typeof l?.used_percentage === 'number') reading({ key: `claude ${minutes}`, agent: 'claude', name: limitName(minutes), used: Math.round(l.used_percentage), reset: typeof l.resets_at === 'number' ? l.resets_at * 1000 : 0, length: minutes * 60_000 }, before !== undefined)
+    reading({ key: `claude ${minutes}`, agent: 'claude', name: limitName(minutes), used: Math.round(l.used_percentage), reset: typeof l.resets_at === 'number' ? l.resets_at * 1000 : 0, length: minutes * 60_000 }, before !== undefined)
   }
+  named('claude', parts.map(([, minutes]) => `claude ${minutes}`))
 }
 const lastLimits = new Map<string, string>()
 
