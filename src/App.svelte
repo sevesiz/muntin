@@ -52,8 +52,11 @@
     if (!control(e) || e.altKey) return
     // The same with Caps Lock, and while typing Korean.
     const k = /^Key[A-Z]$/.test(e.code) && !/^[a-z]$/i.test(e.key) ? e.code[3]!.toLowerCase() : e.key.toLowerCase()
+    // Where the key is, as some keyboards need Shift for a digit.
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1]
     const inTerminal = (e.target as Element).closest?.('.xterm')
     if (e.key === 'Tab') { e.preventDefault(); store.stepTab(e.shiftKey ? -1 : 1) }
+    else if (digit && !e.shiftKey) { e.preventDefault(); store.nthTab(+digit) }
     else if (k === 't' && !e.shiftKey && !inTerminal) { e.preventDefault(); store.addTab() }
     else if (k === 't' && e.shiftKey) { e.preventDefault(); store.reopenTab() }
     else if (k === 'm' && !e.shiftKey && !inTerminal) { e.preventDefault(); if (store.room && document.activeElement?.closest('.room')) { prefs.side = ''; savePrefs() } else openManager() }

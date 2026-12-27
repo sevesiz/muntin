@@ -273,6 +273,8 @@ export class Store {
   phoneTabs() { return this.allTabs().map((t) => { const v = this.view(t); return { id: t.id, name: this.tabTitle(t), ids: slotsOf(v.tree).flatMap((i) => { const c = v.cells[i]; return c?.kind === 'session' ? [c.id] : [] }) } }) }
   goTab(id: string) { if (id !== this.tab) this.useTabs(this.allTabs(), id) }
   stepTab(by: number) { const i = this.tabs.findIndex((t) => t.id === this.tab), n = this.tabs.length; this.goTab(this.tabs[(i + by + n) % n]!.id) }
+  /** As in a browser: 9 is the last one, however many there are. */
+  nthTab(n: number) { const t = n === 9 ? this.tabs.at(-1) : this.tabs[n - 1]; if (t) this.goTab(t.id) }
   addTab(name = '') { const t = blankTab(name); this.useTabs([...this.allTabs(), t], t.id) }
   /** Only the layout goes. The sessions in it keep running. */
   closeTab(id: string) {
