@@ -47,7 +47,7 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 Turn this on in Settings > Phone, and scan a code with the phone's camera. The phone then shows what the window does: every tab, which sessions need you, work or are done, and each conversation as it goes on.
 
 - **Files open there too.** Tap a name in a conversation to read text and Markdown, or see pictures and PDFs. Pictures that Claude or Codex sends appear in the conversation itself.
-- **For reading, so far.** To answer a question or a permission request, you still need the computer, or Remote Control.
+- **Reply and allow from there**, once you turn that on for the phone. You see the whole command or edit, and allow it once or deny it, answer questions, approve plans, and send messages. A new phone only reads.
 - It needs [Tailscale](https://tailscale.com) on both, signed in to the same account, and Muntin open on the computer. [How it is protected](#privacy)
 
 **Steer it without typing commands**
@@ -135,7 +135,7 @@ Muntin has no server, account or telemetry. To look for updates, it asks GitHub 
 
 It reads Claude Code's files in `~/.claude`, changes its settings file only when you change a default in Settings, and keeps its own settings on your computer: preferences and saved prompts in `Documents\Muntin\settings.json`, which you can copy to another computer, and what belongs to your sessions in its data folder. With Codex, it asks Codex's own program for sessions and settings and doesn't read its files. Pasted images are saved in `%TEMP%\muntin-images` so that Claude can read them, and Muntin doesn't delete them.
 
-The page for your phone is off until you turn it on. It then listens only on this computer's Tailscale address, never on your Wi-Fi or the internet, and Tailscale encrypts the way there. A phone must also be added with a code that works once and for five minutes, and you can remove it at any time. It can read the conversations that are open in Muntin, and only those files that such a conversation names. It can't change anything. Anyone who can use an added phone sees all of that, so lock your phone.
+The page for your phone is off until you turn it on. It then listens only on this computer's Tailscale address, never on your Wi-Fi or the internet, and Tailscale encrypts the way there. A phone must also be added with a code that works once and for five minutes, and you can remove it at any time. It can read the conversations that are open in Muntin, and only those files that such a conversation names. It can't change anything until you turn on *Reply and allow* for that phone, on the computer. Then it can also send messages, answer questions and allow requests one at a time. It can't choose *Always allow* or auto mode, and Muntin's log notes each answer with the phone's name. Anyone who can use an added phone can do the same, so lock your phone, and remove it in Settings if you lose it.
 
 Command monitors run the commands you type, on a timer, with your permissions.
 

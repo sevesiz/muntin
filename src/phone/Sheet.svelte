@@ -5,6 +5,9 @@
   import { link } from './link.svelte'
   import type { Row, Want } from '../lib/phone'
   let { row, want, onclose }: { row: Row; want: Want; onclose: () => void } = $props()
+  /** The overview has only the first words of it. */
+  let whole = $state.raw<Want>(), problem = $state('')
+  $effect(() => { const { request } = want; void link.ask<{ want?: Want }>('want', { session: row.id }).then((a) => { if (a.want?.request === request) whole = a.want; problem = '' }, (e) => { problem = String(e) }) })
   const show = (el: HTMLDialogElement) => { el.showModal(); return () => el.close() }
 </script>
 
@@ -14,7 +17,7 @@
     <header><div><h2>{row.name}</h2><p>{row.place}{row.codex ? ', Codex' : ''}</p></div><button class="icon" aria-label="Close" onclick={onclose}><Icon name="close" /></button></header>
     {#if row.asked}<section><h3>You asked</h3><p class="clamp">{row.asked}</p></section>{/if}
     {#if row.last && want.kind !== 'plan'}<section><h3>{row.codex ? 'Codex' : 'Claude'} said</h3><p class="clamp">{row.last}</p></section>{/if}
-    <Wants {want} />
+    {#if whole?.request === want.request}<Wants want={whole} session={row.id} codex={row.codex} />{:else}<p>{problem || want.text}</p>{/if}
     <button class="btn" onclick={() => { link.go({ session: row.id }); onclose() }}>Open the session</button>
   </div>
 </dialog>

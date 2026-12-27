@@ -1,7 +1,7 @@
 <script lang="ts">
   import { renderSVG } from 'uqr'
   import { ago } from '../phone'
-  import { newCode, phone, removeDevice } from '../phone.svelte'
+  import { letAct, newCode, phone, removeDevice } from '../phone.svelte'
   import { onPhone, prefs, savePrefs } from '../settings.svelte'
   import { opener } from '../opener'
   let now = $state(Date.now())
@@ -28,9 +28,9 @@
       {/if}
     </div>
     {#each phone.devices as d (d.id)}
-      <div class="row"><span class="who">{d.name}<small>{now - d.used < 60_000 ? 'Here now' : `Last here ${ago(d.used, now)} ago`}</small></span><button class="btn" onclick={() => removeDevice(d.id)}>Remove</button></div>
+      <div class="row"><span class="who">{d.name}<small>{now - d.used < 60_000 ? 'Here now' : `Last here ${ago(d.used, now)} ago`}</small></span><label class="act"><input type="checkbox" checked={d.act} onchange={(e) => letAct(d.id, e.currentTarget.checked)} />Reply and allow</label><button class="btn" onclick={() => removeDevice(d.id)}>Remove</button></div>
     {:else}<p>No phone has been added yet.</p>{/each}
-    <p>The phone can read conversations, and open files that they name. Answering from there comes in a later version.</p>
+    <p>A phone can read conversations, and open files that they name. With <b>Reply and allow</b> it can also send messages, answer questions and allow what a session asks for. That runs commands on this computer, so turn it on only for a phone that locks itself.</p>
   {:else}<p>Starting</p>{/if}
 {/if}
 
@@ -40,6 +40,6 @@
   .add { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); } .add > div:last-child { flex: 1; min-width: 200px; }
   /* Cameras expect dark on light, in the dark theme too. */
   .qr { width: 190px; height: 190px; border-radius: 10px; overflow: hidden; background: #fff; border: 1px solid var(--line); } .qr :global(svg) { display: block; width: 100%; height: 100%; }
-  h3 { margin: 0; font-size: 15px; } .add p { margin-top: 6px; } .address { font-family: var(--mono); } .who { overflow-wrap: anywhere; }
+  h3 { margin: 0; font-size: 15px; } .add p { margin-top: 6px; } .address { font-family: var(--mono); } .who { flex: 1; overflow-wrap: anywhere; } .act { display: flex; align-items: center; gap: 8px; cursor: pointer; } .act input { width: 16px; height: 16px; accent-color: var(--accent); }
   .link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; font-size: inherit; }
 </style>

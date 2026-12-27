@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ago, mentions, merge, pictureOf, rowOf, sorted, talkOf, version, wantOf } from '../src/lib/phone.ts'
+import { ago, mentions, merge, pictureOf, replyOf, rowOf, sorted, talkOf, version, wantOf } from '../src/lib/phone.ts'
 import type { Block, Session, Turn } from '../src/lib/types.ts'
 
 const turn = (id: string, role: Turn['role'], ...blocks: Block[]): Turn => ({ id, role, blocks })
@@ -15,9 +15,30 @@ test('sessions that wait come first, then those that work', () => {
 test('what a session waits for', () => {
   const waits = (...blocks: Block[]) => wantOf(session(talk(1), { status: 'waiting', ask: turn('a', 'claude', ...blocks) as Session['ask'] }))
   assert.equal(wantOf(session(talk(1))), undefined)
-  assert.deepEqual(waits({ t: 'ask', command: 'npm test', reason: 'Runs it' }), { kind: 'command', text: 'npm test', why: 'Runs it' })
-  assert.equal(waits({ t: 'diff', file: 'a.ts', lines: [] }, { t: 'ask', command: 'Edit', reason: '' })!.text, 'Edit a.ts')
+  assert.deepEqual(waits({ t: 'ask', command: 'npm test', reason: 'Runs it' }), { kind: 'command', text: 'npm test', request: '' })
   assert.equal(waits()!.kind, 'other')
+})
+test('an answer from the phone fits only the request that it was given for', () => {
+  const s = (...blocks: Block[]) => session(talk(1), { status: 'waiting', ask: { request: 'r1', blocks } }), ask: Block = { t: 'ask', command: 'npm test', reason: '' }
+  const run = s({ t: 'diff', file: 'a.ts', lines: [['+', 'x']] }, ask)
+  assert.equal(wantOf(run, true)!.blocks!.length, 2, 'all of what is asked is shown')
+  assert.deepEqual(replyOf(run, { request: 'r1', allow: true }), { allow: true, block: ask })
+  assert.throws(() => replyOf(run, { request: 'r0', allow: true }))
+  assert.throws(() => replyOf(run, { allow: true }))
+  assert.throws(() => replyOf(run, { request: 'r1', allow: 'yes' }))
+  assert.throws(() => replyOf(session(talk(1)), { request: '', allow: true }))
+  // What can't be shown whole, or needs the computer's screen, isn't allowed from afar.
+  const long = s({ t: 'code', lang: 'a', text: 'x'.repeat(70_000) }, ask)
+  assert.deepEqual([wantOf(long, true)!.only, wantOf(long, true)!.blocks], ['long', undefined])
+  assert.throws(() => replyOf(long, { request: 'r1', allow: true }))
+  assert.throws(() => replyOf(s({ ...ask, here: true }), { request: 'r1', allow: true }))
+  const plan = s({ t: 'plan', text: 'Do it', auto: true })
+  assert.deepEqual(replyOf(plan, { request: 'r1', mode: 'default' }), { mode: 'default' })
+  assert.throws(() => replyOf(plan, { request: 'r1', mode: 'auto' }))
+  assert.match((replyOf(plan, { request: 'r1', change: 'less' }) as { no: string }).no, /less$/)
+  const two = s({ t: 'question', questions: [{ question: 'A?', options: [] }, { question: 'B?', options: [], optional: true }] })
+  assert.deepEqual(replyOf(two, { request: 'r1', answers: { 'A?': 'x', 'B?': '', 'C?': 'more' } }), { answers: { 'A?': 'x', 'B?': '' } })
+  assert.throws(() => replyOf(two, { request: 'r1', answers: { 'B?': 'x' } }))
 })
 test('only what is new goes to the phone, and it fits what is there', () => {
   const s = session(talk(20)), first = talkOf(s, false, 12)

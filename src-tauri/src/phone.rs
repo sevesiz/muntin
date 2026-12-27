@@ -32,7 +32,9 @@ const MAX_TEXT: usize = 2_000_000;
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Device { id: String, name: String, /// Only a hash of its key is kept.
-    key: String, added: u64, used: u64 }
+    key: String, added: u64, used: u64,
+    /// It may also reply and answer requests. Only the computer can turn this on.
+    #[serde(default)] act: bool }
 struct Code { hash: String, at: Instant, tries: u8 }
 
 pub struct Phone(Arc<Shared>);
@@ -63,25 +65,28 @@ fn hash(text: &str) -> String { Sha256::digest(text.as_bytes()).iter().map(|b| f
 /// 244 random bits.
 fn secret() -> String { format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple()) }
 
+struct Who { name: String, act: bool }
 impl Shared {
     fn save(&self) {
-        let (Some(file), list) = (self.file.lock().unwrap().clone(), self.devices.lock().unwrap().clone()) else { return };
+        let Some(file) = self.file.lock().unwrap().clone() else { return };
+        // Held until it is written, so an older list never replaces one from which a right was just taken.
+        let list = self.devices.lock().unwrap();
         let new = file.with_extension("new");
-        if let Err(e) = serde_json::to_vec_pretty(&list).map_err(std::io::Error::from).and_then(|t| std::fs::write(&new, t)).and_then(|()| std::fs::rename(&new, &file)) { eprintln!("phone devices: {e}") }
+        if let Err(e) = serde_json::to_vec_pretty(&*list).map_err(std::io::Error::from).and_then(|t| std::fs::write(&new, t)).and_then(|()| std::fs::rename(&new, &file)) { eprintln!("phone devices: {e}") }
     }
     fn tell(&self, v: Value) -> bool { self.window.lock().unwrap().as_ref().is_some_and(|w| w.send(v).is_ok()) }
     /// The device whose key came with a request.
-    fn who(&self, headers: &HeaderMap) -> Option<String> {
+    fn who(&self, headers: &HeaderMap) -> Option<Who> {
         let key = headers.get_all(header::COOKIE).iter().filter_map(|c| c.to_str().ok()).flat_map(|c| c.split(';')).find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('='))?;
         // Compared as hashes, so how long it takes says nothing about the key.
         let key = hash(key);
         let mut list = self.devices.lock().unwrap();
         let d = list.iter_mut().find(|d| d.key == key)?;
-        let (id, stale) = (d.id.clone(), now().saturating_sub(d.used) > 600_000);
+        let (who, stale) = (Who { name: d.name.clone(), act: d.act }, now().saturating_sub(d.used) > 600_000);
         d.used = now();
         drop(list);
         if stale { self.save() }
-        Some(id)
+        Some(who)
     }
     /// Trades the code from the screen for a key.
     fn pair(&self, code: &str, name: &str) -> Option<(Device, String)> {
@@ -91,7 +96,7 @@ impl Shared {
         if open.hash != hash(code) { open.tries += 1; return None }
         *c = None;
         let (key, name) = (secret(), name.chars().filter(|c| !c.is_control()).take(40).collect::<String>());
-        let d = Device { id: uuid::Uuid::new_v4().to_string(), name: if name.trim().is_empty() { "Phone".into() } else { name.trim().into() }, key: hash(&key), added: now(), used: now() };
+        let d = Device { id: uuid::Uuid::new_v4().to_string(), name: if name.trim().is_empty() { "Phone".into() } else { name.trim().into() }, key: hash(&key), added: now(), used: now(), act: false };
         self.devices.lock().unwrap().push(d.clone());
         self.save();
         Some((d, key))
@@ -172,9 +177,17 @@ pub fn phone_code(phone: tauri::State<'_, Phone>) -> Result<String, String> {
     Ok(format!("http://{addr}/#pair={code}"))
 }
 #[derive(Serialize)]
-pub struct Known { id: String, name: String, added: u64, used: u64 }
+pub struct Known { id: String, name: String, added: u64, used: u64, act: bool }
 #[tauri::command(async)]
-pub fn phone_devices(phone: tauri::State<'_, Phone>) -> Vec<Known> { phone.0.devices.lock().unwrap().iter().map(|d| Known { id: d.id.clone(), name: d.name.clone(), added: d.added, used: d.used }).collect() }
+pub fn phone_devices(phone: tauri::State<'_, Phone>) -> Vec<Known> { phone.0.devices.lock().unwrap().iter().map(|d| Known { id: d.id.clone(), name: d.name.clone(), added: d.added, used: d.used, act: d.act }).collect() }
+/// Lets a device reply and answer requests, or only read.
+#[tauri::command(async)]
+pub fn phone_act(phone: tauri::State<'_, Phone>, id: String, on: bool) {
+    if let Some(d) = phone.0.devices.lock().unwrap().iter_mut().find(|d| d.id == id) { d.act = on }
+    phone.0.save();
+    // It hears of it now.
+    phone.0.state.send_modify(|s| s.0 += 1);
+}
 #[tauri::command(async)]
 pub fn phone_remove(phone: tauri::State<'_, Phone>, id: String) {
     phone.0.devices.lock().unwrap().retain(|d| d.id != id);
@@ -246,12 +259,20 @@ async fn state(State(site): State<Site>, Query(q): Query<After>, headers: Header
     let ready = |s: &(u64, String)| Some(s.0) != q.after && !s.1.is_empty();
     let got = tokio::time::timeout(HOLD, news.wait_for(ready)).await.ok().and_then(Result::ok).map(|s| s.clone());
     // It may have been removed while it waited.
-    if site.shared.who(&headers).is_none() { return StatusCode::UNAUTHORIZED.into_response() }
-    match got { Some((n, s)) => ([(header::CONTENT_TYPE, "application/json")], format!(r#"{{"n":{n},"state":{s}}}"#)).into_response(), None => StatusCode::NO_CONTENT.into_response() }
+    let Some(who) = site.shared.who(&headers) else { return StatusCode::UNAUTHORIZED.into_response() };
+    match got { Some((n, s)) => ([(header::CONTENT_TYPE, "application/json")], format!(r#"{{"n":{n},"act":{},"state":{s}}}"#, who.act)).into_response(), None => StatusCode::NO_CONTENT.into_response() }
 }
-async fn question(State(site): State<Site>, Json(v): Json<Value>) -> Response {
-    // These come only from here.
-    if !v.is_object() || matches!(v["what"].as_str(), None | Some("here" | "paired" | "place")) { return StatusCode::BAD_REQUEST.into_response() }
+async fn question(State(site): State<Site>, headers: HeaderMap, Json(mut v): Json<Value>) -> Response {
+    let Some(who) = site.shared.who(&headers) else { return StatusCode::UNAUTHORIZED.into_response() };
+    if !v.is_object() { return StatusCode::BAD_REQUEST.into_response() }
+    match v["what"].as_str() {
+        Some("session" | "want" | "picture" | "find") => {}
+        Some("send" | "answer") if who.act => {}
+        Some("send" | "answer") => return StatusCode::FORBIDDEN.into_response(),
+        _ => return StatusCode::BAD_REQUEST.into_response(),
+    }
+    // Whatever the phone wrote there.
+    v["by"] = json!(who.name);
     match site.shared.ask(v).await { Ok(a) => Json(a).into_response(), Err(e) => e.into_response() }
 }
 
@@ -326,14 +347,15 @@ mod tests {
         set("a", Instant::now());
         let (d, key) = p.pair("a", " My\n phone ").unwrap();
         assert_eq!(d.name, "My phone");
+        assert!(!d.act, "a new phone only reads");
         assert!(!serde_json::to_string(&d).unwrap().contains(&key), "the key itself is never kept");
         assert!(p.pair("a", "x").is_none());
         set("b", Instant::now());
         for _ in 0..TRIES { assert!(p.pair("c", "x").is_none()) }
         assert!(p.pair("b", "x").is_none());
         if let Some(old) = Instant::now().checked_sub(CODE_LIFE + Duration::from_secs(1)) { set("d", old); assert!(p.pair("d", "x").is_none()) }
-        let with = |c: String| { let mut h = HeaderMap::new(); h.insert(header::COOKIE, c.parse().unwrap()); p.who(&h) };
-        assert_eq!(with(format!("other=1; muntin={key}")), Some(d.id));
+        let with = |c: String| { let mut h = HeaderMap::new(); h.insert(header::COOKIE, c.parse().unwrap()); p.who(&h).map(|w| w.name) };
+        assert_eq!(with(format!("other=1; muntin={key}")), Some("My phone".into()));
         assert_eq!(with(format!("xmuntin={key}")), None);
         assert_eq!(with("muntin=".into()), None);
     }
@@ -376,10 +398,28 @@ mod tests {
         assert!(line.contains("HttpOnly") && line.contains("SameSite=Strict"));
         let cookie = format!("Cookie: {}\r\n", line.split_once(": ").unwrap().1.split(';').next().unwrap());
         p.state.send_replace((7, r#"{"a":1}"#.into()));
-        assert!(say("GET /api/state?after=3", &host, &cookie, "").ends_with(r#"{"n":7,"state":{"a":1}}"#));
+        assert!(say("GET /api/state?after=3", &host, &cookie, "").ends_with(r#"{"n":7,"act":false,"state":{"a":1}}"#));
         // Nothing answers without a window, and a phone can't ask what only the server may.
         assert_eq!(code(&say("POST /api/ask", &host, &cookie, r#"{"what":"session"}"#)), "504");
         assert_eq!(code(&say("POST /api/ask", &host, &cookie, r#"{"what":"place"}"#)), "400");
+        // It only reads until the computer allows more.
+        for what in ["send", "answer"] {
+            let ask = || code(&say("POST /api/ask", &host, &cookie, &format!(r#"{{"what":"{what}","session":"a"}}"#)));
+            p.devices.lock().unwrap()[0].act = false;
+            assert_eq!(ask(), "403");
+            p.devices.lock().unwrap()[0].act = true;
+            assert_eq!(ask(), "504");
+        }
+        // The window hears the name that this server knows.
+        let (tx, rx) = std::sync::mpsc::channel();
+        *p.window.lock().unwrap() = Some(Channel::new(move |b| { let _ = tx.send(b.deserialize::<Value>().unwrap()); Ok(()) }));
+        let got = std::thread::scope(|s| {
+            s.spawn(|| say("POST /api/ask", &host, &cookie, r#"{"what":"send","by":"The boss","id":"x"}"#));
+            let v = rx.recv().unwrap();
+            let _ = p.asked.lock().unwrap().remove(v["id"].as_str().unwrap()).unwrap().send(json!({}));
+            v
+        });
+        assert_eq!((got["by"].as_str(), got["id"] == "x"), (Some("P"), false));
         p.devices.lock().unwrap().clear();
         assert_eq!(code(&say("GET /api/state", &host, &cookie, "")), "401");
     }

@@ -10,6 +10,8 @@ const parse = (hash: string): Spot => {
   if (q.has('session')) return { at: 'session', id: q.get('session')! }
   return q.has('manager') ? { at: 'manager' } : { at: 'home' }
 }
+function kept(): Record<string, string> { try { return JSON.parse(sessionStorage.getItem('muntin.drafts') ?? '{}') } catch { return {} } }
+type Choices = { picked: Record<number, string[]>; other: Record<number, string>; own: Record<number, boolean>; change: string }
 class Link {
   overview = $state.raw<Overview | null>(null)
   /** `new`: this phone wasn't added, or was removed. `lost`: the computer doesn't answer. */
@@ -20,6 +22,11 @@ class Link {
   talks = $state.raw<Record<string, Talk>>({})
   /** The code from the QR code. It leaves the address at once. */
   code = $state(new URLSearchParams(location.hash.slice(1)).get('pair') ?? '')
+  /** This phone may reply and answer. The computer decides that, and checks it each time. */
+  act = $state(false)
+  /** Words that weren't sent yet, by session. */
+  drafts = $state<Record<string, string>>(kept())
+  private choices = new Map<string, Choices>()
   private n: number | undefined
   private turn = 0
   private wait?: AbortController
@@ -47,7 +54,7 @@ class Link {
         const q = new URLSearchParams({ open: this.open, ...(this.n !== undefined && { after: String(this.n) }) })
         const r = await fetch(`/api/state?${q}`, { signal: AbortSignal.any([this.wait.signal, AbortSignal.timeout(40_000)]) })
         if (r.status === 401) { this.state = 'new'; this.overview = null; this.talks = {}; return }
-        if (r.status === 200) { const got = await r.json(); this.n = got.n; this.overview = got.state; this.now = Date.now() }
+        if (r.status === 200) { const got = await r.json(); this.n = got.n; this.overview = got.state; this.act = !!got.act; this.now = Date.now() }
         else if (r.status !== 204) throw r.status
         if (this.overview) this.state = 'on'
       } catch (e) {
@@ -68,11 +75,22 @@ class Link {
   }
   async ask<T>(what: string, q: Record<string, unknown>): Promise<T> {
     const r = await fetch('/api/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...q, what }) })
+    if (r.status === 403) { this.act = false; throw 'This phone only reads. That can be changed on the computer, in Settings > Phone.' }
     if (!r.ok) throw 'The computer doesn’t answer.'
     const a = await r.json()
     if (a?.error) throw a.error
     return a
   }
+  /** What was chosen for a request so far. */
+  chosen(request: string): Choices {
+    const was = this.choices.get(request)
+    if (was) return was
+    const now: Choices = $state({ picked: {}, other: {}, own: {}, change: '' })
+    this.choices.set(request, now)
+    return now
+  }
+  forget(request: string) { this.choices.delete(request) }
+  draft(id: string, text: string) { this.drafts[id] = text; try { sessionStorage.setItem('muntin.drafts', JSON.stringify(this.drafts)) } catch { /* Then a reload loses it. */ } }
   private asking = new Set<string>()
   /** Reads a conversation. What is already here stays, apart from the last exchange. */
   async read(id: string, count: number, earlier = false) {

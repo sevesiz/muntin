@@ -14,7 +14,7 @@
   <Mark size={48} />
   {#if link.code}
     <h1>Connect to your computer</h1>
-    <p>This phone will see your sessions, and the files that they name.</p>
+    <p>This phone will see your sessions, and the files that they name. Whether it can also reply is up to a setting on the computer.</p>
     <p class="dim">The conversations stay on the computer. You can remove this phone there at any time.</p>
     <form onsubmit={add}><label for="name">Name of this phone</label><input id="name" class="field" maxlength="40" bind:value={name} />{#if problem}<p class="bad" role="alert">{problem}</p>{/if}<button class="btn go" disabled={busy}>Connect</button></form>
   {:else}

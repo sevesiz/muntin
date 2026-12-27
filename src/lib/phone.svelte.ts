@@ -1,12 +1,12 @@
 /** The window's side of the phone: it answers what src-tauri/src/phone.rs passes on. */
 import { activity, gist } from './activity'
 import { opener } from './opener'
-import { mentions, pictureOf, rowOf, sorted, talkOf, type Overview, type Row } from './phone'
+import { mentions, pictureOf, replyOf, rowOf, sorted, talkOf, wantOf, type Overview, type Row } from './phone'
 import { onPhone, prefs } from './settings.svelte'
 import { store } from './store.svelte'
 import type { Session } from './types'
 
-type Device = { id: string; name: string; added: number; used: number }
+type Device = { id: string; name: string; added: number; used: number; act: boolean }
 type Ask = { id: string; what: string; [k: string]: unknown }
 export type Hands = { load(s: Session): Promise<void>; earlier(id: string): Promise<void>; invoke<T>(name: string, args?: Record<string, unknown>): Promise<T>; channel(on: (v: Ask) => void): unknown }
 export const phone = $state({ running: false, address: '', computer: 'This computer', /** Why it isn't running. */ error: '', devices: [] as Device[], url: '', until: 0 })
@@ -30,7 +30,31 @@ export function overview(): Overview {
   return { computer: phone.computer, palette: prefs.palette, tabs: tabs.filter((t) => t.ids.length).map(({ id, name }) => ({ id, name })), rows: sorted(rows), manager: store.get(prefs.manager) ? prefs.manager : '' }
 }
 
-/** What a phone may ask. Nothing here changes anything. */
+/** Messages that arrived. A phone that lost its connection sends the same one again. */
+const taken = new Map<string, Promise<unknown>>()
+async function send(s: Session, text: string) {
+  if (!text.trim() || text.length > 30_000) throw 'This message is empty or too long.'
+  if (s.ask || s.blocked || s.status === 'waiting') throw 'It waits for an answer first.'
+  if (s.run === 'elsewhere') throw 'Another program has this session open.'
+  if (store.raw[s.id]) throw 'Its terminal is open on the computer.'
+  // Most of the others open something on the computer's screen.
+  const command = /^\/[\w:.-]+(?=\s|$)/.exec(text)?.[0]
+  if (command && command !== '/compact' && !(await store.addedIn(s.folder, s.agent)).some((c) => c.name === command)) throw `${command} works only on the computer. From here, skills, your own commands and /compact do.`
+  store.send(s.id, text, [])
+  return {}
+}
+function reply(s: Session, q: Ask) {
+  const r = replyOf(s, q)
+  // The window ignores an answer that comes too soon to have been read.
+  if (Date.now() - (s.askedAt ?? 0) < 400) throw 'This has just changed. Look at it again.'
+  const what = 'allow' in r ? (r.allow ? 'allowed' : 'denied') : 'mode' in r ? 'approved the plan of' : 'answered', about = wantOf(s)!.text.split('\n')[0]!
+  if ('allow' in r) store.answer(s.id, r.block, r.allow ? 'once' : 'denied')
+  else store.respond(s.id, r)
+  store.notify('note', `“${q.by}” ${what} ${'mode' in r ? `“${s.title}”` : about}`, s.id)
+  return {}
+}
+
+/** What a phone may ask. The server passes 'send' and 'answer' on only for phones that may. */
 export async function answer(q: Ask): Promise<unknown> {
   switch (q.what) {
     case 'session': {
@@ -39,6 +63,18 @@ export async function answer(q: Ask): Promise<unknown> {
       await hands?.load(s)
       if (q.earlier && s.more) await hands?.earlier(s.id)
       return talkOf(s, store.busy(s), count, typeof q.since === 'string' ? q.since : undefined)
+    }
+    case 'want': return { want: wantOf(known(q.session), true) }
+    case 'answer': return reply(known(q.session), q)
+    case 'send': {
+      const s = known(q.session), key = String(q.key)
+      const was = taken.get(key)
+      if (was) return was
+      const now = send(s, String(q.text ?? ''))
+      taken.set(key, now)
+      now.catch(() => taken.delete(key))
+      if (taken.size > 100) taken.delete(taken.keys().next().value!)
+      return now
     }
     case 'picture': return { src: pictureOf(known(q.session), String(q.turn), String(q.ref)) ?? '' }
     case 'find': {
@@ -70,7 +106,7 @@ async function news() {
 
 async function heard(q: Ask) {
   if (q.what === 'here') { here = Date.now(); if (typeof q.open === 'string') open = q.open; return news() }
-  if (q.what === 'paired') { phone.url = ''; void devices(); return store.notify('note', `“${q.name}” can now see Muntin.`) }
+  if (q.what === 'paired') { phone.url = ''; void devices(); return store.notify('note', `“${q.name}” can now see Muntin. It only reads until you allow more in Settings > Phone.`) }
   const a = await answer(q).catch((e) => ({ error: String(e) }))
   await hands!.invoke('phone_reply', { id: q.id, answer: a })
 }
@@ -88,6 +124,7 @@ async function settle() {
   } catch (e) { Object.assign(phone, { running: false, error: String(e) }) } finally { starting = false }
 }
 export async function newCode() { phone.url = (await hands?.invoke<string>('phone_code')) ?? ''; phone.until = Date.now() + 300_000 }
+export async function letAct(id: string, on: boolean) { await hands?.invoke('phone_act', { id, on }); await devices() }
 export async function removeDevice(id: string) { await hands?.invoke('phone_remove', { id }); await devices() }
 export function connectPhone(h: Hands) {
   hands = h
