@@ -2,6 +2,9 @@
 
 A Windows window for the Claude Code CLI. See every session in one list, put up to 16 on screen, and watch what each one and its agents are doing.
 
+[![Watch the one-minute video: which session needs you?](docs/video.png)](https://youtu.be/YWJSzXwrFAY)
+*One minute, with sample data.*
+
 ![Five overlapping terminal windows, next to the same work arranged in one Muntin window](docs/before-after.png)
 *An illustration with sample data.*
 
