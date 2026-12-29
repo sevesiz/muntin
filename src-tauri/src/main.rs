@@ -102,6 +102,8 @@ fn install_claude() -> Result<(), String> {
     let mut cmd = {
         use std::os::windows::process::CommandExt;
         let mut cmd = std::process::Command::new("powershell.exe");
+        // Started from PowerShell 7, Muntin has its module path, with which Windows PowerShell can't find Get-FileHash.
+        cmd.env_remove("PSModulePath");
         cmd.args(["-NoProfile", "-NoExit", "-Command", "irm https://claude.ai/install.ps1 | iex"]).creation_flags(0x10); // CREATE_NEW_CONSOLE
         cmd
     };
