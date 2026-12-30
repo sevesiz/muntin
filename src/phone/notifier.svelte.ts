@@ -1,8 +1,8 @@
+import { inApp, iPhone } from './installer.svelte'
+
 /** Notifications on this phone. The computer sends them through the service of this browser's maker. */
 export type Alerts = 'http' | 'home' | 'none' | 'denied' | 'off' | 'on'
 type Wishes = { key: string; on: boolean; done: boolean }
-const iPhone = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
-const app = () => matchMedia('(display-mode: standalone)').matches
 async function tell(method: string, body?: unknown, path = '/api/push'): Promise<Response> {
   const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).catch(() => { throw 'The computer doesn’t answer.' })
   if (!r.ok) throw (await r.text().catch(() => '')) || 'The computer refused it.'
@@ -15,7 +15,7 @@ class Notifier {
   async look() {
     this.problem = ''
     if (!isSecureContext) { this.state = 'http'; return }
-    if (iPhone && !app()) { this.state = 'home'; return }
+    if (iPhone && !inApp()) { this.state = 'home'; return }
     if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) { this.state = 'none'; return }
     if (Notification.permission === 'denied') { this.state = 'denied'; return }
     await this.run(async () => {

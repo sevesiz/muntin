@@ -3,7 +3,9 @@
   import Mark from '../lib/ui/Mark.svelte'
   import { ago, type Overview, type Row, type State } from '../lib/phone'
   import Alerts from './Alerts.svelte'
+  import Install from './Install.svelte'
   import Sheet from './Sheet.svelte'
+  import { install } from './installer.svelte'
   import { link } from './link.svelte'
   import { view } from './view.svelte'
   let { o }: { o: Overview } = $props()
@@ -14,7 +16,7 @@
   const kinds: [State, string][] = [['needs', 'need you'], ['working', 'working'], ['done', 'done']]
   const heads: Record<State, string> = { needs: 'Needs you', working: 'Working', done: 'Done' }
   const waits = (id: string) => o.rows.filter((r) => r.state === 'needs' && (!id || r.tabs.includes(id))).length
-  let up = $state(''), bell = $state(false)
+  let up = $state(''), bell = $state(false), adding = $state(false)
   const sheet = $derived(o.rows.find((r) => r.id === up && r.want))
   const time = (r: Row) => ago(r.at, link.now)
   const foot = (r: Row) => (r.state === 'needs' ? 'Needs you' : r.state === 'working' ? (time(r) && time(r) !== 'now' ? `Working, ${time(r)}` : 'Working') : r.at ? `Done, ${time(r) === 'now' ? 'just now' : `${time(r)} ago`}` : 'Ready')
@@ -50,9 +52,11 @@
     {/each}
   {/if}
   {#if !shown.length}<p>{view.only ? 'Nothing here.' : tab ? 'This tab has no sessions.' : 'Sessions that are open in Muntin appear here.'}</p>{/if}
+  {#if install.possible && !install.over}<div class="add"><button onclick={() => (adding = true)}><b>Install as an app</b><small>Its own icon, apart from the browser</small></button><button aria-label="Don’t show this again" onclick={() => install.close()}><Icon name="close" /></button></div>{/if}
 </main>
 {#if sheet?.want}<Sheet row={sheet} want={sheet.want} onclose={() => (up = '')} />{/if}
-{#if bell}<Alerts onclose={() => (bell = false)} />{/if}
+{#if bell}<Alerts onclose={() => (bell = false)} oninstall={() => { bell = false; adding = true }} />{/if}
+{#if adding}<Install onclose={() => (adding = false)} />{/if}
 
 <style>
   header { flex: none; padding: 14px 18px 0; border-bottom: 1px solid var(--line); }
@@ -68,5 +72,6 @@
   .text { flex: 1; min-height: 0; font-size: 14px; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; line-clamp: 5; overflow: hidden; overflow-wrap: anywhere; } .foot { flex: none; display: flex; justify-content: space-between; font-size: 14px; font-weight: 600; color: var(--dim); } .foot i { font-style: normal; font-weight: 450; color: var(--dim); }
   h2 { margin: 0; font-size: 15px; color: var(--dim); } .line { width: 100%; min-height: 60px; display: flex; align-items: center; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); text-align: left; } .line > span { flex: 1; } .line b { display: block; font-weight: 600; overflow-wrap: anywhere; } small { display: block; font-size: 14px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .line i { font-style: normal; font-size: 14px; color: var(--dim); white-space: nowrap; }
   p { margin: 0; color: var(--dim); }
+  .add { flex: none; display: flex; margin-top: auto; border-radius: 12px; background: var(--soft); } .add button { min-height: 60px; padding: 8px 14px; text-align: left; } .add button:first-child { flex: 1; min-width: 0; } .add button:last-child { width: 52px; display: grid; place-items: center; color: var(--dim); } .add b { display: block; font-weight: 600; }
   button:active { opacity: .7; }
 </style>

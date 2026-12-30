@@ -1,7 +1,8 @@
 <script lang="ts">
   import Drawer from './Drawer.svelte'
   import { alerts } from './notifier.svelte'
-  let { onclose }: { onclose: () => void } = $props()
+  import { install } from './installer.svelte'
+  let { onclose, oninstall }: { onclose: () => void; oninstall: () => void } = $props()
   $effect(() => { void alerts.look() })
 </script>
 
@@ -22,6 +23,7 @@
     <p class="dim">A notification says which session it is and what it waits for in a few words, not what is in the conversation. The service of your browser’s maker carries it, encrypted.</p>
   {/if}
   {#if alerts.problem}<p class="bad" role="alert">{alerts.problem}</p>{/if}
+  {#if install.possible && alerts.state !== 'home'}<button class="btn" onclick={oninstall}>Install as an app</button>{/if}
 </Drawer>
 
 <style>
