@@ -51,7 +51,7 @@ It can run OpenAI's [Codex](#codex-experimental) beside Claude Code too, if you 
 Turn this on in Settings > Phone, and scan a code with the phone's camera. The phone then shows what the window does: every tab, which sessions need you, work or are done, and each conversation as it goes on.
 
 - **Files open there too.** Tap a name in a conversation to read text and Markdown, or see pictures and PDFs. Pictures that Claude or Codex sends appear in the conversation itself.
-- **Reply and allow from there**, once you turn that on for the phone. You see the whole command or edit, and allow it once or deny it, answer questions, approve plans, and send messages. A message that wasn't read yet can be sent now, edited or canceled. A new phone only reads.
+- **Reply and allow from there**, once you turn that on for the phone. You see the whole command or edit, and allow it once or deny it, answer questions, approve plans, and send messages. Add pictures from the phone, or stop a session that is on the wrong path. A message that wasn't read yet can be sent now, edited or canceled. A new phone only reads.
 - **Get notified** when a session waits for you, and if you like, when it is done. Turn on *Notify your phone* in Settings > Phone, add the phone again, and tap the bell there. An iPhone needs the page on its Home Screen for this.
 - **Install it as an app**, so it has its own icon and your browser stays free for other pages. Tap *Install as an app* on the overview. On Android this needs the secure page that *Notify your phone* turns on.
 - It needs [Tailscale](https://tailscale.com) on both, signed in to the same account, and Muntin open on the computer. [How it is protected](#privacy)

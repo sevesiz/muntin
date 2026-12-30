@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { changed, clock, parts, stages, tally, type Exchange, type Step } from '../lib/exchange'
+  import { apart, attached, changed, clock, parts, stages, tally, type Exchange, type Step } from '../lib/exchange'
   import { lineCount } from '../lib/pastes'
   import { base, source, type Block, type Turn } from '../lib/types'
   import Icon from '../lib/ui/Icon.svelte'
@@ -12,8 +12,8 @@
   let open = $state<Record<number, boolean>>({}), whole = $state(false)
   /** Where a block is, so that its pictures can be asked for. */
   const home = $derived(new Map<Step, Turn>(e.rest.flatMap((t) => t.blocks.map((b) => [b, t] as const))))
-  const attached = /^.*[\\/]muntin-images[\\/][\w-]+\.\w+$/gm
-  const words = (b: Block) => (b.t === 'p' ? b.text.replace(attached, '').trim() : '')
+  const words = (b: Block) => (b.t === 'p' ? apart(b.text).text : '')
+  const pics = $derived(attached(e.ask?.blocks.reduce((n, b) => n + (b.t === 'p' ? apart(b.text).pictures.length : 0), 0) ?? 0))
   const long = $derived(e.ask ? e.ask.blocks.map(words).join('\n').length > 700 : false)
 </script>
 
@@ -35,7 +35,7 @@
         {#each e.ask.blocks as b}{#if b.t === 'p' && b.pasted}<details><summary>Pasted text, {lineCount(b.text)} lines</summary><pre class="scroll out">{b.text}</pre></details>{:else if words(b)}<p>{words(b)}</p>{/if}{/each}
       </div>
       {#if long}<button class="all" onclick={() => (whole = !whole)}>{whole ? 'Show less' : 'Show all of it'}</button>{/if}
-      <small>{clock(e.ask.at)}</small>
+      {#if pics}<small>{pics}</small>{/if}<small>{clock(e.ask.at)}</small>
     </div>
   {/if}
   {#each list as x, i (i)}

@@ -660,6 +660,11 @@ export class Store {
     if (text) this.drafts[id] = [text, this.drafts[id]].filter(Boolean).join('\n\n')
     else if (text === '') this.notify('note', `${s.agent ? 'Codex' : 'Claude'} already has that message.`, id)
   }
+  stop(id: string) {
+    if (this.driver) return this.driver.stop(id)
+    const s = this.get(id)
+    if (s) s.status = 'idle'
+  }
   sendNow(id: string) {
     const s = this.get(id)
     if (!s?.waiting) return

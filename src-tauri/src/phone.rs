@@ -30,6 +30,9 @@ const TRIES: u8 = 5;
 /// How long a phone's question for news stays open before it asks again.
 const HOLD: Duration = Duration::from_secs(25);
 const MAX_FILE: u64 = 60_000_000;
+/// The phone makes its pictures smaller than this.
+const MAX_PICTURE: usize = 10_000_000;
+const MOST_PICTURES: usize = 10;
 const MAX_TEXT: usize = 2_000_000;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -300,6 +303,7 @@ fn router(shared: Arc<Shared>, host: String, scheme: &'static str) -> Router {
         .route("/api/state", get(state))
         .route("/api/ask", post(question))
         .route("/api/file", get(file))
+        .route("/api/picture", post(picture).layer(axum::extract::DefaultBodyLimit::max(MAX_PICTURE)))
         .route("/api/push", get(wishes).post(wish).delete(unwish))
         .route("/api/push/test", post(try_push))
         .layer(middleware::from_fn_with_state(site.clone(), known));
@@ -358,13 +362,30 @@ async fn question(State(site): State<Site>, headers: HeaderMap, Json(mut v): Jso
     if !v.is_object() { return StatusCode::BAD_REQUEST.into_response() }
     match v["what"].as_str() {
         Some("session" | "want" | "picture" | "find") => {}
-        Some("send" | "answer" | "back" | "hurry") if who.act => {}
-        Some("send" | "answer" | "back" | "hurry") => return StatusCode::FORBIDDEN.into_response(),
+        Some("send" | "answer" | "back" | "hurry" | "stop") if who.act => {}
+        Some("send" | "answer" | "back" | "hurry" | "stop") => return StatusCode::FORBIDDEN.into_response(),
         _ => return StatusCode::BAD_REQUEST.into_response(),
+    }
+    // A phone knows only the names of its pictures, so it can't have any other file read.
+    if v["what"] == "send" {
+        let names: Vec<&str> = v["pictures"].as_array().into_iter().flatten().map(|n| n.as_str().unwrap_or_default()).collect();
+        if names.len() > MOST_PICTURES { return StatusCode::BAD_REQUEST.into_response() }
+        let Some(paths) = names.into_iter().map(crate::files::kept_image).collect::<Option<Vec<_>>>() else { return Json(json!({ "error": "A picture is no longer on the computer. Remove it, and add it again." })).into_response() };
+        v["pictures"] = json!(paths);
     }
     // Whatever the phone wrote there.
     v["by"] = json!(who.name);
     match site.shared.ask(v).await { Ok(a) => Json(a).into_response(), Err(e) => e.into_response() }
+}
+
+/// Keeps a picture for a message that follows, which names it.
+async fn picture(State(site): State<Site>, headers: HeaderMap, body: Bytes) -> Response {
+    let Some(who) = site.shared.who(&headers) else { return StatusCode::UNAUTHORIZED.into_response() };
+    if !who.act { return StatusCode::FORBIDDEN.into_response() }
+    match crate::apart(move || crate::files::keep_image(&body)).await {
+        Ok(p) => Json(json!({ "name": p.file_name().map(|n| n.to_string_lossy()) })).into_response(),
+        Err(e) => (StatusCode::UNPROCESSABLE_ENTITY, e).into_response(),
+    }
 }
 
 async fn wishes(State(site): State<Site>, headers: HeaderMap) -> Response {
@@ -531,23 +552,36 @@ mod tests {
         assert_eq!(code(&say("DELETE /api/push", &host, &cookie, "")), "204");
         assert!(p.devices.lock().unwrap()[0].push.is_none());
         // It only reads until the computer allows more.
-        for what in ["send", "answer", "back", "hurry"] {
+        for what in ["send", "answer", "back", "hurry", "stop"] {
             let ask = || code(&say("POST /api/ask", &host, &cookie, &format!(r#"{{"what":"{what}","session":"a"}}"#)));
             p.devices.lock().unwrap()[0].act = false;
             assert_eq!(ask(), "403");
             p.devices.lock().unwrap()[0].act = true;
             assert_eq!(ask(), "504");
         }
+        // Pictures, too. A message can name only those.
+        p.devices.lock().unwrap()[0].act = false;
+        assert_eq!(code(&say("POST /api/picture", &host, &cookie, "GIF89a")), "403");
+        p.devices.lock().unwrap()[0].act = true;
+        assert_eq!(code(&say("POST /api/picture", &host, "", "GIF89a")), "401");
+        assert_eq!(code(&say("POST /api/picture", &host, &cookie, "MZ, a program")), "422");
+        assert_eq!(code(&say("POST /api/picture", &host, &cookie, &format!("GIF89a{}", " ".repeat(300_000)))), "200");
+        assert_eq!(code(&say("POST /api/ask", &host, &cookie, &format!(r#"{{"what":"send","text":"{}"}}"#, " ".repeat(300_000)))), "413");
+        let got = say("POST /api/picture", &host, &cookie, "GIF89a");
+        let name = serde_json::from_str::<Value>(got.lines().last().unwrap()).unwrap()["name"].as_str().unwrap().to_owned();
+        let kept = crate::files::kept_image(&name).unwrap();
+        for bad in ["../secret.png", "C:/Windows/win.ini", "", &format!("{name}/../x.gif"), &name.replace(".gif", ".png")] { assert!(say("POST /api/ask", &host, &cookie, &json!({ "what": "send", "pictures": [name, bad] }).to_string()).contains("no longer"), "{bad}") }
         // The window hears the name that this server knows.
         let (tx, rx) = std::sync::mpsc::channel();
         *p.window.lock().unwrap() = Some(Channel::new(move |b| { let _ = tx.send(b.deserialize::<Value>().unwrap()); Ok(()) }));
         let got = std::thread::scope(|s| {
-            s.spawn(|| say("POST /api/ask", &host, &cookie, r#"{"what":"send","by":"The boss","id":"x"}"#));
+            s.spawn(|| say("POST /api/ask", &host, &cookie, &json!({ "what": "send", "by": "The boss", "id": "x", "pictures": [name] }).to_string()));
             let v = rx.recv().unwrap();
             let _ = p.asked.lock().unwrap().remove(v["id"].as_str().unwrap()).unwrap().send(json!({}));
             v
         });
-        assert_eq!((got["by"].as_str(), got["id"] == "x"), (Some("P"), false));
+        assert_eq!((got["by"].as_str(), got["id"] == "x", &got["pictures"]), (Some("P"), false, &json!([kept])));
+        std::fs::remove_file(kept).unwrap();
         p.devices.lock().unwrap().clear();
         assert_eq!(code(&say("GET /api/state", &host, &cookie, "")), "401");
     }

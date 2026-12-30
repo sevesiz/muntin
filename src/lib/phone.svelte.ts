@@ -1,5 +1,7 @@
 /** The window's side of the phone: it answers what src-tauri/src/phone.rs passes on. */
 import { activity, gist } from './activity'
+import { goesUp, own } from './cloud.svelte'
+import { apart } from './exchange'
 import { opener } from './opener'
 import { alertOf, mentions, pictureOf, replyOf, rowOf, sorted, talkOf, wantOf, type Overview, type Row } from './phone'
 import { onPhone, prefs } from './settings.svelte'
@@ -37,13 +39,15 @@ function reachable(s: Session) {
   if (s.run === 'elsewhere') throw 'Another program has this session open.'
   if (store.raw[s.id]) throw 'Its terminal is open on the computer.'
 }
-async function send(s: Session, text: string) {
-  if (!text.trim() || text.length > 30_000) throw 'This message is empty or too long.'
+/** `pictures`: their files. The server has kept them, and passes on no others. */
+async function send(s: Session, text: string, pictures: string[]) {
+  if (!(text.trim() || pictures.length) || text.length > 30_000) throw 'This message is empty or too long.'
   reachable(s)
   // Most of the others open something on the computer's screen.
   const command = /^\/[\w:.-]+(?=\s|$)/.exec(text)?.[0]
   if (command && command !== '/compact' && !(await store.addedIn(s.folder, s.agent)).some((c) => c.name === command)) throw `${command} works only on the computer. From here, skills, your own commands and /compact do.`
-  store.send(s.id, text, [])
+  if (pictures.length && (own(s) || goesUp(s))) throw 'Pictures can’t go to the cloud.'
+  store.send(s.id, [text, ...pictures].filter(Boolean).join('\n'), [])
   return {}
 }
 /** Gives the words to the phone, not to the message box here. */
@@ -52,7 +56,18 @@ async function takeBack(s: Session) {
   const text = await store.unqueue(s.id)
   if (text === undefined) throw 'That isn’t possible right now. Try again.'
   if (!text) throw `${s.agent ? 'Codex' : 'Claude'} already has that message.`
-  return { text }
+  return apart(text)
+}
+/** A second Escape would open Claude Code's list of messages to go back to, so it gets only one. */
+const stopped = new Map<string, number>()
+function halt(s: Session, by: string) {
+  if (s.status !== 'running' || Date.now() - (stopped.get(s.id) ?? 0) < 3000) return {}
+  reachable(s)
+  if (own(s)) throw 'This session runs in the cloud. It can be stopped on claude.ai.'
+  stopped.set(s.id, Date.now())
+  store.stop(s.id)
+  store.notify('note', `“${by}” stopped “${s.title}”`, s.id)
+  return {}
 }
 /** Does what a phone asked once, however often its request arrives. */
 function once(key: string, act: () => Promise<unknown>) {
@@ -87,8 +102,9 @@ export async function answer(q: Ask): Promise<unknown> {
     }
     case 'want': return { want: wantOf(known(q.session), true) }
     case 'answer': return reply(known(q.session), q)
-    case 'send': { const s = known(q.session); return once(String(q.key), () => send(s, String(q.text ?? ''))) }
+    case 'send': { const s = known(q.session); return once(String(q.key), () => send(s, String(q.text ?? ''), Array.isArray(q.pictures) ? q.pictures.map(String) : [])) }
     case 'back': { const s = known(q.session); return once(String(q.key), () => takeBack(s)) }
+    case 'stop': return halt(known(q.session), String(q.by))
     case 'hurry': {
       const s = known(q.session)
       reachable(s)

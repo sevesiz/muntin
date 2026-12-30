@@ -124,18 +124,7 @@ fn install_claude() -> Result<(), String> {
 #[tauri::command(async)]
 fn save_image(request: tauri::ipc::Request<'_>) -> Result<String, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("expected image bytes".into()) };
-    let ext = match bytes.as_slice() {
-        [0x89, b'P', b'N', b'G', ..] => "png",
-        [0xff, 0xd8, ..] => "jpg",
-        [b'G', b'I', b'F', ..] => "gif",
-        [b'R', b'I', b'F', b'F', ..] => "webp",
-        _ => return Err("That image type isn’t supported.".into()),
-    };
-    let dir = std::env::temp_dir().join("muntin-images");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let file = dir.join(format!("{}.{ext}", uuid::Uuid::new_v4()));
-    std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
-    Ok(file.to_string_lossy().into_owned())
+    Ok(files::keep_image(bytes)?.to_string_lossy().into_owned())
 }
 
 /// Keeps a copy of a file dropped on a message: the window gets its contents, but not where it is.

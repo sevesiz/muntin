@@ -21,11 +21,13 @@ window.fetch = async (input, init) => {
   if (u.pathname === '/api/state') { for (let i = 0; i < 40; i++) { const now = JSON.stringify(overview()); if (now !== was || !q.has('after')) { was = now; return json({ n: ++n, act: may(), state: overview() }) } await new Promise((r) => setTimeout(r, 250)); if (init?.signal?.aborted) throw 0 } return new Response(null, { status: 204 }) }
   if (u.pathname === '/api/ask') {
     const v = JSON.parse(String(init?.body)), was = opener.find
-    if (['send', 'answer', 'back', 'hurry'].includes(v.what) && !may()) return new Response(null, { status: 403 })
+    if (['send', 'answer', 'back', 'hurry', 'stop'].includes(v.what) && !may()) return new Response(null, { status: 403 })
+    if (v.what === 'send') v.pictures = v.pictures?.map((n: string) => `C:\\Temp\\muntin-images\\${n}`)
     if (v.what === 'find') opener.find = here.find
     try { return json(await answer({ id: '', by: 'Phone', ...v }).catch((e) => ({ error: String(e) }))) } finally { opener.find = was }
   }
   if (u.pathname === '/api/push') { if (init?.method === 'POST') wish = JSON.parse(String(init.body)); else if (init?.method === 'DELETE') wish = null; else return json({ key: 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8', on: !!wish, done: !!wish?.done }); return new Response(null, { status: 204 }) }
+  if (u.pathname === '/api/picture') { if (!may()) return new Response(null, { status: 403 }); return json({ name: `${crypto.randomUUID()}.${(init!.body as Blob).type === 'image/png' ? 'png' : 'jpg'}` }) }
   if (u.pathname === '/api/push/test') return new Response(null, { status: 204 })
   if (u.pathname === '/api/file') { const p = await place(q); if (!p) return new Response(null, { status: 404 }); return new Response((await call('read_file', p)).text, { headers: { 'x-kind': /\.svg$/.test(p.path) ? 'image' : 'text' } }) }
   return real(input, init)

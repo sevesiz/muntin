@@ -15,16 +15,16 @@
   const back = (keep: boolean) => run(async () => {
     key ||= newKey()
     // The computer has taken them out by then, so an answer that got lost on the way is asked for again.
-    let got: { text: string } | undefined
+    let got: { text: string; pictures: string[] } | undefined
     for (let i = 0; !got; i++) {
-      try { got = await link.ask<{ text: string }>('back', { session: id, key }) } catch (x) {
+      try { got = await link.ask<{ text: string; pictures: string[] }>('back', { session: id, key }) } catch (x) {
         if (i > 15 || !(x instanceof Error || x === SILENT)) throw x
         await new Promise((r) => setTimeout(r, 2000))
       }
     }
-    const { text } = got
+    const { text, pictures } = got
     key = ''
-    if (keep) { link.draft(id, [text, link.drafts[id]].filter(Boolean).join('\n\n')); document.querySelector('textarea')?.focus() }
+    if (keep) { link.picture(id, [...link.again(pictures ?? []), ...(link.pics[id] ?? [])]); link.draft(id, [text, link.drafts[id]].filter(Boolean).join('\n\n')); document.querySelector('textarea')?.focus() }
   })
 </script>
 

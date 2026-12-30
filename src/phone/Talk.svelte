@@ -38,7 +38,7 @@
     {#if t.want}<Wants want={t.want} session={id} codex={t.codex} />{:else if t.live}<p class="live">Working</p>{/if}
   {/if}
 </main>
-{#if t && !t.want && link.act}<Composer {id} codex={t.codex} busy={t.live} onsent={() => { low = true; void get() }} />{/if}
+{#if t && !t.want && link.act}<Composer {id} codex={t.codex} busy={t.live} stops={!!t.stops} onsent={() => { low = true; void get() }} />{/if}
 {#if !low}<button class="down" aria-label="To the end" onclick={() => el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })}><Icon name="down" /></button>{/if}
 
 <style>

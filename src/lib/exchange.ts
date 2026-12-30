@@ -91,10 +91,16 @@ export function span(ms: number): string {
   if (s < 1) return ''
   return s < 60 ? `${s} s` : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`
 }
-/** The question in one line. Pasted images are left out, since they reach Claude as file names. */
+/** Pictures reach Claude as the names of files, each on a line of its own. */
+export function apart(text: string): { text: string; pictures: string[] } {
+  const names = /^.*[\\/]muntin-images[\\/]([\w-]+\.\w+)$/gm
+  return { text: text.replace(names, '').replace(/\n{3,}/g, '\n\n').trim(), pictures: [...text.matchAll(names)].map((m) => m[1]!) }
+}
+export const attached = (n: number) => (n > 1 ? `${n} images attached` : n ? 'Image attached' : '')
+/** The question in one line, without its pictures. */
 export function asked(e: Exchange): string {
-  const text = e.ask?.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])).join(' ') ?? ''
-  return text.replace(/^.*[\\/]muntin-images[\\/][\w-]+\.\w+$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 240) || 'Image'
+  const text = e.ask?.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])).join('\n') ?? ''
+  return apart(text).text.replace(/\s+/g, ' ').trim().slice(0, 240) || 'Image'
 }
 export function clock(at?: number): string {
   if (!at) return ''

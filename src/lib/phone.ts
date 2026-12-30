@@ -1,5 +1,5 @@
 /** What the phone is shown. The window makes it from its sessions, and the page on the phone draws it. */
-import { exchanges, type Exchange } from './exchange.ts'
+import { apart, attached, exchanges, type Exchange } from './exchange.ts'
 import { source, type Block, type Reply, type Session, type Turn } from './types.ts'
 
 export type State = 'needs' | 'working' | 'done'
@@ -19,7 +19,7 @@ export type Row = {
 }
 /** `tabs`: as on the computer, with their sessions in the order of the panes. `at`: the one that is open there. */
 export type Overview = { computer: string; palette: string; tabs: { id: string; name: string; ids: string[] }[]; at: string; rows: Row[]; manager: string }
-export type Talk = { name: string; place: string; codex: boolean; live: boolean; more: boolean; want?: Want; /** Sent, but not read yet. */ queued?: string[]; /** Those can still be hurried or taken back. */ waits?: boolean; v: string; list: Exchange[]; /** The list replaces what follows this exchange, and the exchange itself. */ since?: string }
+export type Talk = { name: string; place: string; codex: boolean; live: boolean; more: boolean; want?: Want; /** Sent, but not read yet. */ queued?: string[]; /** Those can still be hurried or taken back. */ waits?: boolean; /** It can be stopped from here. */ stops?: true; v: string; list: Exchange[]; /** The list replaces what follows this exchange, and the exchange itself. */ since?: string }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
@@ -65,13 +65,14 @@ export function version(s: Session): string {
   return [s.turns.length, t?.id ?? '', t?.blocks.length ?? 0, t?.end ?? 0, b ? source(b).length : 0, b?.t === 'tool' ? b.result : '', s.status, s.ask?.request ?? '', s.queued?.length ?? 0, s.waiting ?? 0].join('.')
 }
 
+const words = (t?: Turn) => { const m = apart(t?.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])).join('\n') ?? ''); return m.text || attached(m.pictures.length) }
 export function rowOf(s: Session, tabs: string[], busy: boolean, said: { last: string; now: string }): Row {
   const want = wantOf(s), state: State = want ? 'needs' : busy ? 'working' : 'done'
   const ask = s.turns.findLast((t) => t.role === 'user'), end = s.turns.findLast((t) => t.role === 'claude')
   return {
     id: s.id, name: s.title || folderName(s.folder), tabs, ...(s.agent && { codex: true as const }), place: folderName(s.folder), state,
     at: state === 'needs' ? s.askedAt : state === 'working' ? ask?.at : (end?.end ?? s.used),
-    last: clip(said.last, 320), now: clip(said.now, 160), asked: clip(ask?.blocks.flatMap((b) => (b.t === 'p' ? [b.text] : [])).join(' ').trim() ?? '', 400), want, v: version(s),
+    last: clip(said.last, 320), now: clip(said.now, 160), asked: clip(words(ask), 400), want, v: version(s),
   }
 }
 const order: Record<State, number> = { needs: 0, working: 1, done: 2 }
@@ -96,7 +97,7 @@ export function pictureOf(s: Session, turn: string, ref: string): string | undef
 export function talkOf(s: Session, busy: boolean, count: number, since?: string): Talk {
   const all = exchanges(s.turns), shown = all.slice(-count), at = since ? shown.findIndex((e) => e.id === since) : -1
   return {
-    name: s.title || folderName(s.folder), place: s.folder, codex: !!s.agent, live: busy, more: all.length > shown.length || !!s.more, want: wantOf(s, true), ...(s.queued?.length && { queued: s.queued.map((t) => clip(t, 2000)), waits: !!s.waiting }), v: version(s),
+    name: s.title || folderName(s.folder), place: s.folder, codex: !!s.agent, live: busy, more: all.length > shown.length || !!s.more, want: wantOf(s, true), ...(s.queued?.length && { queued: s.queued.map((t) => { const m = apart(t); return clip([m.text, attached(m.pictures.length)].filter(Boolean).join('\n'), 2000) }), waits: !!s.waiting }), ...(s.status === 'running' && !s.cloud && { stops: true as const }), v: version(s),
     ...(at >= 0 && { since }), list: shown.slice(Math.max(0, at)).map((e) => ({ id: e.id, ask: e.ask && light(e.ask), rest: e.rest.map(light) })),
   }
 }

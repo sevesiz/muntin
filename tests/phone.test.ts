@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ago, alertOf, mentions, merge, pictureOf, replyOf, rowOf, sorted, talkOf, version, wantOf } from '../src/lib/phone.ts'
+import { apart } from '../src/lib/exchange.ts'
 import type { Block, Session, Turn } from '../src/lib/types.ts'
 
 const turn = (id: string, role: Turn['role'], ...blocks: Block[]): Turn => ({ id, role, blocks })
@@ -97,4 +98,17 @@ test('says whether a sent message can still be taken back', () => {
   const now = talkOf(s, true, 5)
   assert.equal(now.waits, true)
   assert.notEqual(now.v, was.v)
+})
+test('pictures are said to be there, without where they are kept', () => {
+  const at = 'C:\\Users\\me\\Temp\\muntin-images\\', both = `Look at\nthis\n${at}a-1.png\n${at}b-2.jpg`
+  assert.deepEqual(apart(both), { text: 'Look at\nthis', pictures: ['a-1.png', 'b-2.jpg'] })
+  assert.deepEqual(apart(`${at}a-1.png`), { text: '', pictures: ['a-1.png'] })
+  const s = session([turn('u', 'user', p('Look'), p(`${at}a-1.png`))], { status: 'running', queued: [both, `${at}a-1.png`] })
+  assert.deepEqual(talkOf(s, true, 5).queued, ['Look at\nthis\n2 images attached', 'Image attached'])
+  assert.equal(rowOf(s, [], true, { last: '', now: '' }).asked, 'Look')
+})
+test('only what runs on the computer can be stopped from the phone', () => {
+  assert.equal(talkOf(session(talk(1), { status: 'running' }), true, 5).stops, true)
+  assert.equal(talkOf(session(talk(1)), true, 5).stops, undefined)
+  assert.equal(talkOf(session(talk(1), { status: 'running', cloud: { url: '', word: '' } }), true, 5).stops, undefined)
 })

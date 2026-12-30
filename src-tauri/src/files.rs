@@ -405,6 +405,28 @@ fn make_worktree(home: &Path, folder: &str, name: &str) -> Result<PathBuf, Strin
     Ok(if there.is_dir() { there } else { dir })
 }
 
+fn images() -> PathBuf { std::env::temp_dir().join("muntin-images") }
+/// Keeps a picture for a message, which names its file.
+pub fn keep_image(bytes: &[u8]) -> Result<PathBuf, String> {
+    let ext = match bytes {
+        [0x89, b'P', b'N', b'G', ..] => "png",
+        [0xff, 0xd8, ..] => "jpg",
+        [b'G', b'I', b'F', ..] => "gif",
+        [b'R', b'I', b'F', b'F', ..] => "webp",
+        _ => return Err("That image type isn’t supported.".into()),
+    };
+    std::fs::create_dir_all(images()).map_err(|e| e.to_string())?;
+    let file = images().join(format!("{}.{ext}", uuid::Uuid::new_v4()));
+    std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
+    Ok(file)
+}
+/// The file of a picture that was kept under this name.
+pub fn kept_image(name: &str) -> Option<PathBuf> {
+    let (id, ext) = name.split_once('.')?;
+    if uuid::Uuid::parse_str(id).is_err() || !["png", "jpg", "gif", "webp"].contains(&ext) { return None }
+    Some(images().join(name)).filter(|p| p.is_file())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

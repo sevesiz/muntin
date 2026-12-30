@@ -13,6 +13,9 @@ const parse = (hash: string): Spot => {
 function kept(): Record<string, string> { try { return JSON.parse(sessionStorage.getItem('muntin.drafts') ?? '{}') } catch { return {} } }
 type Choices = { picked: Record<number, string[]>; other: Record<number, string>; own: Record<number, boolean>; change: string }
 export const SILENT = 'The computer doesn’t answer.'
+const READS = 'This phone only reads. That can be changed on the computer, in Settings > Phone.'
+/** A picture for a message. `name`: on the computer, once it is there. `src`: to show here, unless it was added elsewhere. */
+export type Pic = { name?: string; src?: string; blob?: Blob }
 class Link {
   overview = $state.raw<Overview | null>(null)
   /** `new`: this phone wasn't added, or was removed. `lost`: the computer doesn't answer. */
@@ -27,6 +30,10 @@ class Link {
   act = $state(false)
   /** Words that weren't sent yet, by session. */
   drafts = $state<Record<string, string>>(kept())
+  /** Pictures that weren't sent yet, by session. A reload loses them. */
+  pics = $state.raw<Record<string, Pic[]>>({})
+  /** Those that were sent, in case the message comes back. */
+  private sent = new Map<string, Pic>()
   private choices = new Map<string, Choices>()
   private n: number | undefined
   private turn = 0
@@ -77,7 +84,7 @@ class Link {
   }
   async ask<T>(what: string, q: Record<string, unknown>): Promise<T> {
     const r = await fetch('/api/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...q, what }) })
-    if (r.status === 403) { this.act = false; throw 'This phone only reads. That can be changed on the computer, in Settings > Phone.' }
+    if (r.status === 403) { this.act = false; throw READS }
     if (!r.ok) throw SILENT
     const a = await r.json()
     if (a?.error) throw a.error
@@ -93,6 +100,21 @@ class Link {
   }
   forget(request: string) { this.choices.delete(request) }
   draft(id: string, text: string) { this.drafts[id] = text; try { sessionStorage.setItem('muntin.drafts', JSON.stringify(this.drafts)) } catch { /* Then a reload loses it. */ } }
+  picture(id: string, list: Pic[]) { this.pics = { ...this.pics, [id]: list } }
+  /** Puts the pictures of a message on the computer, and gives their names there. One that already is there isn't sent again. */
+  async upload(list: Pic[]): Promise<string[]> {
+    for (const p of list) {
+      if (p.name) continue
+      const r = await fetch('/api/picture', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: p.blob })
+      if (r.status === 403) { this.act = false; throw READS }
+      if (!r.ok) throw r.status === 422 ? await r.text() : SILENT
+      p.name = (await r.json()).name as string
+      this.sent.set(p.name, p)
+      if (this.sent.size > 30) { const [name, old] = this.sent.entries().next().value!; this.sent.delete(name); if (old.src) URL.revokeObjectURL(old.src) }
+    }
+    return list.map((p) => p.name!)
+  }
+  again(names: string[]): Pic[] { return names.map((name) => this.sent.get(name) ?? { name }) }
   private asking = new Set<string>()
   /** Reads a conversation. What is already here stays, apart from the last exchange. */
   async read(id: string, count: number, earlier = false) {
