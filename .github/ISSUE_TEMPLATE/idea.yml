@@ -1,0 +1,20 @@
+name: Idea
+description: Suggest a feature or an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is hard or annoying today?
+      description: The situation matters more than the solution. English is preferred, Korean is fine too.
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: dropdown
+    id: build
+    attributes:
+      label: Would you like to build it yourself?
+      options: ["No", "Yes, once we agree on how"]
+    validations: { required: true }

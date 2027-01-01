@@ -1,0 +1,49 @@
+name: Something doesn't work
+description: Report a bug in Muntin
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Everything here is public.** Please remove conversations, keys, names and paths from texts and pictures. English is preferred, Korean is fine too."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+      placeholder: |
+        1. Open …
+        2. Press …
+    validations: { required: true }
+  - type: input
+    id: muntin
+    attributes:
+      label: Muntin version
+      description: In Settings > Muntin
+    validations: { required: true }
+  - type: input
+    id: system
+    attributes:
+      label: Windows or macOS version
+      placeholder: Windows 11 25H2
+    validations: { required: true }
+  - type: input
+    id: cli
+    attributes:
+      label: Claude Code or Codex version
+      description: "`claude --version` or `codex --version`"
+    validations: { required: true }
+  - type: dropdown
+    id: terminal
+    attributes:
+      label: Does it also happen in a plain terminal, without Muntin?
+      options: ["No", "Yes", "I haven't tried", "Doesn't apply"]
+    validations: { required: true }
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Pictures, error messages, or the phone and browser if it's about the phone page

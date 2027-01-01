@@ -168,6 +168,8 @@ Command monitors run the commands you type, on a timer, with your permissions.
 
 ## Develop
 
+Bug reports, ideas and pull requests are welcome: see [Contributing](.github/CONTRIBUTING.md). Report security problems [privately](.github/SECURITY.md).
+
 You need Node 24, Rust (tested with 1.94), and the Visual Studio C++ build tools, or Xcode's command line tools on a Mac. `?os=mac` shows the sample interface as on a Mac.
 
     npm ci
